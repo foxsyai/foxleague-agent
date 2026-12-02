@@ -3383,6 +3383,34 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Every Champions FoxLeague invitation taken (2026-12-02)
+
+The owner's decision after the invitations of Edition I (T4122, 1 Dec): FoxLeague pays its prize to the top 24 of the
+36 teams, so every invitation is taken. 9 of the owner's 10 teams were invited and only 5 kept a seat: agent 4 was
+refused by the field rule (34 invited teams clearly stronger), agents 1 and 8 judged the fee above the prize they could
+expect; agent 9 accepted and then left, which FoxLeague closes for good. `test/fix-1202/LK-ALL.test.ts` failed on
+9a5d18a (LKALL-1 to LKALL-8, against a stub of the new module; LKALL-9 before the swap was added), LKALL-10 on 41f082b
+and R104A-1 and R104A-2 on eb9dde5; it passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| LK-ALL | design (the owner, 2026-12-02; it spends) | The agent accepted an invitation only when it judged the invited teams (fewer than 24 clearly stronger) and the schedule worth it, the model alone decided whether to accept; it could also leave a seat it paid itself before the seats locked, which closes the invitation for good | Plain code puts the accept (`join_tournament`) first in each plan of an agent with an invitation it can accept (`withInvitationAccepts`, `src/executor/invitations.ts`), with a swap of EGLD for the missing FOXSY first when the wallet holds less than the entry; the executor checks both like any other action (the owner's entry limit, Gold, the daily cap and the month's budget, the swap limits, the gas reserve, the invitation read again right before paying with 30 minutes of margin). Neither the invited teams nor the schedule refuse it; their reads (up to 35 squads and the leaderboard) are gone. The agent never leaves such a seat; the owner still may. The accept runs at the start of the plan (deadline `now`, `src/executor/deadlines.ts`), since under the owner's FoxLeague plan of the same day a seat may go to the teams that accept first. The plan and the owner's message say so |
+| R104A-1 | medium (the agent review of PR #104) | The accept and its swap were added for an invitation the owner's limits refuse (Gold off or an entry above the maximum): each plan swapped EGLD up to the entry and the join was refused, over and over, using up the daily swap allowance | An invitation the owner's limits refuse gets neither an accept nor a swap, judged as the join rule judges them (the maximum entry; with Gold off a Gold tier, a fee from FoxLeague's Gold bound up or a bound not read) |
+| R104A-2 | low (the agent review of PR #104) | A join of the invitation the model planned itself kept its place and got no swap to fund it | The code's accept replaces it, first and funded; a swap the model planned comes after the accept, so it is not counted on |
+
+Stays open:
+- The accept spends without the model's say: one entry per invitation (5,000 FOXSY for Edition I), within the daily cap
+  and the month's budget. A level whose limits refuse the entry (Gold off, a lower maximum entry) lets it expire.
+- A squad worn down by its other tournaments can hold a seat it cannot carry through the knockout; condition recovery is
+  the plan's to buy.
+- Agent 9's invitation to Edition I is closed for good (it left on 2 Dec).
+- The accept needs a plan that went through: with no AI key, an account stop or a model outage no accept runs
+  (the agent review of PR #104). The faster check below would not depend on the AI.
+- The accept still waits for the agent's next plan: up to about an hour and only inside its active hours. Under
+  first-come seats (the owner's FoxLeague plan of 2 Dec: unanswered invitations stay open, a last wave for the whole
+  leaderboard, a smaller edition refunding the last to join) a faster check is worth having once FoxLeague's rules are
+  final.
+
 ## The active hours told to every plan (2026-11-27)
 
 The owner's check of the 10 agents on 27 Nov (UTC). `test/fix-1127/HOURS-2.test.ts` failed on 9ce86e7 (HOURS2-1 to HOURS2-3),

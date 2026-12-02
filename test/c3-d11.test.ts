@@ -96,8 +96,8 @@ test('C3 a pending League + Knockout invitation reaches the owner once, with wha
   await notice(withKnockout(true))
   await notice(withKnockout(true))
   assert.equal(told.length, 1, told.join(' | '))
-  assert.match(told[0]!, /agent 1: invited to the League \+ Knockout T3001 "Champions FoxLeague Autumn" \(gold, entry 5000 FOXSY\), until .* UTC: the agent decides within your limits/)
-  assert.ok(svc.store.activity(0, 5).some(r => /League \+ Knockout invitation T3001 \(gold, entry 5000 FOXSY, until .* UTC\): the owner was told; the agent decides within the limits/.test(r.summary)), 'it is in the activity too')
+  assert.match(told[0]!, /agent 1: invited to the League \+ Knockout T3001 "Champions FoxLeague Autumn" \(gold, entry 5000 FOXSY\), until .* UTC: the agent accepts it at its next plan within your limits/)
+  assert.ok(svc.store.activity(0, 5).some(r => /League \+ Knockout invitation T3001 \(gold, entry 5000 FOXSY, until .* UTC\): the owner was told; the agent accepts it within the limits \(LK-ALL\)/.test(r.summary)), 'it is in the activity too')
 })
 
 test('C3 an invitation reaches the owner with FoxLeague\'s create switch off too; an expired or refused one stays quiet or says so', async () => {

@@ -63,10 +63,6 @@ export interface RulesContext {
   byOwner?: boolean
   /** For joining a tournament or 1v1 with an OVR range: the team's best XI OVR read right before paying, null when unreadable. */
   bestXiOvr?: number | null
-  /** For leaving a League + Knockout: when its seats lock (FoxLeague's invitations view), null when unreadable. */
-  seatsLockAt?: Date | null
-  /** For leaving a League + Knockout: this agent paid the seat itself (its own join in its log), not the owner. */
-  ownSeat?: boolean
   /** For widening an OVR range: this agent created the tournament or 1v1 itself (its own create in its log), not the owner. */
   ownCreation?: boolean
   /** For a join of a standard tournament: each seated team's lineup strength and ELO, null when unread. */
@@ -798,18 +794,6 @@ export function scheduleRefusal(
     const squad = matchSquad(s).filter(p => !outInjured(p, new Date(end)))
     const available = squad.reduce((sum, p) => sum + Math.max(0, atStart.at(p) - floor) + regenPerHour(p, cfg) * hours, 0)
     const needed = matches * 11 * loss
-    if (t.format === 'league_knockout' && needed <= available) {
-      // The binding stretch is the knockout: up to 9 matches within its 46 slots, from the squad as the league phase
-      // leaves it (rested over its slots at most to 100, less an even share of its 8 matches; Fable review of PR #31).
-      const leagueHours = (span - (LK_KNOCKOUT_SLOTS - 1) * interval) / 60
-      const leagueCost = squad.length ? (LK_LEAGUE_MATCHES * 11 * loss) / squad.length : 0
-      const atKnockout = (p: PlayerView) => Math.max(0, Math.min(MAX_CONDITION, atStart.at(p) + regenPerHour(p, cfg) * leagueHours) - leagueCost)
-      const burstHours = ((LK_KNOCKOUT_SLOTS - 1) * interval) / 60
-      const burst = squad.reduce((sum, p) => sum + Math.max(0, atKnockout(p) - floor) + regenPerHour(p, cfg) * burstHours, 0)
-      const burstNeeded = LK_KNOCKOUT_MATCHES * 11 * loss
-      if (burstNeeded > burst) return `the knockout would wear the squad down: up to ${LK_KNOCKOUT_MATCHES} matches in about ${Math.round(burstHours)} h need ~${burstNeeded} condition, the squad has ~${Math.round(burst)} above ${floor} with recovery`
-      continue
-    }
     if (needed <= available) continue
     const also = owed ? ` (${own} here plus ${owed} still owed to your other tournaments at the same time)` : ''
     const size = field.teams < t.max_teams ? ` if it starts with ${field.teams} teams` : ''
@@ -1498,31 +1482,22 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         const fit = matchFit(s, cfg.min_field_condition, ctx.now)
         if (fit < 11) return refuse(matchFitRefusal(fit, cfg.min_field_condition))
       }
-      if (!oneVOne) {
+      // LK-ALL (the owner, 2026-12-02): FoxLeague pays a Champions FoxLeague's prize to the top 24 of its 36 teams, so
+      // every invitation is taken within the owner's limits: neither its invited teams nor its schedule refuse it (the
+      // money, the invitation read right before paying and FoxLeague's own gates above still do).
+      if (!oneVOne && !lk) {
         const worn = scheduleRefusal(s, t, ctx.now)
         if (worn) return refuse(worn)
         // Every level (Zeus's rule until 2026-11-06) enters only with a chance of the top three: not when three seated
-        // teams are clearly stronger. A League + Knockout is judged on its invited teams, with a chance of the knockout
-        // (places 1 to 24, owner 2026-10-24).
-        if (lk) {
-          if (!ctx.field) return refuse('the invited teams could not be read: no field is accepted blind')
-          const atStart = conditionAtStart(s, t, ctx.now)
-          if (!atStart) return refuse('your current tournaments could not be read: no field is judged blind')
-          if (!Number.isFinite(s.profile.elo_rating)) return refuse('your own ELO could not be read: no field is judged blind')
-          const field = judgeField(ctx.field, lineupStrength(s, atStart.at), s.profile.elo_rating)
-          if (field.stronger >= LK_KNOCKOUT_PLACES) return refuse(`${field.stronger} of the invited teams are clearly stronger (${STRONGER_WORDS}): no real chance of the knockout`)
-          if (field.stronger + field.unread >= LK_KNOCKOUT_PLACES) return refuse(`${field.unread} invited teams could not be read: no field is accepted blind`)
-        } else {
-          // Never blind: a field that could not be read is no field to pay into.
-          if (!ctx.field) return refuse('the seated teams could not be read: no field is entered blind')
-          // Our eleven as it will be at the start (the rivals are taken at full condition): rested, less what our other tournaments cost before it.
-          const atStart = conditionAtStart(s, t, ctx.now)
-          if (!atStart) return refuse('your current tournaments could not be read: no field is judged blind')
-          if (!Number.isFinite(s.profile.elo_rating)) return refuse('your own ELO could not be read: no field is judged blind')
-          const field = judgeField(ctx.field, lineupStrength(s, atStart.at), s.profile.elo_rating)
-          if (field.unread >= FIELD_LIMIT) return refuse(`${field.unread} seated teams could not be read: no field is entered blind`)
-          if (field.stronger >= FIELD_LIMIT) return refuse(`${field.stronger} seated teams are clearly stronger (${STRONGER_WORDS}): no real chance of the top three`)
-        }
+        // teams are clearly stronger. Never blind: a field that could not be read is no field to pay into.
+        if (!ctx.field) return refuse('the seated teams could not be read: no field is entered blind')
+        // Our eleven as it will be at the start (the rivals are taken at full condition): rested, less what our other tournaments cost before it.
+        const atStart = conditionAtStart(s, t, ctx.now)
+        if (!atStart) return refuse('your current tournaments could not be read: no field is judged blind')
+        if (!Number.isFinite(s.profile.elo_rating)) return refuse('your own ELO could not be read: no field is judged blind')
+        const field = judgeField(ctx.field, lineupStrength(s, atStart.at), s.profile.elo_rating)
+        if (field.unread >= FIELD_LIMIT) return refuse(`${field.unread} seated teams could not be read: no field is entered blind`)
+        if (field.stronger >= FIELD_LIMIT) return refuse(`${field.stronger} seated teams are clearly stronger (${STRONGER_WORDS}): no real chance of the top three`)
       }
       // A free Bronze (one FoxLeague's own team creates; the players' free ones were cancelled at the levels' switch) seats without a payment and earns nothing; a paid one goes on chain like Silver.
       if (t.tier === 'bronze' && !(t.entry_fee_foxsy > 0)) return allow(0, { free: true, tier: 'bronze', scId: t.sc_tournament_id ?? t.id, fee: 0 })
@@ -1539,19 +1514,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (d.tournament.status !== 'open' || new Date(d.tournament.deadline) <= ctx.now) return refuse('can only leave an open tournament before its deadline')
       // The leave lock: a tournament that reached its minimum is played, so the seat stays until more teams join.
       if (leaveLockLive(cfg) && d.participants.length === d.tournament.min_teams) return refuse(`T${a.tournament_id} is at its minimum of ${d.tournament.min_teams} teams: its seats are locked until more teams join`)
-      // A League + Knockout (owner, 2026-10-24): the agent may leave one it sees no chance of the top 24 in, but only while
-      // leaving returns the whole entry, before its seats lock (FoxLeague refuses any leave after it). Leaving closes the
-      // invitation for good, so an unreadable lock time is no leave. The owner may leave as before.
-      if (d.tournament.format === 'league_knockout' && !ctx.byOwner) {
-        // Only a seat it paid itself: one the owner took in FoxLeague is the owner's decision (agent review of PR #32).
-        if (!ctx.ownSeat) return refuse('a seat this agent did not pay itself (the owner\'s): only the owner leaves it')
-        const lock = ctx.seatsLockAt
-        if (!lock || !Number.isFinite(lock.getTime())) return refuse('when its seats lock could not be read: not leaving blind (leaving closes the invitation for good)')
-        const when = lock.toISOString().slice(0, 16).replace('T', ' ')
-        if (lock.getTime() <= ctx.now.getTime()) return refuse(`its seats locked at ${when} UTC: nobody can leave now`)
-        if (lock.getTime() - ctx.now.getTime() <= INVITATION_MARGIN_MS) return refuse(`its seats lock at ${when} UTC: too close to leave (after that FoxLeague refuses and the entry stays)`)
-        return allow(0, { cancel: false }, 'play', ['the whole entry comes back; the invitation closes for good'])
-      }
+      // A League + Knockout (LK-ALL, the owner, 2026-12-02; it could leave its own seat before the seats locked from
+      // 2026-10-24): the owner keeps every seat, since its prize goes to the top 24 and leaving closes the invitation for
+      // good. The owner may leave as before.
+      if (d.tournament.format === 'league_knockout' && !ctx.byOwner) return refuse('the owner keeps every Champions FoxLeague seat (LK-ALL): only the owner leaves one')
       // Our own 1v1 nobody accepted: leaving refunds the stake, cancelling closes it and frees the 1v1 slot.
       const ownChallenge = d.tournament.max_teams === 2 && d.tournament.creator_user_id === s.profile.id && d.participants.length === 1
       return allow(0, { cancel: ownChallenge }, 'play', ownChallenge ? ['your own 1v1: the stake comes back and the challenge is closed'] : [])

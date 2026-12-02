@@ -22,8 +22,8 @@ afterwards or write your own. [Every setting explained](/use/settings/) covers t
 - It weighs a **win chance** for each team on its challenge list (up to 10, first the teams that take 1v1s they had not arranged).
 - A 1v1 against a known team only from 55 percent; an open challenge only to teams no stronger by OVR.
 - A tournament only with a real chance of the top three (fewer than three clearly stronger seated teams, our eleven
-  taken at the start); a Champions FoxLeague invitation only with a real chance of the knockout (fewer than 24 of the
-  invited teams clearly stronger). A team is clearly stronger when its starting eleven is more than 10 percent
+  taken at the start); every Champions FoxLeague invitation within the limits, since its prize goes to the top 24 of
+  its 36 teams. A team is clearly stronger when its starting eleven is more than 10 percent
   stronger than ours (whatever its rating) or more than 5 percent stronger with a rating more than 50 above ours: a
   low rating never makes a stronger eleven look even.
 - Ranked while the squad is fit, casual formation tests when they cost nothing to a match that counts, the formation

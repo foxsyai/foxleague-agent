@@ -26,6 +26,7 @@ import { atomicToFloat, formatAtomic } from './util/encoding.ts'
 import { TOP_UP_REARM, fundsUsd, lowOnFunds, playableUsd } from './snapshot/funds.ts'
 import { Executor, formatResult, urgentResult } from './executor/executor.ts'
 import { describeAction, parseAction, type PlannedAction } from './executor/actions.ts'
+import { withInvitationAccepts } from './executor/invitations.ts'
 import { budgetView } from './executor/budget.ts'
 import { actionDeadline, type Deadline } from './executor/deadlines.ts'
 import { PLAN_WINDOW_SHARE } from './executor/slots.ts'
@@ -1775,8 +1776,8 @@ export class Service {
   }
 
   /**
-   * League + Knockout invitations (audit C3, then the owner's Champions FoxLeague decision of 2026-10-24): the agent
-   * decides on each one within the owner's limits (join_tournament, src/executor/rules.ts), and the owner hears of each
+   * League + Knockout invitations (audit C3, the owner's Champions FoxLeague decision of 2026-10-24, then LK-ALL of
+   * 2026-12-02): the agent accepts each one within the owner's limits (src/executor/invitations.ts); the owner hears of each
    * pending invitation once, in the activity and at once on Telegram, and once more if it becomes acceptable after a
    * refusal. From the planning snapshot's own read, whatever FoxLeague's create switch says (it gates only creating
    * one). The title and FoxLeague's refusal (which can quote a title players wrote) go to the owner only: the activity
@@ -1796,8 +1797,8 @@ export class Service {
       const id = Number(inv.tournament_id)
       const terms = `${/^[a-z]+$/.test(String(inv.tier)) ? inv.tier : 'tier unknown'}, entry ${Number(inv.entry_fee_foxsy)} FOXSY`
       const until = `${new Date(Date.parse(inv.expires_at)).toISOString().slice(0, 16).replace('T', ' ')} UTC`
-      this.store.log({ agentIndex: index, kind: 'tick', status: 'info', summary: `League + Knockout invitation T${id} (${terms}, until ${until}): the owner was told; the agent decides within the limits${inv.can_accept ? '' : '; FoxLeague says it cannot be accepted now'}` })
-      this.notify(`${agentName(index)}: invited to the League + Knockout T${id} "${title}" (${terms}), until ${until}: the agent decides within your limits (max entry ${agent.settings.maxEntryFeeFoxsy} FOXSY); you can also accept or decline it in FoxLeague yourself${refusal}`)
+      this.store.log({ agentIndex: index, kind: 'tick', status: 'info', summary: `League + Knockout invitation T${id} (${terms}, until ${until}): the owner was told; the agent accepts it within the limits (LK-ALL)${inv.can_accept ? '' : '; FoxLeague says it cannot be accepted now'}` })
+      this.notify(`${agentName(index)}: invited to the League + Knockout T${id} "${title}" (${terms}), until ${until}: the agent accepts it at its next plan within your limits (max entry ${agent.settings.maxEntryFeeFoxsy} FOXSY); you can also accept or decline it in FoxLeague yourself${refusal}`)
     }
   }
 
@@ -1944,7 +1945,7 @@ export class Service {
       if (this.stopping) return 'stopping'
       // Onboarding: the free team badge, once (plain code, never paid for; a failure never stops the tick).
       await ensureBadge({ store: this.store, fox: this.fox, notify: t => this.report(t) }, index, this.wallet(index), snap.team, agent.dryRun || !this.executor.liveEnabled).catch(() => undefined)
-      // League + Knockout invitations reach the owner (the agent decides on them within the limits, join_tournament);
+      // League + Knockout invitations reach the owner (the agent accepts them within the limits, LK-ALL);
       // from the snapshot's own read, quiet when it failed.
       await this.noticeInvitations(index, snap).catch(() => undefined)
       const waiting = this.waitingForFunds(agent, snap)
@@ -1987,6 +1988,9 @@ export class Service {
         this.store.log({ agentIndex: index, kind: p.action.type, status: 'info', summary: `dropped from this plan: ${describeAction(p.action)}: it could not read FoxLeague's settings, so it did not know the platform fee` })
         return false
       })
+      // LK-ALL (the owner, 2026-12-02): every invitation the agent can accept goes first, by plain code; the executor
+      // checks it like any join.
+      plan.actions = withInvitationAccepts(snap, plan.actions, new Date(), agent.settings)
       if (!plan.actions.length) this.quiet.add(index)
       // From here the plan's actions wait for their moments and read the agent before each one (Remove may go).
       this.planning.delete(index)
