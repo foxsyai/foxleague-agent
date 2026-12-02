@@ -115,12 +115,12 @@ test('OPEN-6: "Do NOT pay again" for a pending seat is not final: the seat is as
   assert.equal(n.store.pending(0).length, 1, 'kept and asked again next time, never settled as done without a seat')
 })
 
-test('OPEN-7: the plan hears that an organizer payment must fit the max shop payment and that an invitation is accepted 30 minutes before it expires; the levels page names the ranked ticket', async () => {
+test('OPEN-7: the plan hears that an organizer payment must fit the max shop payment and that the agent accepts every invitation itself (LK-ALL; the code keeps 30 minutes of margin); the levels page names the ranked ticket', async () => {
   const { SYSTEM_PROMPT } = await import('../../src/strategist/prompt.ts')
   assert.match(SYSTEM_PROMPT, /calendar deposit per scheduled game[^.]*within the owner's max shop payment/)
   const s = snapshot()
   s.auth!.invitations = [{ tournament_id: 3001, title: 'Champions FoxLeague', tier: 'gold', entry_fee_foxsy: 5000, wave: 1, expires_at: at(20), seats_lock_at: at(40), can_accept: true, refusal: null, prize_atomic: null, tournament: null }] as never
-  assert.match(renderDigest(s), /accept one with join_tournament at least 30 minutes before it expires/)
+  assert.match(renderDigest(s), /the owner accepts every invitation: the agent accepts each one it can at its tick, within the owner's limits, so you need not plan it nor a swap for its entry/)
   const { readFileSync } = await import('node:fs')
   const levels = readFileSync(new URL('../../site/src/content/docs/play/strategy-levels.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(levels, /\| \*\*1\. Steady\*\* \|[^|]*ranked ticket/)

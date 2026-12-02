@@ -79,17 +79,15 @@ the normal tick).
   tournaments still owe at its own kickoff time. A tournament it is knocked out of owes nothing more. It pays no entry and no 1v1 stake in the last two minutes before a registration deadline: a payment that reaches FoxLeague after the deadline is refunded and its gas is lost. When FoxLeague asks the organizer for a calendar deposit, the agent pays that one payment before the create, within your Max shop payment. The deposit is counted on the maximum number of teams, comes back after the last game and is kept when too few teams join by the deadline, so it sizes what it creates from what recently filled. Once FoxLeague charges a private tournament a higher platform fee out of its prize pool (its prize split says so), shared by every team in it, the agent weighs that before it invites. Once FoxLeague's leave lock is on, the agent cannot leave a tournament that is at its minimum number of teams. Every
   level may create a private tournament (inviting the teams it chooses) and joins one your team is invited to when it
   is worth it (only your team's own FoxLeague login sees the invitation).
-- **Champions FoxLeague (League + Knockout)**: FoxLeague invites the top of its leaderboard; the agent accepts an
-  invitation by itself, at every level, when the entry fee fits your limits and the squad can carry up to 17 matches
-  (8 league matches, then the knockout for places 1 to 24), judged on its condition at the start and through the
-  knockout's last days (when up to 9 matches come close together). It accepts only with a real chance of the knockout
-  (fewer than 24 of the invited teams clearly stronger). It pays only while FoxLeague says the invitation can be
-  accepted (read again right before the payment) and never in its last 30 minutes. While it runs your team joins no
-  other tournament (1v1s and ranked stay open); once the seats lock nobody can leave. It never creates one. It may
-  leave one it joined early when it sees no real chance of the top 24, but only before the seats lock, while leaving
-  still returns the whole entry (it closes the invitation for good). It never leaves within 30 minutes of the lock or when
-  the lock time cannot be read. You hear of each invitation, in its activity and at once on Telegram, with the entry fee
-  and until when; you can also accept or decline it in FoxLeague yourself.
+- **Champions FoxLeague (League + Knockout)**: FoxLeague invites the top of its leaderboard and pays the prize to the
+  top 24 of its 36 teams, so the agent accepts every invitation by itself, at every level, when the entry fee fits your
+  limits: at its next plan, first, swapping EGLD for the entry when it holds too little FOXSY. It pays only while
+  FoxLeague says the invitation can be accepted (read again right before the payment) and never in its last 30
+  minutes. An edition brings up to 17 matches (8 league matches, then the knockout for places 1 to 24); while it runs
+  your team joins no other tournament (1v1s and ranked stay open). It never creates one and never leaves a seat it
+  took; you can still leave one yourself in FoxLeague before the seats lock (leaving closes the invitation for good).
+  You hear of each invitation, in its activity and at once on Telegram, with the entry fee and until when; you can also
+  accept or decline it in FoxLeague yourself.
 - **1v1 challenges**: it accepts or creates 1v1s against teams of similar strength (compared by rating and by the
   starting eleven; it sees each team's best XI OVR), at most two played 1v1s a week against the same team (a challenge nobody accepted, its stake back, does not count).
   It sees, per team, how many challenges it sent it in the last 7 days, how many were accepted and how many expired

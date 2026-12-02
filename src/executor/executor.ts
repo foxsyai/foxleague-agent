@@ -25,7 +25,7 @@ import { createStartMs, describeAction, type Action, type PlannedAction } from '
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
 import { CREATE_STILL_PENDING, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, type RulesContext, type Verdict } from './rules.ts'
-import { oneVOnesThisWeek, ownCreations, ownerByOldReason, targetedRecord, weeklyFreeAt } from './rivals.ts'
+import { oneVOnesThisWeek, ownCreations, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
 import { holdRefusal } from './hold.ts'
 import {
@@ -630,20 +630,6 @@ export class Executor {
     }
     // Widening a range: only one this agent created itself (its own live create in its log), never the owner's.
     if (a.type === 'widen_range') market.ownCreation = ownCreations(store, agent.index, now).has(a.tournament_id)
-    // Leaving a League + Knockout: when its seats lock, read right now (null: unreadable, refused).
-    if (a.type === 'leave_tournament' && tournament?.tournament.format === 'league_knockout') {
-      const view = await soft(() => fox.leagueInvitationsView(a.tournament_id, wallet))
-      const lock = view?.seats_lock_at ? Date.parse(view.seats_lock_at) : Number.NaN
-      market.seatsLockAt = Number.isFinite(lock) ? new Date(lock) : null
-      // The agent's own join of it (a paid one whose answer was lost too): a seat the owner took, in FoxLeague or through
-      // Telegram /do (byOwner, or the owner's reason on a row from before it was kept), is the owner's to leave. The
-      // reason of a newer row is the model's text and decides nothing (OWN-1).
-      market.ownSeat = store.activityOf(agent.index, ['join_tournament'], since(60 * 86_400_000)).some(r => {
-        const d = detailOf(r) as { action?: { tournament_id?: number }; byOwner?: boolean; reason?: string; sent?: boolean }
-        const paid = counted(r.status) || r.status === 'sent' || (r.status === 'error' && d.sent === true)
-        return paid && d.action?.tournament_id === a.tournament_id && d.byOwner !== true && !ownerByOldReason(r, d.reason)
-      })
-    }
     // A League + Knockout seat is paid only on an invitation read right now (null: unreadable, refused).
     if (a.type === 'join_tournament' && tournament?.tournament.format === 'league_knockout') {
       const pending = await soft(() => fox.leagueInvitations(wallet))
@@ -652,26 +638,9 @@ export class Executor {
     // The field is read only for an entry the cheap checks would allow (open, before its deadline, a seat left).
     const t0 = tournament?.tournament
     const worthReading = t0 && t0.max_teams > 2 && t0.status === 'open' && new Date(t0.deadline) > now && tournament!.participants.length < t0.max_teams && !tournament!.participants.some(p => p.user_id === snap.profile?.id)
-    // Every level's join reads the field (Zeus's rule until 2026-11-06): the podium, or the knockout of a League + Knockout.
-    if (a.type === 'join_tournament' && tournament && worthReading && t0.format === 'league_knockout') {
-      // Judged on the invited teams, not only the seated ones; their wallets and ELO from the leaderboard.
-      const view = await soft(() => fox.leagueInvitationsView(t0.id, wallet))
-      const board = view ? await soft(() => fox.leaderboard(200)) : null
-      if (view && board) {
-        // FoxLeague's four states (league_invitations.rs): invited and accepted are the field, declined and expired are
-        // not; any other state is a team it cannot judge (unread). An empty field is unread too (agent review of PR #31).
-        const rows = (Array.isArray(view.invitations) ? view.invitations : []).filter(i => i.user_id !== snap.profile?.id)
-        const field = rows.filter(i => i.state !== 'declined' && i.state !== 'expired').slice(0, 35)
-        if (field.length) {
-          market.field = await Promise.all(field.map(async i => {
-            if (i.state !== 'invited' && i.state !== 'accepted') return { userId: i.user_id, strength: null, elo: null }
-            const u = board.users.find(x => x.id === i.user_id)
-            const strength = u?.wallet_address ? await soft(() => rivalStrength(fox, u.wallet_address)) : null
-            return { userId: i.user_id, strength, elo: u?.elo_rating ?? null }
-          }))
-        }
-      }
-    } else if (a.type === 'join_tournament' && tournament && worthReading) {
+    // Every level's join reads the seated field (Zeus's rule until 2026-11-06): the podium. A League + Knockout's invited
+    // teams are no longer read (LK-ALL, the owner, 2026-12-02: every invitation is taken, rules.ts).
+    if (a.type === 'join_tournament' && tournament && worthReading && t0.format !== 'league_knockout') {
       // Every seated team, not the first 32: one left out is neither judged nor counted unread (grand audit 2026-11-06, MONEY-1).
       const seated = tournament.participants.filter(p => p.user_id !== snap.profile?.id)
       market.field = await Promise.all(seated.map(async p => {

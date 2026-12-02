@@ -1970,14 +1970,17 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   (`tournaments.rs:4881`). New join refusals (not invited, expired, declined, left, one seat, "still in <title>"),
   a leave refusal ("seats are locked since <time>") and create refusals (`snapshot_at`, `sponsor_prize_foxsy`,
   "Developer Mode needs an admin's approval"). Slot window: `(max_teams x 8 / 2 + 46) x 3` minutes
-  (`tournaments.rs:1177-1181`). Since 2026-10-24 (owner) the agent accepts an invitation by itself
-  (`join_tournament`: a pending invitation read again right before the payment with `can_accept` true and at least 30
-  minutes to its `expires_at`, the entry within the owner's limits, the schedule check for 17 matches over its 190
-  slots and the knockout's 9 matches in 46 slots, every level (Zeus only until 2026-11-06) with fewer than 24 clearly stronger invited teams read from
-  `GET /api/tournaments/{id}/invitations`), never creates one (`unsupportedFormat`), leaves one only before its `seats_lock_at` (read again from
-  `GET /api/tournaments/{id}/invitations`, 30 minutes of margin; leaving then refunds the whole entry) and only a seat
-  it paid itself (never one the owner took, in FoxLeague or through Telegram `/do`), and
-  refuses other standard tournaments while one of its own runs (FoxLeague's option C). Every planning snapshot reads
+  (`tournaments.rs:1177-1181`). Since 2026-12-02 (owner, LK-ALL) the agent accepts every invitation by plain code at
+  its next plan (`withInvitationAccepts`, `src/executor/invitations.ts`: a `join_tournament` first in the plan, with a
+  swap of EGLD first when the FOXSY held is short), checked like any join (a pending invitation read again right
+  before the payment with `can_accept` true and at least 30 minutes to its `expires_at`, the entry within the owner's
+  limits and caps); neither the invited teams nor the schedule refuse it (from 2026-10-24 to 2026-12-02 it needed fewer
+  than 24 clearly stronger invited teams and a schedule check over its 190 slots). It never creates one
+  (`unsupportedFormat`) and never leaves a seat (the owner still may; until 2026-12-02 it could leave a seat it paid
+  itself before `seats_lock_at`). A declined or left invitation is closed for good (`invitation_gate_from`, next-foxleague
+  750c6cf96: "You declined this invitation, so it is closed.", "You left this tournament, so your invitation is
+  closed."). It refuses other
+  standard tournaments while one of its own runs (FoxLeague's option C). Every planning snapshot reads
   `GET /api/tournaments/invitations` (FoxLeague's `league_knockout_enabled` gates only creating one) and the owner hears
   of each pending invitation once (`noticeInvitations`, `src/service.ts`). Facts from next-foxleague 75289fbbf:
   `tournament_engine.rs:1583-1648` (league phase), `:1817-1866` (knockout), `:1511-1546` (sequential schedule),

@@ -3,7 +3,8 @@
 // instruction. ...". `ownCreations` skipped a create row whose reason began with "owner", so agent 4 was refused
 // widening T6101, which it created itself ("a tournament or challenge this agent did not create (the owner's)"), and an
 // unfilled organizer tournament keeps the organizer's deposit. Ownership is what the executor itself wrote (`byOwner`),
-// never model or owner text. The same test held a League + Knockout seat the agent paid itself as the owner's.
+// never model or owner text. The same test held a League + Knockout seat the agent paid itself as the owner's (moot
+// since LK-ALL: the agent leaves no such seat).
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -70,20 +71,13 @@ const lockIn10h = async () => ({ invitations: [], seats_lock_at: new Date(Date.n
 const joined = (store: Store, more: Record<string, unknown>) =>
   store.log({ agentIndex: 0, kind: 'join_tournament', status: 'dry_run', summary: 'DRY RUN would join tournament T3001', detail: { action: { type: 'join_tournament', tournament_id: 3001 }, ...more } })
 
-test('OWN-1b a League + Knockout seat the agent paid itself with a model reason "Owner\'s ..." is its own to leave', async () => {
-  const m = setup({ fox: { tournament: async () => lk(), leagueInvitationsView: lockIn10h } })
-  joined(m.store, { reason: "Owner's instruction: accept every Champions invitation." })
-  const [r] = await m.exec.run(m.agent(), dryWallet, snapshot(), [leave])
-  assert.equal(r!.status, 'dry_run', r!.summary)
-})
-
-test('OWN-1b a seat with byOwner stays the owner\'s; an owner reason counts only on a row from before byOwner was kept', async () => {
+// Since LK-ALL (the owner, 2026-12-02) the agent leaves no League + Knockout seat at all: whose seat it is no longer
+// decides anything (test/fix-1202/LK-ALL.test.ts).
+test('OWN-1b the agent leaves no League + Knockout seat, the one it paid itself with an owner-like reason nor the owner\'s', async () => {
+  const own = setup({ fox: { tournament: async () => lk(), leagueInvitationsView: lockIn10h } })
+  joined(own.store, { reason: "Owner's instruction: accept every Champions invitation." })
+  assert.match((await own.exec.run(own.agent(), dryWallet, snapshot(), [leave]))[0]!.summary, /the owner keeps every Champions FoxLeague seat \(LK-ALL\)/)
   const owner = setup({ fox: { tournament: async () => lk(), leagueInvitationsView: lockIn10h } })
   joined(owner.store, { reason: 'Agent plan', byOwner: true })
-  assert.match((await owner.exec.run(owner.agent(), dryWallet, snapshot(), [leave]))[0]!.summary, /did not pay itself/)
-  // A Telegram /do join of 20 Oct, before 8ceeb56 (PR #32, deployed 24 Oct 10:24 UTC) kept byOwner: the owner's seat.
-  const old = setup({ fox: { tournament: async () => lk(), leagueInvitationsView: lockIn10h } })
-  joined(old.store, { reason: 'owner (Telegram /do)' })
-  dateNewest(old.store, '2026-10-20T09:00:00.000Z')
-  assert.match((await old.exec.run(old.agent(), dryWallet, snapshot(), [leave]))[0]!.summary, /did not pay itself/)
+  assert.match((await owner.exec.run(owner.agent(), dryWallet, snapshot(), [leave]))[0]!.summary, /the owner keeps every Champions FoxLeague seat \(LK-ALL\)/)
 })

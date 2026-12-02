@@ -540,21 +540,22 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     else if (unreadField(t)) out.push(`    field: not read in this snapshot; the executor reads it at the join and refuses it with ${FIELD_LIMIT} or more clearly stronger teams`)
   }
   if (calendarBlind) out.push('  (schedule: your current tournaments or their upcoming matches could not be read, so the executor refuses every join until they are)')
-  // League + Knockout invitations: accepted with join_tournament, by every level within its limits (owner, 2026-10-24).
+  // League + Knockout invitations: every one is accepted by plain code at the agent's tick, within its limits (LK-ALL,
+  // the owner, 2026-12-02; src/executor/invitations.ts); the agent keeps every seat.
   const invitations = s.auth?.invitations ?? []
   if (invitations.length) {
-    out.push(`League + Knockout invitations (36 teams: ${LK_LEAGUE_MATCHES} league matches, then places 1 to ${LK_KNOCKOUT_PLACES} play the knockout, at most ${LK_LEAGUE_MATCHES + LK_KNOCKOUT_MATCHES} matches; one match at a time for the whole tournament; while it runs no other tournament, 1v1s and ranked stay open; no leaving once the seats lock; accept one with join_tournament at least 30 minutes before it expires):`)
+    out.push(`League + Knockout invitations (36 teams: ${LK_LEAGUE_MATCHES} league matches, then places 1 to ${LK_KNOCKOUT_PLACES} play the knockout, at most ${LK_LEAGUE_MATCHES + LK_KNOCKOUT_MATCHES} matches; one match at a time for the whole tournament; while it runs no other tournament, 1v1s and ranked stay open; no leaving once the seats lock; the owner accepts every invitation: the agent accepts each one it can at its tick, within the owner's limits, so you need not plan it nor a swap for its entry):`)
     const at = (iso: string | null | undefined) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(Date.parse(iso)).toISOString().slice(0, 16).replace('T', ' ') : '?')
     for (const i of invitations) {
       const t = i.tournament
       const prize = i.prize_atomic && /^\d+$/.test(i.prize_atomic) ? `, ${prizeText(BigInt(i.prize_atomic), i.prize_tiered === true)}` : ''
       const run = t ? `, one match every ${t.round_interval_minutes ?? '?'} min from ${at(t.starts_at)}` : ', its schedule could not be read'
-      const can = i.can_accept ? 'accept with join_tournament' : `FoxLeague says it cannot be accepted now${i.refusal ? ` (${txt(i.refusal, 120)})` : ''}`
+      const can = i.can_accept ? 'the agent accepts it at its tick' : `FoxLeague says it cannot be accepted now${i.refusal ? ` (${txt(i.refusal, 120)})` : ''}`
       out.push(`  T${Number(i.tournament_id)} "${txt(i.title, 60)}" ${txt(i.tier, 10)}, entry ${Number(i.entry_fee_foxsy)} FOXSY${prize}${run}, expires ${at(i.expires_at)}, seats lock ${at(i.seats_lock_at)}: ${can}`)
     }
   }
   for (const seat of s.auth?.leagueSeats ?? []) {
-    const lock = seat.seatsLockAt ? `seats lock ${seat.seatsLockAt.slice(0, 16).replace('T', ' ')} UTC: until then you may leave a seat you joined yourself for the whole entry back, but only when you see no real chance of the top 24 (places 1 to 24 play the knockout; leaving closes the invitation for good); after that nobody can leave` : 'when its seats lock could not be read: no leaving'
+    const lock = `${seat.seatsLockAt ? `seats lock ${seat.seatsLockAt.slice(0, 16).replace('T', ' ')} UTC` : 'when its seats lock could not be read'}; the owner keeps every seat: no leaving (places 1 to 24 play the knockout and share the prize)`
     out.push(`Your League + Knockout T${Number(seat.tournamentId)}: ${seat.accepted ?? '?'} of 36 seats taken; ${lock}`)
   }
   if (m.scouted?.length || s.leaderboardNeighbours.some(u => typeof u.strength === 'number')) out.push(s.players.length && Number.isFinite(lineupStrength(s)) ? `Your lineup strength today (synced stats x condition): ${Math.round(lineupStrength(s))}; a targeted or joined 1v1 is refused when the rival's lineup (the stronger of its synced and live stats, at full condition) is more than 10 percent above it (an open challenge is held to its OVR range instead).` : 'Your lineup strength today: unknown (your roster or a starter\'s stats could not be read); a 1v1 and a tournament entry are refused until it is known.')

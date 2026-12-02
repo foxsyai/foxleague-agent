@@ -14,20 +14,6 @@ const WEEK_MS = 7 * 86_400_000
  */
 const CREATED_MS = CREATE_START_MAX_MS + 86_400_000
 
-/**
- * From when every action the owner asks the agent for keeps `byOwner` with its activity row: PR #32 (8ceeb56) was deployed
- * at 10:24 UTC on 24 Oct 2026, and this is the next midnight, so no row of the owner's after it lacks the flag. Only a
- * row from before it may be told the owner's by the reason the code wrote ("owner (Telegram /do)"); a row after it never
- * is, because its reason is the model's text (OWN-1). The rows that read it are 60 days old at most, so this goes by
- * itself on 24 Dec 2026.
- */
-export const BY_OWNER_KEPT_FROM_MS = Date.parse('2026-10-25T00:00:00Z')
-
-/** An owner's action from before `byOwner` was kept: told by the reason the code wrote, on such a row only (OWN-1). */
-export function ownerByOldReason(r: ActivityRow, reason: unknown): boolean {
-  return Date.parse(r.at) < BY_OWNER_KEPT_FROM_MS && /^owner\b/i.test(String(reason ?? ''))
-}
-
 /** Activity of the same ledger (dry run or live) the action is judged in. */
 const counted = (dry: boolean, status: string) => (dry ? status === 'dry_run' : status === 'confirmed' || status === 'unconfirmed')
 
