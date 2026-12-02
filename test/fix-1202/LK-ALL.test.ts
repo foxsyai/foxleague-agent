@@ -152,3 +152,16 @@ test('LKALL-9 with too little FOXSY for the entries the accept swaps EGLD for wh
   s.chain = null as never
   assert.deepEqual(withInvitationAccepts(s, [], now).map(p => p.action), [join])
 })
+
+// The owner's FoxLeague plan of 2026-12-02: an invitation left unanswered stays open until the seats are taken, a last
+// wave invites the whole leaderboard and an edition that does not fill plays with fewer teams, refunding the last to
+// join. A seat may go to whoever accepts first, so the accept no longer waits for a random moment of the plan's window.
+test('LKALL-10 the accept of an invitation runs at the start of the plan, like taking another team\'s open 1v1', async () => {
+  const { actionDeadline } = await import('../../src/executor/deadlines.ts')
+  const s = snapshot()
+  s.auth!.invitations = [{ ...invitation(), tournament: lk().tournament }] as never
+  assert.equal(actionDeadline(join, s), 'now')
+  // An expiry that cannot be read: early as well.
+  s.auth!.invitations = [{ ...invitation({ expires_at: 'soon' }), tournament: lk().tournament }] as never
+  assert.equal(actionDeadline(join, s), 'unread')
+})

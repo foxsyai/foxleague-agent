@@ -99,9 +99,11 @@ export function actionDeadline(a: Action, s: AgentSnapshot | null | undefined): 
       if (start !== null) by = Math.min(by, start)
       const inv = s?.auth?.invitations?.find(i => i.tournament_id === a.tournament_id)
       if (inv) {
-        const expires = time(inv.expires_at)
-        if (expires === null) return 'unread'
-        by = Math.min(by, expires - INVITATION_MARGIN_MS)
+        // The owner takes every invitation (LK-ALL, 2026-12-02); under the owner's FoxLeague plan of that day a seat
+        // may go to the teams that accept first: an invitation left unanswered stays open until the seats are taken, a
+        // last wave invites the whole leaderboard and an edition that does not fill refunds the last to join. At once.
+        if (time(inv.expires_at) === null) return 'unread'
+        return 'now'
       } else if (cs.some(c => c.format === 'league_knockout')) {
         return 'unread'
       }

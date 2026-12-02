@@ -229,11 +229,12 @@ test('DL-7: every action with a time limit reads it from the plan\'s snapshot, w
   const forMe = snapshot()
   forMe.auth!.challengesForMe = [{ tournament_id: 5990, title: 'x', creator_user_id: 877, creator_team_name: 'Rival', entry_fee_foxsy: 2500, deadline: iso(t0 + 12 * MIN) }]
   assert.equal(await one({ type: 'join_tournament', tournament_id: 5990 }, forMe), 5)
-  // A League + Knockout invitation: not paid within 30 minutes of its expiry.
+  // A League + Knockout invitation: at once (LK-ALL: a seat may go to the teams that accept first; the executor still
+  // refuses one within 30 minutes of its expiry).
   const lk = snapshot()
   const champions = open(4122, t0 + 3 * 60 * MIN, { format: 'league_knockout', max_teams: 36 })
   lk.auth!.invitations = [{ tournament_id: 4122, title: 'x', tier: 'gold', entry_fee_foxsy: 5000, wave: 1, expires_at: iso(t0 + 45 * MIN), seats_lock_at: iso(t0 + 2 * 60 * MIN), can_accept: true, refusal: null, prize_atomic: null, tournament: champions }]
-  assert.equal(await one({ type: 'join_tournament', tournament_id: 4122 }, lk), 10)
+  assert.equal(await one({ type: 'join_tournament', tournament_id: 4122 }, lk), 0)
   // Leaving one: not within 30 minutes of its seats locking.
   const seated = holding(champions)
   seated.auth!.leagueSeats = [{ tournamentId: 4122, seatsLockAt: iso(t0 + 40 * MIN), accepted: 20 }]
@@ -271,8 +272,8 @@ test('R70A-1: a League + Knockout join whose invitation is not in the snapshot h
   assert.equal(actionDeadline(join.action, listed(null)), 'unread', 'the invitations could not be read')
   assert.equal(actionDeadline(join.action, listed([])), 'unread', 'no invitation is pending')
   assert.equal(actionDeadline(join.action, listed([invitation(4123)])), 'unread', 'only another tournament\'s invitation')
-  // With its own invitation, its expiry less 30 minutes (as in DL-7).
-  assert.equal(actionDeadline(join.action, listed([invitation(4122)])), t0 + 15 * MIN)
+  // With its own invitation: at once (LK-ALL, as in DL-7).
+  assert.equal(actionDeadline(join.action, listed([invitation(4122)])), 'now')
   // Unread runs at the first slot.
   assert.deepEqual(mins(await runPlanned(t0, [join], listed(null), () => 0.99)), [0])
 })
