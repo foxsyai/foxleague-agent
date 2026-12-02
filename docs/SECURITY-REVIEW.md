@@ -3383,6 +3383,30 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## A check piped into grep -q under pipefail (2026-12-03)
+
+The CI of main after PR #103 failed once on INSTALL-8: install.sh said "You have not confirmed yet" to a wallet the setup
+had just made. The scripts run under `set -o pipefail`; a check that pipes a text into `grep -q` fails when grep stops
+reading at its first match while the command that writes the text has more to write: its broken pipe (status 141) then
+decides the pipeline although grep found the line. With a short text it is timing; with a text longer than a pipe holds
+(64 KiB) it is certain. `test/fix-1203/PIPE.test.ts` failed on cd4722f (PIPE-1 to PIPE-5, each with a text or a listing
+of about 1 MiB) and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| PIPE-1 | low (the CI of main after PR #103) | install.sh piped the setup's output into grep -q, so a wallet the setup had just made could be called one whose recovery words were never confirmed: the wrong message only, since both messages show the words and ask for the yes | A here-string |
+| PIPE-2 | low (fails open) | get.sh's check for a link in the release archive piped the listing into grep -q: a listing longer than a pipe holds (or bad timing) with the link early let it through. bsdtar on a Mac lists a hard link as a plain file with "link to", so there this check is the only one that sees it (GNU tar marks it "h", which the check of each line's first character refuses). The download had already matched the checksum of its release manifest | Matched by the shell (`case`): no pipe and no temporary file (a here-string needs one in older bash; one it could not make would let the link through as well) |
+| PIPE-3 | low (the maintainers' release check) | `journal_has`, `state_has` and `state2_has` in `scripts/release/fresh-install-check.sh` missed a line of a long journal or state: a false failure of a release that was right | The text read in full, then searched; a read that failed is still a miss |
+| PIPE-4 | low (hardening) | The same pattern stood where the writer prints one short line (the linger note of install.sh, the version and checksum checks of get.sh, `deploy/sync-pems.sh`, the container check of the release check): no race today, one longer text away from it | Here-strings. A test fails on any pipe into grep -q in a tracked script that runs under pipefail (a child `sh -c` has no pipefail and keeps its pipes) |
+| PIPE-5 | low (fails open) | `site/deploy-site.sh` piped the names of key-like files in the site's build (`*.pem`, `.env*`, `*.key`, `secrets*`) into grep -q: many of them could stop find mid-list and the build was shipped. The build comes from a clone of one commit, so only committed files can be in it | The names read in full first; a find that fails stops the script |
+
+Stays open:
+- The other reader that stops early (`head`) was checked in the same scripts: each reads from a writer of a few short
+  lines or its status is not used, so none can flip a check today.
+- install.sh and get.sh keep their line counts, so the line numbers the install videos quote stay right.
+- get.sh is served from main to every new install (the pasted line), so its fix is live once merged; install.sh reaches
+  installs with the next release; the site publish and the release check run on the maintainers' computers.
+
 ## Every Champions FoxLeague invitation taken (2026-12-02)
 
 The owner's decision after the invitations of Edition I (T4122, 1 Dec): FoxLeague pays its prize to the top 24 of the

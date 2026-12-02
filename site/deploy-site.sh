@@ -20,7 +20,10 @@ git -C "$TMP/fb" checkout -q "$COMMIT"
 (cd "$TMP/fb/site" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run build >/dev/null)
 DIST=$TMP/fb/site/dist
 [ -f "$DIST/index.html" ] && [ -f "$DIST/404.html" ] || { echo "The build has no index.html or 404.html: nothing shipped." >&2; exit 1; }
-if find "$DIST" \( -iname '*.pem' -o -iname '.env*' -o -iname '*.key' -o -iname 'secrets*' \) | grep -q .; then
+# Every key-like name, read in full: piped into grep -q, find could be stopped mid-list by the broken pipe and fail
+# the check under pipefail: the build would be shipped (PIPE-5). A find that fails stops the script here.
+keys=$(find "$DIST" \( -iname '*.pem' -o -iname '.env*' -o -iname '*.key' -o -iname 'secrets*' \))
+if [ -n "$keys" ]; then
   echo "A key-like file is in the build: nothing shipped." >&2
   exit 1
 fi

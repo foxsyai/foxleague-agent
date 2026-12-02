@@ -767,7 +767,7 @@ if [ "$MODE" = uninstall ]; then
   info "only when the wallets are empty."
   # The installer turned linger on so the agent runs with nobody logged in. Other services of this user may
   # count on it by now, so it is told and not taken away.
-  if [ "$PLATFORM" = linux ] && loginctl show-user "$USER_NAME" -p Linger 2>/dev/null | grep -q '^Linger=yes'; then
+  if [ "$PLATFORM" = linux ] && linger_out=$(loginctl show-user "$USER_NAME" -p Linger 2>/dev/null) && grep -q '^Linger=yes' <<<"$linger_out"; then
     info "Background services of $USER_NAME still start without a login (linger)."
     info "To turn that off: loginctl disable-linger $USER_NAME"
   fi
@@ -887,8 +887,8 @@ printf '%s\n' "$setup_out" | grep -v 'backup-words' || true
 [ "$setup_rc" = 0 ] || die "the wallet could not be set up (see the lines above). Nothing was created. Check AGENT_MNEMONIC in $ENV_FILE, then run the installer again."
 if [ ! -f "$WORDS_CONFIRMED" ]; then
   info ""
-  # What the setup itself said, not what this script could read from .env.
-  if printf '%s\n' "$setup_out" | grep -q '^New recovery words written'; then
+  # What the setup itself said, not what this script could read from .env (a here-string: no pipe for pipefail, PIPE-1).
+  if grep -q '^New recovery words written' <<<"$setup_out"; then
     info "A new wallet was created. Its recovery words are the ONLY way to get your funds back."
   else
     info "You have not confirmed yet that the recovery words of this wallet are written down."
