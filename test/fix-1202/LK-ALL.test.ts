@@ -22,6 +22,8 @@ const lk = (more: Record<string, unknown> = {}) => tournament(3001, { format: 'l
 const invitation = (more: Record<string, unknown> = {}) => ({ tournament_id: 3001, title: 'Champions FoxLeague', tier: 'gold', entry_fee_foxsy: 5000, wave: 1, expires_at: new Date(Date.now() + 24 * H).toISOString(), seats_lock_at: new Date(Date.now() + 36 * H).toISOString(), can_accept: true, refusal: null, prize_atomic: null, ...more })
 const join = { type: 'join_tournament' as const, tournament_id: 3001 }
 const ctx = (more: Partial<RulesContext> = {}): RulesContext => ({ settings: { ...TEST_SETTINGS, maxEntryFeeFoxsy: 10_000, entryFeesGold: [5000] }, now: new Date(), tournament: lk(), invitation: invitation(), ...more } as RulesContext)
+/** The owner's limits of the owner's agents: Gold on, 5,000 FOXSY within the maximum entry. */
+const ALLOWS = { ...TEST_SETTINGS, maxEntryFeeFoxsy: 10_000, entryFeesGold: [5000] }
 const strong = (n: number) => Array.from({ length: n }, (_, i) => ({ userId: 5000 + i, strength: 1e9, elo: 3000 }))
 
 test('LKALL-1 an invited team accepts however strong the invited teams are and with no field read at all', () => {
@@ -61,14 +63,14 @@ test('LKALL-4 the plan gets the accept first for each invitation the agent can a
   const now = new Date()
   const other: PlannedAction = { action: { type: 'sync' }, reason: 'sync' }
   s.auth!.invitations = [invitation(), invitation({ tournament_id: 3002, can_accept: false }), invitation({ tournament_id: 3003, expires_at: new Date(Date.now() + 20 * 60_000).toISOString() })] as never
-  const out = withInvitationAccepts(s, [other], now)
+  const out = withInvitationAccepts(s, [other], now, ALLOWS)
   assert.deepEqual(out.map(p => p.action), [join, { type: 'sync' }], 'only T3001: FoxLeague says T3002 cannot be accepted now and T3003 expires within 30 minutes')
   assert.equal(out[0]!.reason, ACCEPT_REASON)
   assert.equal(out[0]!.byOwner, undefined, 'the agent\'s own join: every limit holds')
-  // The model's own accept of it is not doubled; no invitation, nothing added.
-  assert.deepEqual(withInvitationAccepts(s, [{ action: join, reason: 'mine' }], now).map(p => p.reason), ['mine'])
+  // The model's own accept of it is not doubled: the code's goes first in its place (R104A-2); no invitation, nothing added.
+  assert.deepEqual(withInvitationAccepts(s, [other, { action: join, reason: 'mine' }], now, ALLOWS).map(p => p.reason), [ACCEPT_REASON, 'sync'])
   s.auth!.invitations = []
-  assert.deepEqual(withInvitationAccepts(s, [other], now), [other])
+  assert.deepEqual(withInvitationAccepts(s, [other], now, ALLOWS), [other])
 })
 
 test('LKALL-5 a tick puts the accept into the plan it runs, even when the model planned nothing', async (t) => {
@@ -82,7 +84,8 @@ test('LKALL-5 a tick puts the accept into the plan it runs, even when the model 
   const svc = new Service({ mnemonic: Mnemonic.generate().toString(), dataDir: dir, gatewayUrl: 'http://127.0.0.1:9', apiUrl: 'http://127.0.0.1:9', foxleagueUrl: 'http://127.0.0.1:9', gatewayRps: 5, apiRps: 1, foxleagueRps: 5, isServer: false, defaultDryRun: true, maxAgents: 3 } as never)
   svc.ensureAgents()
   const store = (svc as unknown as { store: { updateSettings: (i: number, p: Record<string, unknown>) => void } }).store
-  store.updateSettings(0, { activeHoursUtc: [0, 24] })
+  // Inside its hours, with limits that let the 5,000 FOXSY Gold entry through (the owner's agents).
+  store.updateSettings(0, { activeHoursUtc: [0, 24], maxEntryFeeFoxsy: 10_000, entryFeesGold: [5000] })
   const s = snapshot()
   s.auth!.invitations = [invitation()] as never
   let ran: PlannedAction[] | undefined
@@ -145,12 +148,12 @@ test('LKALL-9 with too little FOXSY for the entries the accept swaps EGLD for wh
   const s = snapshot()
   s.auth!.invitations = [invitation()] as never
   s.chain!.foxsy = wholeToAtomic(1234)
-  assert.deepEqual(withInvitationAccepts(s, [], now).map(p => p.action), [{ type: 'swap_egld_for_foxsy', foxsy: 3800 }, join])
+  assert.deepEqual(withInvitationAccepts(s, [], now, ALLOWS).map(p => p.action), [{ type: 'swap_egld_for_foxsy', foxsy: 3800 }, join])
   s.chain!.foxsy = wholeToAtomic(5000)
-  assert.deepEqual(withInvitationAccepts(s, [], now).map(p => p.action), [join], 'enough held: no swap')
+  assert.deepEqual(withInvitationAccepts(s, [], now, ALLOWS).map(p => p.action), [join], 'enough held: no swap')
   // An unread wallet: no swap from a guess (the executor reads the wallet again before the join and judges it).
   s.chain = null as never
-  assert.deepEqual(withInvitationAccepts(s, [], now).map(p => p.action), [join])
+  assert.deepEqual(withInvitationAccepts(s, [], now, ALLOWS).map(p => p.action), [join])
 })
 
 // The owner's FoxLeague plan of 2026-12-02: an invitation left unanswered stays open until the seats are taken, a last
@@ -164,4 +167,38 @@ test('LKALL-10 the accept of an invitation runs at the start of the plan, like t
   // An expiry that cannot be read: early as well.
   s.auth!.invitations = [{ ...invitation({ expires_at: 'soon' }), tournament: lk().tournament }] as never
   assert.equal(actionDeadline(join, s), 'unread')
+})
+
+// R104A-1 (medium, the agent review of PR #104): the swap was added for an invitation the owner's limits refuse (Gold
+// off or an entry above the maximum), so each plan swapped EGLD up to the entry and the join was refused, over and over.
+test('R104A-1 an invitation the owner\'s limits refuse gets no accept and no swap', async () => {
+  const { wholeToAtomic } = await import('../../src/util/encoding.ts')
+  const now = new Date()
+  const s = snapshot()
+  s.auth!.invitations = [invitation()] as never
+  s.chain!.foxsy = wholeToAtomic(100)
+  const none = (settings: typeof ALLOWS) => withInvitationAccepts(s, [], now, settings).map(p => p.action)
+  assert.deepEqual(none({ ...ALLOWS, entryFeesGold: [] }), [], 'Gold off')
+  assert.deepEqual(none({ ...ALLOWS, maxEntryFeeFoxsy: 4000 }), [], 'an entry above the maximum')
+  // Gold off holds by the amount too, as in the rules: a Silver label at a Gold amount or a Gold bound not read.
+  s.auth!.invitations = [invitation({ tier: 'silver' })] as never
+  const bound = s.config!.tournament_fee_bounds
+  s.config!.tournament_fee_bounds = { ...bound, gold_min: 5000 } as never
+  assert.deepEqual(none({ ...ALLOWS, entryFeesGold: [] }), [], 'a Gold amount under a Silver label')
+  s.config!.tournament_fee_bounds = { ...bound, gold_min: undefined } as never
+  assert.deepEqual(none({ ...ALLOWS, entryFeesGold: [] }), [], 'the Gold bound could not be read')
+  s.config!.tournament_fee_bounds = { ...bound, gold_min: 10_000 } as never
+  assert.deepEqual(none({ ...ALLOWS, entryFeesGold: [] }), [{ type: 'swap_egld_for_foxsy', foxsy: 4900 }, join], 'a Silver amount under the bound')
+})
+
+// R104A-2 (low, the agent review of PR #104): a join the model planned itself kept its place and got no swap to fund it.
+test('R104A-2 the model\'s own accept is funded and goes first; a swap the model placed after it is not counted on', async () => {
+  const { wholeToAtomic } = await import('../../src/util/encoding.ts')
+  const now = new Date()
+  const s = snapshot()
+  s.auth!.invitations = [invitation()] as never
+  s.chain!.foxsy = wholeToAtomic(1234)
+  const theirs: PlannedAction[] = [{ action: { type: 'sync' }, reason: 'sync' }, { action: { type: 'swap_egld_for_foxsy', foxsy: 5000 }, reason: 'model swap' }, { action: join, reason: 'model accept' }]
+  const out = withInvitationAccepts(s, theirs, now, ALLOWS)
+  assert.deepEqual(out.map(p => p.action), [{ type: 'swap_egld_for_foxsy', foxsy: 3800 }, join, { type: 'sync' }, { type: 'swap_egld_for_foxsy', foxsy: 5000 }])
 })

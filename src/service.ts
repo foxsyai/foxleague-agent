@@ -1990,7 +1990,7 @@ export class Service {
       })
       // LK-ALL (the owner, 2026-12-02): every invitation the agent can accept goes first, by plain code; the executor
       // checks it like any join.
-      plan.actions = withInvitationAccepts(snap, plan.actions, new Date())
+      plan.actions = withInvitationAccepts(snap, plan.actions, new Date(), agent.settings)
       if (!plan.actions.length) this.quiet.add(index)
       // From here the plan's actions wait for their moments and read the agent before each one (Remove may go).
       this.planning.delete(index)
