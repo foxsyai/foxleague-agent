@@ -3383,6 +3383,23 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The release check's curl after a cached image (2026-12-04)
+
+The fresh install check before v1.1.0 failed on Ubuntu 24.04 and on 26.04 at its step 3 and at every step after it.
+The check installs curl in its containers with `apt-get install` alone. The package lists come from its image, which
+Docker builds from its cache: they were 10 days old and the Ubuntu archive no longer held the curl they named. The code
+was right: with the image built again without the cache both runs passed 93 of 93. `test/launch-v1/FIC-3.test.ts`
+failed on 2ef25a1 and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| FIC-3 | low (the maintainers' release check; no agent and no install affected) | `scripts/release/fresh-install-check.sh` installed curl in `fox-fresh` and `fox-fresh-nosd` with `apt-get install` on the image's package lists: lists older than the archive made the install fail and every step after it, a false failure of a release that was right | Both lines run `apt-get update` first. FIC-3 runs them as the script writes them, against a stand-in docker whose apt-get installs only after an update |
+
+Stays open:
+- The image is still built from Docker's cache, which keeps a run fast; only curl comes from the archive afterwards.
+- The guide still says `sudo apt install curl`: on a real Ubuntu, apt reads its lists again by itself every day
+  (`apt-daily.timer`).
+
 ## A check piped into grep -q under pipefail (2026-12-03)
 
 The CI of main after PR #103 failed once on INSTALL-8: install.sh said "You have not confirmed yet" to a wallet the setup

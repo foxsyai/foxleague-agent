@@ -341,7 +341,9 @@ echo "  the pasted line: $LINE"
 say "3. The line on a machine without curl (Ubuntu Desktop)"
 type_in "$C" fox 03-no-curl 30 "$PROMPT=>$LINE" "$PROMPT=>exit"
 check "bash says that curl is not there (the guide must tell: sudo apt install curl)" has "$LOGS/03-no-curl.txt" 'curl: command not found'
-docker exec "$C" apt-get install -y -qq curl >/dev/null 2>&1
+# The package lists are the image's, as old as its cached layer: read them again first, since the archive may no longer
+# hold the curl they name (FIC-3).
+docker exec "$C" sh -c 'apt-get update -qq && apt-get install -y -qq curl' >/dev/null 2>&1
 check "curl installed the way the guide tells (apt install curl)" docker exec "$C" sh -c 'command -v curl'
 
 say "4. The pasted line, with a newcomer's mistakes: Yes with a capital, Enter at the username, a password that is too short"
@@ -446,7 +448,7 @@ check "nothing listens on 8871 any more; the first user's agent still runs" sh -
 
 say "10. A machine where systemd does not run (WSL2 before systemd is turned on, a plain container)"
 docker run -d --name "$C2" --hostname nosd "$IMAGE" sleep infinity >/dev/null
-docker exec "$C2" apt-get install -y -qq curl >/dev/null 2>&1
+docker exec "$C2" sh -c 'apt-get update -qq && apt-get install -y -qq curl' >/dev/null 2>&1 # lists read again (FIC-3)
 type_in "$C2" fox 10-nosd 300 "fox@nosd:~\\\$ =>$LINE" \
   'fox@nosd:~\$ =>echo "installer status $?"; cd ~/foxleague-agent && ./install.sh --no-service' \
   'Type yes when the words are written down: =>yes' \
