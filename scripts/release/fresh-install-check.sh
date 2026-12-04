@@ -83,7 +83,7 @@ trap cleanup EXIT
 
 for tool in docker node python3 git; do command -v "$tool" >/dev/null 2>&1 || { echo "$tool is needed"; exit 2; }; done
 [ -d "$REPO/node_modules" ] || { echo "run npm ci --ignore-scripts in $REPO first"; exit 2; }
-if docker ps -a --format '{{.Names}}' | grep -Eq "^($C|$C2)\$"; then echo "a container named $C or $C2 exists: docker rm -f $C $C2"; exit 2; fi
+if grep -Eq "^($C|$C2)\$" <<<"$(docker ps -a --format '{{.Names}}')"; then echo "a container named $C or $C2 exists: docker rm -f $C $C2"; exit 2; fi
 
 # ---------------------------------------------------------------------------------------------------------------
 # The tools of this check, written into the work folder.
@@ -300,9 +300,11 @@ publish() {
   docker exec "$C" rm -rf /srv/fox-releases && docker cp -q "$WORK/rel/site" "$C":/srv/fox-releases && docker exec "$C" chmod -R a+rX /srv/fox-releases
 }
 journal() { fx journalctl --user -u foxleague-agent --no-pager -o cat "$@" 2>/dev/null; }
-journal_has() { journal | grep -Fq -- "$1"; }
+# Read in full, then searched: grep -q stops at its first match; a writer piped into it would die of the broken
+# pipe and fail the check under pipefail (PIPE-3). A read that failed is still a miss.
+journal_has() { local j; j=$(journal) || return 1; grep -Fq -- "$1" <<<"$j"; }
 state() { fx fox-dash state 2>/dev/null; }
-state_has() { state | tr -d ' \n' | grep -Fq -- "$1"; }
+state_has() { local s; s=$(state | tr -d ' \n') || return 1; grep -Fq -- "$1" <<<"$s"; }
 # offered <version>: the dashboard's check (the round arrow), then the state, until the agent offers that version. The
 # agent asks the release server at most once in 15 seconds (MIN_CHECK_GAP_MS, MAC-5): a check sooner than that after
 # its last one (the replay's own or the agent's timed one) gets the last answer, and Update now installs what that
@@ -539,7 +541,7 @@ fx2() { docker exec -u fox -e HOME=/home/fox -e USER=fox -e LOGNAME=fox -w /home
 run2() { docker exec -d -u fox -e HOME=/home/fox -e USER=fox -e LOGNAME=fox -w /home/fox/foxleague-agent "$C2" sh -c './run.sh >> /home/fox/agent.log 2>&1'; }
 down2() { ! docker exec "$C2" curl -fsS -m 3 http://127.0.0.1:8870/healthz >/dev/null 2>&1; }
 stop2() { fx2 sh -c 'kill "$(cat data/service.pid)"'; until_ok 60 down2; }
-state2_has() { fx2 fox-dash state 2>/dev/null | tr -d ' \n' | grep -Fq -- "$1"; }
+state2_has() { local s; s=$(fx2 fox-dash state 2>/dev/null | tr -d ' \n') || return 1; grep -Fq -- "$1" <<<"$s"; }
 offered2() { fx2 fox-dash check >/dev/null 2>&1; state2_has "\"available\":{\"version\":\"$1\""; }
 active2_is() { [ "$(fx2 cat versions/active 2>/dev/null)" = "$1" ]; }
 log2_has() { fx2 grep -Fq -- "$1" /home/fox/agent.log; }

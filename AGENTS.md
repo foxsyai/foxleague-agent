@@ -15,6 +15,9 @@ rules and the owner's caps before anything is signed. Treat every change to that
 - Node strips types, it does not compile them: no `enum`, no `namespace`, no constructor parameter properties
   (`constructor(private x)`), imports end in `.ts`. `tsconfig.json` has `erasableSyntaxOnly`, and the failure at runtime
   is a `SyntaxError` that takes every importing test file down with it.
+- The shell scripts run under `set -o pipefail`: never pipe into `grep -q`. grep stops reading at its first match, the
+  writer dies of the broken pipe and pipefail flips the check. Give grep a here-string or match with `case` where a
+  check must never fail open; `test/fix-1203/PIPE.test.ts` (PIPE-4) fails on a new one.
 
 ## The rules that keep money safe (do not weaken them)
 1. **The model never holds keys and never builds a transaction.** It picks from the list in `src/executor/actions.ts`;

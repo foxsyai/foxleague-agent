@@ -18,7 +18,7 @@ if deleted=$(ssh "${SSH_OPTS[@]}" "$HOST" /opt/foxleague-agent/app/deploy/agentc
   while read -r num addr; do
     [ -n "${num:-}" ] || continue
     [[ $num =~ ^[0-9]+$ && $addr =~ ^erd1[0-9a-z]{58}$ ]] || { echo "Unexpected line from the server: $num $addr" >&2; exit 1; }
-    if [ -f "pem/agent$num.pem" ] && head -n 1 "pem/agent$num.pem" | grep -qF "$addr"; then
+    if [ -f "pem/agent$num.pem" ] && grep -qF "$addr" <<<"$(head -n 1 "pem/agent$num.pem")"; then
       rm -f "pem/agent$num.pem"
       echo "agent $num: deleted on the server, pem/agent$num.pem removed"
     fi

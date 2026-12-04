@@ -119,8 +119,8 @@ main() {
     fetch "$manifest_url" "$tmp/release.json" || die "could not find the release at $manifest_url"
     ver=$(field version "$tmp/release.json")
     sum=$(field sha256 "$tmp/release.json")
-    printf '%s' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "the release manifest names no version"
-    printf '%s' "$sum" | grep -Eq '^[0-9a-f]{64}$' || die "the release manifest names no checksum"
+    grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$ver" || die "the release manifest names no version"
+    grep -Eq '^[0-9a-f]{64}$' <<<"$sum" || die "the release manifest names no checksum"
     [ "$VERSION" = latest ] || [ "$VERSION" = "v$ver" ] || die "asked for $VERSION, the server answered with v$ver"
     say "Downloading foxleague-agent $ver into $DIR"
     fetch "$RELEASES/download/v$ver/foxleague-agent-v$ver.tar.gz" "$archive" || die "could not download release $ver"
@@ -138,9 +138,9 @@ main() {
   case "$kinds" in
     '' | *[!d-]*) die "the download holds something that is not a plain file or folder (a link or a special file): nothing was installed" ;;
   esac
-  if printf '%s\n' "$verbose" | grep -q -E ' (->|link to) '; then
-    die "the download holds something that is not a plain file or folder (a link or a special file): nothing was installed"
-  fi
+  case "$verbose" in
+    *' -> '* | *' link to '*) die "the download holds something that is not a plain file or folder (a link or a special file): nothing was installed" ;;
+  esac # bsdtar (a Mac) lists a hard link as a plain file with "link to"; matched by the shell, no pipe for pipefail (PIPE-2)
   owned=$(printf '%s\n' "$listing" | sed 's|^[^/]*/||' | grep -E '(^|/)(\.env|\.node|node_modules)(/|$)|(^|/)\.env\.[^/]+(/|$)|^(data|pem|keys)(/|$)|\.pem(/|$)' | grep -v -E '(^|/)\.env\.example$' | head -3 | tr '\n' ' ' || true)
   [ -z "$owned" ] || die "the download holds files that belong to an install, not to a release (${owned% }): nothing was installed"
 
@@ -193,7 +193,7 @@ main() {
     give_up "the download does not look like foxleague-agent"
   fi
   got=$(field version "$staging/package.json")
-  printf '%s' "$got" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || give_up "the download names no version"
+  grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$got" || give_up "the download names no version"
   if [ -n "${ver:-}" ] && [ "$got" != "$ver" ]; then give_up "the archive holds version $got, its manifest says $ver: nothing was installed"; fi
   name="v$got"
 
@@ -206,7 +206,7 @@ main() {
   elif [ "$kind" = flat ]; then
     installed=$(field version "$DIR/package.json")
   fi
-  if printf '%s' "$installed" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' && older_than "$got" "$installed"; then
+  if grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$installed" && older_than "$got" "$installed"; then
     if [ "${FOXAGENT_ALLOW_DOWNGRADE:-0}" != 1 ]; then
       give_up "version $got is older than the $installed installed in $DIR: nothing was changed. An older version does not know the settings and limits added since, so limits you set would not be applied; it may not read what the newer version saved. To go back anyway, put FOXAGENT_ALLOW_DOWNGRADE=1 in front of bash."
     fi
