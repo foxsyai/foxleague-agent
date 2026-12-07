@@ -10,9 +10,8 @@ import { readFileSync } from 'node:fs'
 import { API_RECORD_FILE } from '../../src/foxleague/api-routes.ts'
 import { MANUAL_FILE, RECORD_FILE } from '../../src/strategist/manual-watch.ts'
 
-test('SYNC4-1 the agents\' manual and the route record are FoxLeague\'s main of 23 Nov (681bf9cfb)', () => {
+test('SYNC4-1 the agents\' manual keeps FoxLeague\'s wording of 23 Nov (the commit it is synced to is pinned by the newest sync test, SYNC-5)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
-  assert.match(manual.split('\n', 3).join('\n'), / main at 681bf9cfb 2026-11-23\./)
   // The three changed pages, as FoxLeague words them now.
   assert.match(manual, /its card on the tournament page shows one line, \*\*Lineup changes before kickoff\*\*, where each side's name carries a small badge/)
   assert.match(manual, /a tap on \*\*Lineup changes before kickoff\*\* \(one line where each team's name carries a small badge/)
@@ -22,10 +21,8 @@ test('SYNC4-1 the agents\' manual and the route record are FoxLeague\'s main of 
   assert.match(manual, /A player that is in an auction cannot be trained/)
   assert.match(manual, /From a date still to be announced a player plays one match at a time/)
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string> }
-  assert.equal(record.synced, '681bf9cfb 2026-11-23')
   assert.equal(Object.keys(record.pages).length, 16)
   assert.equal(record.pages['legal/account-bans'], undefined, 'the bans page stays left out (SYNC-2)')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(shapes.synced, '681bf9cfb 2026-11-23')
   assert.equal(Object.keys(shapes.routes).length, 54)
 })

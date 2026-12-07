@@ -437,8 +437,9 @@ export const XP_BOOSTER_RENEW_HOURS = 2
 const NEXT_RARITY = ['Uncommon', 'Rare', 'Epic', 'Legendary'] as const
 
 /**
- * FoxLeague's League + Knockout ("Champions FoxLeague", next-foxleague tournament_engine.rs, read 2026-10-24): 36 teams,
- * 8 league matches each, then places 1 to 24 play the knockout (play-off, round of 16, quarter-finals and semi-finals
+ * FoxLeague's League + Knockout ("Champions FoxLeague", next-foxleague tournament_engine.rs, read 2026-10-24): 36 seats
+ * (since FoxLeague #868 and #869, 2026-12-02: not full at the deadline it is played with 24, 28 or 32 teams, the last to
+ * join are refunded on chain, below 24 it is cancelled; the same shape at every size), 8 league matches each, then places 1 to 24 play the knockout (play-off, round of 16, quarter-finals and semi-finals
  * over two legs, then the final or the third place match): at most 9 more. Its matches are played one at a time for
  * the whole tournament, 4 a team in the league (144 for 36) then 46 knockout matches, one per round interval.
  */
@@ -1482,7 +1483,8 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         const fit = matchFit(s, cfg.min_field_condition, ctx.now)
         if (fit < 11) return refuse(matchFitRefusal(fit, cfg.min_field_condition))
       }
-      // LK-ALL (the owner, 2026-12-02): FoxLeague pays a Champions FoxLeague's prize to the top 24 of its 36 teams, so
+      // LK-ALL (the owner, 2026-12-02): FoxLeague pays a Champions FoxLeague's prize to the top 24 at every size it is
+      // played with (36 seats; 24, 28 or 32 teams when it is not full at the deadline), so
       // every invitation is taken within the owner's limits: neither its invited teams nor its schedule refuse it (the
       // money, the invitation read right before paying and FoxLeague's own gates above still do).
       if (!oneVOne && !lk) {

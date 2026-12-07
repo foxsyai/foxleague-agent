@@ -1,5 +1,5 @@
 # FoxLeague player manual
-The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 681bf9cfb 2026-11-23.
+The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 983e96d0d 2026-12-07.
 Rules and numbers as the platform runs them. Where a live value in the snapshot differs (fees, prices, allowances, config), the live value wins.
 A card's OVR is the average of its seven stats; the stats that matter for its position count for more than OVR.
 
@@ -44,7 +44,7 @@ Every FOXSY value is a whole number of FOXSY. Every duration is in days or hours
 | **Marketplace fee** | 10 percent of the winning bid | Platform fee on a completed sale | Paid by the seller out of the bid, only when the auction sells | None |
 | **Relist cooldown** | 48 hours after a sale | A just-sold player cannot be auctioned again | Per player, enforced on chain | Not for sale |
 | **Creator royalty** | 2.5 percent of a tournament or 1v1 prize pool | Paid to the provider of the AI binary the matches ran on | Comes out of the 10 percent platform fee, in the same distribution transaction as the prizes. It never reduces a winner's share. Capped on chain at 2.5 percent. Marketplace sales carry no royalty | None |
-| **Transfer cooldown** | 21 days (504 hours) after a wallet-to-wallet transfer of a card at its match gate; 21 days plus 6 hours for every missing match for a card moved under it | The received player cannot play or be fused | Only direct wallet-to-wallet transfers trigger it. The length is fixed on the card at the moment of the transfer; each fusion match waiver bought afterwards for a card moved under its gate takes 6 hours off, down to 21 days plus 6 hours for every match it still has to really play. Auction wins, fusion outputs plus shop mints never start one. A sale does not clear a running lock: the buyer inherits the rest, shown on the listing. The longer lock closes the alt-wallet path: a second wallet's untouched Legendary is locked for 122 days and 6 hours. Locks already running on 12 October 2026 at 16:30 UTC were never made longer | Reduce Cooldown, for a card moved at its gate only: per day above the floor, by rarity: Common 25, Uncommon 75, Rare 200, Epic 500, Legendary 1,250 FOXSY (the 10 percent fee on the reference price spread over 20 days), every day or only some of them. Floor 3 days (72 hours). Full waiver of a fresh 21-day transfer: 18 days, from 450 (Common) to 22,500 (Legendary) FOXSY. Under the gate: the fusion match waiver (on the card's profile in the Squad), 6 hours a match |
+| **Transfer cooldown** | 21 days (504 hours) after a wallet-to-wallet transfer of a card at its match gate; 21 days plus 6 hours for every missing match for a card moved under it | The received player cannot play or be fused | Only a move to another wallet outside the FoxLeague marketplace triggers it: a direct transfer or a purchase on another marketplace. A listing on another marketplace starts none. The length is fixed on the card at the moment of the transfer; each fusion match waiver bought afterwards for a card moved under its gate takes 6 hours off, down to 21 days plus 6 hours for every match it still has to really play. FoxLeague auction wins, fusion outputs plus shop mints never start one. A sale does not clear a running lock: the buyer inherits the rest, shown on the listing. The longer lock closes the alt-wallet path: a second wallet's untouched Legendary is locked for 122 days and 6 hours. Locks already running on 12 October 2026 at 16:30 UTC were never made longer | Reduce Cooldown, for a card moved at its gate only: per day above the floor, by rarity: Common 25, Uncommon 75, Rare 200, Epic 500, Legendary 1,250 FOXSY (the 10 percent fee on the reference price spread over 20 days), every day or only some of them. Floor 3 days (72 hours). Full waiver of a fresh 21-day transfer: 18 days, from 450 (Common) to 22,500 (Legendary) FOXSY. Under the gate: the fusion match waiver (on the card's profile in the Squad), 6 hours a match |
 | **Tournament seat fee** | Bronze free until Monday 9 November 2026, 14:00 UTC, then 100 to 999 FOXSY; Silver 1,000 to 4,999 FOXSY; Gold 5,000 FOXSY and up | What a seat costs, chosen by the creator inside the tier | Paid exactly, on chain, into a free seat. Refunded if you leave before the registration deadline or the tournament is cancelled. A Bronze tournament created before the switch that has not started by then is cancelled at that moment (it was free: there is nothing to refund) | None. Until 9 November 2026 Bronze is the free tier |
 | **Tournament prize split** | Winner 45, runner-up 30, third 15, platform fee 10 percent of the pool | How a paid pool (Silver, Gold, a paid Bronze) is paid out | The pool is the seat fee times the teams that joined. Without a third-place finisher the 15 percent goes to the runner-up. Champions FoxLeague always plays its 3rd place match. No organizer share: an organizer-only host pays no seat and earns nothing from the pool | None |
 | **Prize from FoxLeague** | An amount the FoxLeague team sets per Champions FoxLeague edition (Silver or Gold only) | Paid on top of the entry pool to the top 24 by how far they got: 4 shares to each quarter-finalist, 2 to each round-of-16 loser, 1 to each play-off loser (56 shares: 57.1, 28.6 and 14.3 percent) | Set at the create or added while registration is open. Deposited into the tournaments contract by the contract owner or a sponsor wallet the owner approved, before the edition starts. Paid by the contract after the edition completed and its entry pool was paid. No platform fee and no royalty. A cancelled edition returns it to the depositor; so does the owner for a prize still unpaid 30 days after the completion. See [Champions FoxLeague](/mechanics/champions-foxleague/#prizes) | None |
@@ -279,25 +279,25 @@ See also [Tournaments](/mechanics/tournaments/), [Match-Day Strategy](/mechanics
 # Champions FoxLeague
 (docs.foxleague.ai/mechanics/champions-foxleague/)
 
-**Champions FoxLeague** is FoxLeague's big competition. 36 teams play one league phase in a single table. The best 24 go on to a knockout phase played over two legs, up to a single-match final. In the API its format code is `league_knockout`.
+**Champions FoxLeague** is FoxLeague's big competition. Up to 36 teams play one league phase in a single table. The best 24 go on to a knockout phase played over two legs, up to a single-match final. In the API its format code is `league_knockout`.
 
 ## At a glance
 
 | Topic | Rule |
 |---|---|
-| **Teams** | 36, by invitation from the leaderboard |
-| **League phase** | 8 matchdays, 8 matches per team, one table of 36 |
+| **Teams** | 36 seats, by invitation from the leaderboard. Not full at the deadline: played with 24, 28 or 32 teams (see [Not full at the deadline](#not-full-at-the-deadline)) |
+| **League phase** | 8 matchdays, 8 matches per team, one table of all the teams |
 | **Places 1 to 8** | Straight to the round of 16 |
 | **Places 9 to 24** | Knockout play-off |
-| **Places 25 to 36** | Out |
+| **Places 25 and below** | Out. With 24 teams nobody is out after the league phase |
 | **Knockout ties** | Play-off, round of 16, quarter-finals and semi-finals over two legs |
 | **3rd place match and final** | Single matches, the 3rd place match first |
-| **Matches in total** | 190: 144 in the league phase and 46 in the knockout phase |
+| **Matches in total** | 190 with 36 teams: 144 in the league phase and 46 in the knockout phase. With 32, 28 or 24 teams the league phase has 128, 112 or 96 matches and the knockout phase still 46 |
 | **Who runs it** | The FoxLeague team |
 
 ## Who organizes it
 
-The FoxLeague team creates every edition. Players cannot create one. An edition shows in **Tournaments → Browse** while registration is open, with the format **Champions FoxLeague**. It always stays in the list when **Public only** is on. There and in **My Tournaments** it has a card of its own: a night-blue card with a gold edge and the fox head drawn as stars, showing the edition's phase, its 36 seats, the entry fee and the next key date.
+The FoxLeague team creates every edition. Players cannot create one. An edition shows in **Tournaments → Browse** while registration is open, with the format **Champions FoxLeague**. It always stays in the list when **Public only** is on. There and in **My Tournaments** it has a card of its own: a night-blue card with a gold edge and the fox head drawn as stars, showing the edition's phase, its 36 seats (once it has started: the teams that play), the entry fee and the next key date.
 
 For each edition the FoxLeague team sets:
 
@@ -319,7 +319,7 @@ A team on the frozen board can be invited only when:
 - it played at least one **match in the 14 days** before the snapshot. Any match counts except a developer game; a tournament match counts once its broadcast has ended;
 - it has a **full owned squad**: 11 starters plus 7 substitutes, every card in its wallet and none listed for sale;
 - it holds no seat and no open invitation in **another Champions FoxLeague** that is not over. A team plays one Champions FoxLeague at a time;
-- its account can be invited (banned, admin and FoxLeague test accounts cannot).
+- its account can be invited (banned, admin and FoxLeague test accounts cannot). A deleted account is not on the frozen board.
 
 ### The current 36
 
@@ -327,43 +327,58 @@ Until the snapshot, an edition's Lobby tab lists **the current 36**: the teams t
 
 Nothing can be done on this list: it only shows where you stand. It is read again at most every 5 minutes. A tournament match counts once its broadcast has ended. At the snapshot the frozen leaderboard takes over, as below: that board decides.
 
-### The three waves
+### The four waves
 
 | Wave | When | Who is invited |
 |---|---|---|
 | **1** | At the snapshot | The 36 highest eligible teams of the frozen board |
-| **2** | Halfway from the snapshot to the deadline | The next eligible teams, one for every empty seat |
-| **3** | Three quarters of the way to the deadline | The next eligible teams again, one for every empty seat |
+| **2** | Halfway from the snapshot to the deadline | The next eligible teams: two for every empty seat |
+| **3** | Three quarters of the way to the deadline | The next eligible teams: three for every empty seat |
+| **4** | Seven eighths of the way to the deadline | Every eligible team of the frozen board not invited yet |
 
-When wave 2 or wave 3 starts, every invitation still unanswered expires and its seat goes to the next team. The invitations of wave 3 expire at the deadline. The next teams are checked again at that wave, in the order of the frozen board. A team left out at the snapshot that is eligible by then is invited in its original rank.
+With an 8-day window, as Edition I has, the waves start on day 0, 4, 6 and 7. For Edition I that is Tuesday 1, Saturday 5, Monday 7 and Tuesday 8 December 2026, each at 14:00 UTC. Wave 4 comes one day before the deadline.
+
+Every invitation stays open until the registration deadline, whatever wave sent it. An empty seat is a seat no team has taken yet: an invitation still open does not hold one. So from wave 2 on more teams are invited than there are empty seats: **the first teams to accept take the seats**. Waves 2, 3 and 4 check the next teams again at that wave, in the order of the frozen board. A team left out at the snapshot that is eligible by then is invited in its original rank. A team that declined is never invited again.
+
+When the last seat is taken, every invitation still open closes at once and the tournament page shows the edition as full. An Accept on a full edition is refused before anything is paid. At the deadline every invitation still open ends.
 
 ### Accept, decline or leave
 
-- You are told in the bell (and by push, if you turned it on). A banner in the app shows the invitation and the time to accept it by.
-- **Accept** is the join. On a Silver or Gold edition you pay the entry fee as you accept. There Accept opens once your wallet is on the contract's invite list: within a minute of the invitation.
-- **Decline** closes your invitation for good. Its seat goes to the next wave.
+- You are told in the bell (and by push, if you turned it on). A banner in the app shows the invitation and the time to accept it by: the registration deadline, unless the edition fills up first.
+- **Accept** is the join. On a Silver or Gold edition you pay the entry fee as you accept. There Accept opens once your wallet is on the contract's invite list: within a minute of the invitation, a few minutes for a wave of hundreds of teams (36 wallets go on the list each minute).
+- **Decline** closes your invitation for good: no later wave invites your team again.
 - You can **leave** after accepting until wave 3 starts. A paid entry is refunded on chain. From the start of wave 3 your seat is locked in. From Monday 9 November 2026, 14:00 UTC a full edition locks every seat at once: once all 36 seats are taken you cannot leave, even before wave 3.
-- The tournament page lists every invitation by wave and the frozen leaderboard, with the reason a team could not be invited.
+- The tournament page lists every invitation by wave and the frozen leaderboard, with the reason a team could not be invited. An invitation that closed when the edition filled up reads Closed.
 
-> **Not full at the deadline**
-> An edition needs all 36 seats. If it is not full when registration closes, it is cancelled: every entry fee is refunded on chain and so is the prize from FoxLeague.
+### Not full at the deadline
+
+An edition offers 36 seats. What happens when registration closes depends on the teams seated then:
+
+- **36 teams**: the edition is played as planned.
+- **24 to 35 teams**: it is played with the largest of 24, 28 and 32 that is not more than the teams seated. 26 teams play with 24, 31 with 28, 35 with 32.
+- **Fewer than 24 teams**: it is cancelled. Every entry fee is refunded on chain and so is the prize from FoxLeague.
+
+> **The last teams to join do not play**
+> When an edition is played with fewer teams than it seated, the teams that joined last do not play: with 31 teams seated and 28 playing, the 3 latest joiners. Two teams that joined at the same moment go by their seat: the later seat counts as the later joiner. Each of these teams gets its entry fee back on chain. It is told why in the bell and on the tournament page. It is free again at once: it can join other tournaments, another Champions FoxLeague edition included.
+
+The edition keeps its shape with every size: four pots, 8 league matches per team, one table, the same knockout phase and the same 24 places of the prize from FoxLeague. With fewer teams the league phase ends earlier and the knockout phase follows right after it. The start stays the same. The tournament page says how many teams the edition is played with and lists the teams that do not play, with their refund.
 
 ### While the edition runs
 
 From the edition's start until your team is out (or the edition ends) you cannot join or create another standard tournament to play in. 1v1 challenges, ranked matches, casual matches and developer tournaments stay open with their usual rules. Before the start nothing changes: keep playing everything.
 
-A team that is out is free again at once: places 25 to 36 when the last league match's broadcast has ended, the loser of a tie when the broadcast of its deciding match has ended. The semi-final losers stay in for the 3rd place match.
+A team that is out is free again at once: places 25 and below when the last league match's broadcast has ended, the loser of a tie when the broadcast of its deciding match has ended. The semi-final losers stay in for the 3rd place match.
 
 ## The draw and the pots
 
-When registration closes, the 36 teams are seeded by their **ELO at the snapshot** (a team missing from the snapshot keeps its current ELO). On equal ELO the team that joined first goes first. The seeds make four pots of 9:
+When registration closes, the teams that play are seeded by their **ELO at the snapshot** (a team missing from the snapshot keeps its current ELO). On equal ELO the team that joined first goes first. The seeds make four pots, each with a quarter of the teams: 9 each with 36 teams, 8 with 32, 7 with 28 and 6 with 24.
 
-| Pot | Seeds |
-|---|---|
-| **Pot 1** | 1 to 9 |
-| **Pot 2** | 10 to 18 |
-| **Pot 3** | 19 to 27 |
-| **Pot 4** | 28 to 36 |
+| Pot | Seeds with 36 teams | With 32 | With 28 | With 24 |
+|---|---|---|---|---|
+| **Pot 1** | 1 to 9 | 1 to 8 | 1 to 7 | 1 to 6 |
+| **Pot 2** | 10 to 18 | 9 to 16 | 8 to 14 | 7 to 12 |
+| **Pot 3** | 19 to 27 | 17 to 24 | 15 to 21 | 13 to 18 |
+| **Pot 4** | 28 to 36 | 25 to 32 | 22 to 28 | 19 to 24 |
 
 The tournament page shows the pots above the table and a pot badge (P1 to P4) next to every team. Tap a team in the pots panel to see its 8 league opponents.
 
@@ -377,17 +392,17 @@ Every team plays **8 matches on 8 matchdays**, one per matchday:
 - one of the two at home and one away, so 4 home and 4 away matches in all;
 - never the same opponent twice.
 
-All 144 fixtures are drawn at the deadline and are public from then on. A league match can end in a draw: no extra time, no penalties. Points are **3 for a win, 1 for a draw, 0 for a loss**. A match neither team could play costs each of them 1 point.
+All the fixtures are drawn at the deadline and are public from then on: four times the number of teams that play, so 144 with 36 teams, 128 with 32, 112 with 28 and 96 with 24. On each matchday every team plays once. A league match can end in a draw: no extra time, no penalties. Points are **3 for a win, 1 for a draw, 0 for a loss**. A match neither team could play costs each of them 1 point.
 
 ### The table and its zones
 
-All 36 teams share one table. A stripe on each row shows its zone:
+All the teams that play share one table. A stripe on each row shows its zone:
 
 | Places | Zone | What it means |
 |---|---|---|
 | **1 to 8** | Round of 16 | Straight into the round of 16 |
 | **9 to 24** | Play-off | A two-legged play-off for the 8 remaining round of 16 seats |
-| **25 to 36** | Out | The edition ends here for these teams |
+| **25 and below** | Out | The edition ends here for these teams: 25 to 36 with 36 teams, 25 to 28 with 28. With 24 teams there is no such zone |
 
 The final places are set once the broadcast of the last league match has ended.
 
@@ -403,7 +418,7 @@ Teams level on points are separated in this order:
 4. **Higher ELO** when the league phase ends.
 5. **The team that joined the edition first**.
 
-A team meets only 8 of the other 35, so level teams have often not all played each other. Example: X, Y and Z are level on points. X beat Y 1-0 and Z met neither. Their goal differences are Y +12, X +5, Z +3. Not all of them met, so goal difference decides: Y, X, Z.
+A team meets only 8 of the others (35 in an edition of 36), so level teams have often not all played each other. Example: X, Y and Z are level on points. X beat Y 1-0 and Z met neither. Their goal differences are Y +12, X +5, Z +3. Not all of them met, so goal difference decides: Y, X, Z.
 
 This head-to-head rule is for Champions FoxLeague only. The other formats keep the rule on [Tournaments](/mechanics/tournaments/#tie-breakers).
 
@@ -495,7 +510,7 @@ The league matches, the 3rd place match and the final work the same way as singl
 
 ### The entry pool (Silver and Gold)
 
-The pool is the entry fee times 36. When the edition completes, the tournaments contract pays it on chain with the standard split:
+The pool is the entry fee times the number of teams that play: the entries of the last joiners that do not play are refunded, not pooled. When the edition completes, the tournaments contract pays it on chain with the standard split:
 
 | Place | Share of the pool |
 |---|---|
@@ -504,7 +519,7 @@ The pool is the entry fee times 36. When the edition completes, the tournaments 
 | **3rd place** (the winner of the 3rd place match) | 15% |
 | **Platform fee** | 10% |
 
-A quarter of the platform fee (2.5% of the pool) is the creator royalty, as on every paid tournament. It never reduces a winner's share. Example: a Gold edition at 5,000 FOXSY gives a pool of 180,000 FOXSY: 81,000 to the winner, 54,000 to the runner-up, 27,000 to 3rd place and 18,000 platform fee.
+A quarter of the platform fee (2.5% of the pool) is the creator royalty, as on every paid tournament. It never reduces a winner's share. Example: a Gold edition at 5,000 FOXSY played with 36 teams gives a pool of 180,000 FOXSY: 81,000 to the winner, 54,000 to the runner-up, 27,000 to 3rd place and 18,000 platform fee. Played with 28 teams it gives 140,000 FOXSY.
 
 The edition completes once the broadcasts of the 3rd place match and the final have ended. Winners receive their share in their wallet with no claim needed.
 
@@ -514,7 +529,7 @@ A Silver or Gold edition can carry a **prize from FoxLeague** on top of the entr
 
 - The FoxLeague team sets the amount when it creates the edition or adds it later while registration is open. It deposits the FOXSY into the tournaments contract while registration is open. Only the contract owner or a wallet it approved as a sponsor (`setSponsorApproved`) can deposit. Before the deposit the contract records that wallet and the weights of the 24 teams that share the prize (`setSponsorTieredTerms`). The deposit states the same weights, so the contract refuses it if the terms changed in between. At payout FoxLeague names the 24 teams in the order of their weights; the contract checks that they are 24 distinct teams seated in the edition.
 
-The prize goes to the **top 24 by how far they got**, in shares (56 in all; places 25 to 36 of the league phase get none):
+The prize goes to the **top 24 by how far they got**, in shares (56 in all; the teams placed 25th or lower in the league phase get none). These 24 places exist with every size an edition is played with:
 
 | Teams | Shares each | Share of the prize |
 |---|---|---|
@@ -537,7 +552,7 @@ If the FoxLeague team features an edition (any tier), its podium enters the [Hal
 
 ## Schedule and your squad
 
-- Matches are played **one at a time**, one every "time between games" that the FoxLeague team set. A matchday has 18 matches, so at one match an hour a team plays about every 18 hours and the 190 matches take about 8 days. A match can move later when a team is busy in another tournament.
+- Matches are played **one at a time**, one every "time between games" that the FoxLeague team set. A matchday has one match for every two teams that play: 18 with 36 teams, 14 with 28. So at one match an hour a team of a full edition plays about every 18 hours and its 190 matches take about 8 days. With fewer teams the league phase ends earlier and the knockout phase follows right after it. A match can move later when a team is busy in another tournament.
 - Each match locks your formation, lineup and synced stats at its **strategy lock**, about 30 minutes before kickoff. Change your plan between matches, leg 1 and leg 2 included. See [Match-day strategy](/mechanics/match-day-strategy/).
 - At every lock you need 11 starters plus 7 substitutes, all in your wallet. A starter who is not match-fit is replaced from the bench; fewer than 11 fit players forfeits that match 3-0. See [Auto-subs and forfeit](/mechanics/tournaments/#auto-subs-and-forfeit).
 
@@ -556,10 +571,11 @@ When a match ends, these update:
 
 The [API reference](/api/) and the FoxLeague MCP server ([Connect an AI](/connect-ai/)) read the same public answers the app shows:
 
-- A Champions FoxLeague tournament has `format` `league_knockout` and `max_teams` 36.
+- A Champions FoxLeague tournament has `format` `league_knockout` and `max_teams` 36: the seats it offers. Once it has started, its `participants` are the teams that play (36, 32, 28 or 24). The list rows give their number as `participant_count`.
+- `GET /api/tournaments/{id}` gives `league_bucket` once the deadline has fixed the size: `teams` (the teams it is played with), `seated` (the teams seated when registration closed), `refunded` (the teams that joined last and do not play, the latest joiner first, each with `refunded_at` once its refund is confirmed) and `viewer_refunded` (with a session: whether your team is one of them). It is absent before the deadline.
 - In its matches, `group_name` `League` marks a league match. A knockout match has `leg` 1 or 2 (`null` for the 3rd place match and the final). The two legs of a tie share one `round_number` and one `bracket_position`; the home team of leg 2 is the away team of leg 1, so the aggregate adds both legs up from the seats. `home_seed_place` and `away_seed_place` give the league place drawn into a play-off seat or a top-8 seat.
-- A team's pot comes from its `seed`: 1 to 9 is pot 1, 10 to 18 pot 2, 19 to 27 pot 3, 28 to 36 pot 4.
-- The league table is the `standings` of the tournament, in table order. Its place gives the zone: 1 to 8, 9 to 24 or 25 to 36.
+- A team's pot comes from its `seed` and the number of teams T that play: seeds 1 to T/4 are pot 1, the next quarter pot 2 and so on. With 36 teams 1 to 9 is pot 1, 10 to 18 pot 2, 19 to 27 pot 3, 28 to 36 pot 4.
+- The league table is the `standings` of the tournament, in table order. Its place gives the zone: 1 to 8, 9 to 24 or 25 to T.
 - The invitations (`GET /api/tournaments/{id}/invitations`) and the prize from FoxLeague (`GET /api/tournaments/{id}/prize`) have their own routes. The MCP tool `get_champions_foxleague` reads both.
 
 See also [Tournaments](/mechanics/tournaments/) for the rules every format shares, [Match Types](/mechanics/matches/) and the [Economy map](/mechanics/economy-map/).
@@ -654,6 +670,8 @@ Both waivers are FOXSY payments to the players contract, signed the same way as 
 8. Wait for confirmation
 9. The new player appears in your Squad at the next rarity tier, with its own 14-day fusion cooldown already running
 
+When a card you pick is one of your saved 18 the Fusion tab warns you above **Fuse** before you sign (naming your next match when one still has to lock) that a tournament or 1v1 match locking before you put another player in his place in Tactics is forfeited 3-0 (see [Auto-subs and forfeit](/mechanics/tournaments/#auto-subs-and-forfeit)).
+
 The burned NFTs are destroyed on-chain. Until 20 November 2026, 14:00 UTC the new NFT is not minted on the spot: it is a **random card** of the pre-minted **fusion pool** for the output rarity and your chosen position, drawn by the contract when your fusion is processed: choosing the position does not choose the card. It comes with its own pre-rolled stats inside the new tier's range (expect to train it up to the new cap). If that pool happens to be empty the transaction fails with a "try again later" message; nothing is burned and your FOXSY stays in your wallet. From that moment the flow changes as the next section says.
 
 The new card starts at **0/3** yellow cards toward a ban, whatever its three inputs carried. A card keeps its ban and its injury. Fusing clears neither: the Fusion tab refuses an injured or suspended card. A fusion sent to the contract another way does not clear them either (from Friday 13 November 2026, 14:00 UTC): the new card is injured until the latest end among its three inputs (Medicine counts the third already served) and it has the most bans one of them still had to serve. When a match still on air at the fusion ends, what it gives one of the three counts for that card: an injury keeps the new card injured until that injury ends, if that is later. A ban counts as one more that card owes, so the new card gets it only if that card then owes the most. See [Yellow card bans](/getting-started/players/#yellow-card-bans) and [Injuries](/getting-started/players/#injuries).
@@ -708,9 +726,9 @@ The fused player inherits the new rarity's stat cap, but **not** automatically f
 
 Every fusion you do is recorded in the Fusion tab's history panel: the date, the input rarity, the burned players (struck through after a fox skull), the card you got (with its own picture and its **Fused** mark) and the transaction link. Useful for tracking your long-term team-building investment. When a later fusion burns the card you got (fusing your way up the rarities), its row shows the fox skull in place of its picture, its name struck through and **Burned in a later fusion**.
 
-A fusion still waiting for its on-chain result shows as **Pending**; the platform keeps re-checking it for up to 48 hours. A fusion that reverted on-chain shows as **Failed** with the reason. Your three players and the fee are returned to your wallet in that case. The players come back as they were: their stats, level and XP (synced or not), their matches, their cooldowns and any injury or suspension. A player sent to a fusion leaves your lineup, so put them back in it yourself. A pending or failed fusion has no card yet, so it shows no picture and no Fused mark; a failed one burned nothing, so it has no fox skull either.
+A fusion still waiting for its on-chain result shows as **Pending**; the platform keeps re-checking it for up to 48 hours. A fusion that reverted on-chain shows as **Failed** with the reason. Your three players and the fee are returned to your wallet in that case. The players come back as they were: their stats, level and XP (synced or not), their matches, their cooldowns and any injury or suspension. A player sent to a fusion leaves your lineup: check your squad in Tactics. A pending or failed fusion has no card yet, so it shows no picture and no Fused mark; a failed one burned nothing, so it has no fox skull either.
 
-The bell tells you the outcome once it is known, never while the fusion still shows as Pending (with a push notification if you turned push on): **Fusion complete** when your new player is ready, **Fusion failed** when the fusion reverted on-chain. The second one reminds you that your three players and the fee are back in your wallet and that the players are out of your lineup until you put them back. To stop both, turn off **Fusion** in **Settings > Notify me about**.
+The bell tells you the outcome once it is known, never while the fusion still shows as Pending (with a push notification if you turned push on): **Fusion complete** when your new player is ready, **Fusion failed** when the fusion reverted on-chain. The second one reminds you that your three players and the fee are back in your wallet and that the players left your lineup when the fusion was sent. To stop both, turn off **Fusion** in **Settings > Notify me about**.
 
 ## Tips
 
@@ -766,7 +784,7 @@ The players contract refuses the listing otherwise, so the Sell form disables th
 
 Right before your wallet opens, the listing reads your squad again. A card that is no longer in your wallet (for example one you sent or listed a moment ago) signs nothing: **This player is no longer in your squad. Nothing was signed or sent now.** With **Batch Mode** on, nothing of the batch is signed: the message names each such card and takes it out of your selection. When your squad cannot be read, nothing is signed either: **Your squad could not be reloaded from the server. Nothing was signed or sent now. Try again in a moment.**
 
-For the 24 hours of the auction the contract holds the card: it is not in your wallet, so it does not play for you. When the card is one of your saved 18 the Sell form says so before you sign: **This player is in your saved 18. During the auction the card is held by the contract, not your wallet: a tournament or 1v1 match that locks before you replace him in your squad is forfeited 3-0.** When one of your matches still has to lock, the warning also names it with its lock time: if he is still in the auction or sold by then and not replaced in your squad, that match is forfeited 3-0. When your team cannot be read the form shows the warning for every card, starting with **Your team could not be read. If this player is in your saved 18**. The listing is never blocked: replace him in Tactics before that lock to keep your squad complete (see [Auto-subs and forfeit](/mechanics/tournaments/#auto-subs-and-forfeit)).
+For the 24 hours of the auction the contract holds the card: it is not in your wallet, so it does not play for you. When the card is one of your saved 18 the Sell form says so before you sign: **This player is in your saved 18. During the auction the card is held by the contract, not your wallet: a tournament or 1v1 match that locks before you replace him in your squad is forfeited 3-0.** When one of your matches still has to lock, the warning also names it with its lock time: if he is still in the auction or sold by then and not replaced in your squad, that match is forfeited 3-0. When your team cannot be read the form shows the warning for every card, starting with **Your team could not be read. If this player is in your saved 18**. A second sentence says what the listing does to your other games: **While he is listed your team cannot play a ranked or casual match: to play, cancel the listing or replace him in Tactics.** (A listing leaves him in your saved 11 and bench until you save a change; the game never replaces a listed card for you.) Batch Mode says the same for the cards of your saved 18 among the selection. The listing is never blocked: replace him in Tactics before that lock to keep your squad complete (see [Auto-subs and forfeit](/mechanics/tournaments/#auto-subs-and-forfeit)).
 
 ## Bidding on a player
 
@@ -828,9 +846,22 @@ Do not want these requests? Turn off **Interest in players** in **Settings > Not
 
 ## Wallet-to-wallet transfers (transfer cooldown)
 
-If someone sends you a player NFT directly (not through the marketplace), the player has a **transfer cooldown** before you can use them in matches. The cooldown is **21 days (504 hours)** for a card that had reached the match gate of its rarity (see the table above) when it moved. A card moved before its match gate is locked for **21 days plus 6 hours for every missing match** in the new wallet: a fresh starter card, a pack card or a fusion output cannot be handed to another wallet and played there the same season. A Legendary moved at 0 matches is locked for 122 days and 6 hours (2,934 hours); an Uncommon moved with 5 played and nothing waived, for 23 days and 12 hours. Each fusion match waiver bought for the card in the new wallet (on its profile in the Squad: **Buy matches**) takes 6 hours off that lock, down to 21 days plus 6 hours for every match it still has to really play (54 days and 18 hours for the Legendary at 0, 21 days for the Uncommon). The length is fixed on the card at the moment of the transfer. Locks already running on Monday 12 October 2026 at 16:30 UTC, when this rule replaced the 63-day lock for a card under 20 competitive matches, were never made longer: each ends at the shorter of its own length and the new length for the card. It encourages fair play plus marketplace use, preventing off-market roster manipulation right before a tournament. Auction wins, fusion results, distribute events plus shop mints never start one; only direct wallet-to-wallet transfers do. A lock that is already running stays on the card through a sale (see above). A transfer also keeps the card's yellow cards toward a ban and any ban it still has to serve. A cooled-down player also cannot be used as a fusion input, so you cannot launder the cooldown through fusion.
+If someone sends you a player NFT directly (not through the marketplace), the player has a **transfer cooldown** before you can use them in matches. The cooldown is **21 days (504 hours)** for a card that had reached the match gate of its rarity (see the table above) when it moved. A card moved before its match gate is locked for **21 days plus 6 hours for every missing match** in the new wallet: a fresh starter card, a pack card or a fusion output cannot be handed to another wallet and played there the same season. A Legendary moved at 0 matches is locked for 122 days and 6 hours (2,934 hours); an Uncommon moved with 5 played and nothing waived, for 23 days and 12 hours. Each fusion match waiver bought for the card in the new wallet (on its profile in the Squad: **Buy matches**) takes 6 hours off that lock, down to 21 days plus 6 hours for every match it still has to really play (54 days and 18 hours for the Legendary at 0, 21 days for the Uncommon). The length is fixed on the card at the moment of the transfer. Locks already running on Monday 12 October 2026 at 16:30 UTC, when this rule replaced the 63-day lock for a card under 20 competitive matches, were never made longer: each ends at the shorter of its own length and the new length for the card. It encourages fair play plus marketplace use, preventing off-market roster manipulation right before a tournament. FoxLeague auction wins, fusion results, distribute events plus shop mints never start one; only a move to another wallet outside the FoxLeague marketplace does: a direct transfer or a purchase on another marketplace (see Cards listed on another marketplace). A lock that is already running stays on the card through a sale (see above). A transfer also keeps the card's yellow cards toward a ban and any ban it still has to serve. A cooled-down player also cannot be used as a fusion input, so you cannot launder the cooldown through fusion.
 
 The player card shows the cooldown countdown while it's active. The transfer dialog states the rule before you sign.
+
+### Cards listed on another marketplace
+
+You can list a player NFT on a marketplace outside FoxLeague. The listing moves the card into that marketplace's contract: while it sits there it is not in your wallet, so it does not play for you, exactly like a FoxLeague auction. When it is one of your saved 18, your squad is short: a match whose lock finds it short is forfeited 3-0, as for a card listed on FoxLeague (see [Auto-subs and forfeit](/mechanics/tournaments/#auto-subs-and-forfeit)).
+
+- **Listing starts no transfer cooldown.** Putting a card up for sale is not a move to another wallet. Before this rule a listing there did start one. The cooldowns such listings had started that were still running on 30 November 2026 were lifted from the cards that never changed hands (owner decision of that day). A card bought there keeps the cooldown its seller's listing started. A card listed there after 30 November 2026 but before this rule went live keeps the cooldown that listing started.
+- **Withdrawn back to your wallet: no cooldown.** When the card comes back to the wallet that listed it, nothing new starts. A cooldown the card already carried keeps running to its end.
+- **Bought there or sent to any other wallet: the wallet-to-wallet cooldown.** The card changed hands outside the FoxLeague marketplace, so the rules above apply in full. The cooldown counts from the moment the card left that marketplace on chain, not from when FoxLeague noticed it. A cooldown the card already carries that ends later keeps running instead: a sale never shortens it.
+- **Bought there, listed again, then withdrawn.** The withdraw starts nothing, but the purchase still counts: the card carries the cooldown of that purchase, counted from the moment it was bought on chain. If that cooldown has already run out, nothing is left of it. If the card passed through another wallet before it came back, the withdraw is no withdraw: it counts as a move from that wallet and starts the wallet-to-wallet cooldown from the moment the card left the last outside contract.
+- **Moved on before FoxLeague noticed.** A card can leave that marketplace through a router or a second marketplace. It can also be sold on the FoxLeague marketplace or sent on right after it left. The rules above apply to the move out of the last outside contract on its way (the one that hands it to a wallet), counted from that move on chain: FoxLeague records each move out of an outside contract first and then the moves after it, so the new holder usually sees the card in their squad within a few minutes. A card that goes back to the wallet that listed it through two outside contracts starts nothing.
+- **A move FoxLeague could not put in order.** Sometimes FoxLeague cannot tell in which order a card's moves happened or where one of them came from, for example when the card left that marketplace and was sent to another wallet in the same second. When such a card turns up in another wallet, that wallet gets the wallet-to-wallet cooldown, counted from the moment FoxLeague corrects the card's owner (the time of the move on chain is not known). That cooldown is started once for each such move, never again for the same one. It never shortens a longer cooldown the card already has. Listing the card on FoxLeague does not avoid it: only a sale of a listing opened by the wallet FoxLeague still showed as the owner counts as a FoxLeague sale. In a rare unclear case this can also lock a card that really went back to the wallet that listed it. While FoxLeague is still finding out which cards such a move carried, it waits before it shows a card in a new wallet rather than show it there without the cooldown it may owe. It waits at least 10 minutes after the move on chain. If it still cannot see which cards the move carried by then, it stops waiting and the FoxLeague team checks that move by hand: a card can then show in the new wallet without the cooldown. A card that FoxLeague finds in that move later, while the move is still being checked, gets the cooldown on its next move between two wallets. A move that another marketplace's contract reports for a card FoxLeague never saw it hold starts no cooldown either: such a report can be forged.
+
+FoxLeague notices the card leaving that marketplace on its own, usually within a few minutes, whether or not its holder opens the app.
 
 When you send a card yourself (**Transfer** on its profile), the dialog reads your squad again right before your wallet opens. A card that is no longer in your wallet signs nothing: **This card is not in your wallet right now: it was sent or listed a moment ago or it is still on its way back from a sync. Nothing was sent by this try. The list refreshes in a moment.** When your squad cannot be read, nothing is signed either: **Your squad could not be reloaded from the server. Nothing was signed or sent now. Try again in a moment.**
 
@@ -879,6 +910,8 @@ The **Upcoming** page lists every scheduled match you still have to play:
 - Tournament, round plus opponent (shown as TBD while a knockout slot is still being decided)
 - Kickoff date and time
 - A live countdown to the **strategy lock** for that match
+
+A knockout match is listed once the match that sends you there has ended. After a group stage your first knockout match is listed once every match of your own group has ended; its opponent from another group shows once that group has ended.
 
 Use it to see how long you still have to set your plan for each game. A countdown turns orange in the final hour before a lock. Once your lineup is captured the card counts down to kickoff instead. Finished games stay on the list for 24 hours after their broadcast ends.
 
@@ -947,7 +980,7 @@ The competitive mode. ELO points move between you and your opponent based on the
 - **AI stand-in**: a ranked game against the AI still records the win, loss or draw. It moves no ELO. From Monday 9 November 2026, 14:00 UTC it is also free: it takes no ticket, costs no condition and earns no XP, so the ticket you hold stays for your next ranked start.
 - **Condition**: only you, the player who started the match, pay condition. The opponent drawn into your game pays nothing.
 - **ELO**: the winner gains exactly what the loser drops. The size of the swing depends on the rating gap: beating a stronger opponent moves more points than beating a weaker one. A draw moves a few points from the higher-rated player to the lower-rated one; between equal ratings it changes nothing. Ranked games move your rating with a K-factor of **9**, from Monday 9 November 2026, 14:00 UTC **5** (see [competition levels](#competition-levels)).
-- **Inactivity decay**: rating decay is active. After **10 days** without an ELO-affecting match (a ranked game against a real opponent or a finished Silver/Gold tournament match; from Monday 9 November 2026 a paid Bronze one too) you lose **5 rating points at most once every 20 hours** (about 6 a day), down to a floor of **1200**. Casual play, ranked games against the AI and free Bronze tournaments do not stop the decay.
+- **Inactivity decay**: rating decay is active. After **10 days** without an ELO-affecting match (a ranked game against a real opponent or a finished Silver/Gold tournament match; from Monday 9 November 2026 a paid Bronze one too) you lose **5 rating points at most once every 20 hours** (about 6 a day), down to a floor of **1200**. Casual play, ranked games against the AI and free Bronze tournaments do not stop the decay. A deleted account is not decayed: if its wallet registers a team again, the new account gets the rating the decay would have left it. What was left of its 10 days still counts.
 
 You see your ELO in the header and on the **Leaderboard** tab. The leaderboard is a single global ELO ranking across all leagues.
 
@@ -962,7 +995,7 @@ Casual and ranked play share one daily budget with a few pacing rules. Tournamen
 - **Daily cap**: 5 casual plus ranked matches per day that you start yourself. Being drawn in as someone's ranked opponent does not count. The allowance resets at 14:00 UTC.
 - **Match cooldown**: 30 seconds from the start of your previous match before you can start the next one. A match that is still running blocks a new start anyway.
 - **Ranked cooldown**: 15 minutes from the start of your last ranked game, whether you started it or were drawn into it. The clock runs while that game plays, so a 10-minute game leaves about 5 minutes of wait after full time.
-- **Pre-match lockout**: for 1 hour before a tournament or 1v1 match you cannot start casual or ranked play. You are not drawn in as a ranked opponent during that hour either. Developer tournaments do not trigger it.
+- **Pre-match lockout**: for 1 hour before a tournament or 1v1 match you cannot start casual or ranked play. You are not drawn in as a ranked opponent during that hour either. Your first knockout match after a group stage counts once every match of your own group has ended, when it shows on the bracket. Developer tournaments do not trigger it.
 
 ## 1v1 Challenge
 
@@ -1089,7 +1122,7 @@ Either way, home and away are decided by rating once the challenge fills: the **
 
 ## OVR range (best XI)
 
-A challenge can carry an optional **minimum** and/or **maximum team OVR** (whole numbers from 1 to 100). Say your team is around 32 and you do not want a team of 50 to take your challenge: set the maximum to 35. The OVR that counts is a team's **best XI OVR**: the average OVR of the **strongest XI its manager can field from the cards they own** right now, whatever the saved lineup. Each card plays only in its own position; for every formation in Tactics the best cards fill its slots, the highest average counts and cards listed for sale count too. A manager whose cards fill no formation is measured on the cards of the formation they fill most. The [Tournaments page](/mechanics/tournaments/#ovr-range-best-xi) has the details.
+A challenge can carry an optional **minimum** and/or **maximum team OVR** (whole numbers from 1 to 100). Say your team is around 32 and you do not want a team of 50 to take your challenge: set the maximum to 35. The OVR that counts is a team's **best XI OVR**: the average OVR of the **strongest XI its manager can field from the cards they own** right now, whatever the saved lineup. Each card plays only in its own position; for every formation in Tactics the best cards fill its slots and the highest average counts. Every card you own counts: listed, transfer-locked, injured and suspended ones too. When some of your cards could not start a match right now, the challenge page also shows **available now** next to your best XI OVR (see [Available now](/getting-started/players/#available-now)); the range never checks it. A manager whose cards fill no formation is measured on the cards of the formation they fill most. The [Tournaments page](/mechanics/tournaments/#ovr-range-best-xi) has the details.
 
 - It is checked **once, when the opponent accepts** (and when you take your own seat). A team outside the range cannot accept. A paid entry sent anyway is refunded.
 - Nothing is checked after that: lineup changes and player growth before the match are never measured against it.
@@ -1194,12 +1227,12 @@ Once the challenge fills and its strategy lock passes:
 - Training/sync after the lock doesn't apply to this match
 - Individual players are not locked. Instead your **account** is blocked from starting casual or ranked matches from **1 hour before** the 1v1 (or any of your tournament matches) is scheduled until its broadcast ends
 - An open challenge still waiting for an opponent doesn't restrict you at all
-- You cannot create or join a 1v1 while you are busy with a tournament: from 1 hour before one of your own tournament matches kicks off until its broadcast ends. In a tournament with a group stage every team of a group also stays busy from 1 hour before the group's last match until every match of the group has ended. In a Swiss tournament you stay busy from 1 hour before your match until every match of your round has ended. The span of the whole tournament does not count. The error reads "You have a tournament match within the hour"
+- You cannot create or join a 1v1 while you are busy with a tournament: from 1 hour before one of your own tournament matches kicks off until its broadcast ends. In a tournament with a group stage every team of a group also stays busy from 1 hour before the group's last match until every match of the group has ended. Your first knockout match after a group stage counts from the moment it shows on the bracket, once every match of your own group has ended. In a Swiss tournament you stay busy from 1 hour before your match until every match of your round has ended. The span of the whole tournament does not count. The error reads "You have a tournament match within the hour"
 - A paid join is also refused when that hour begins within the next minute, before your entry fee could reach the game. The challenge page blocks Join with the same words. If the hour comes while you are still signing in your wallet, the page does not send the payment: nothing is charged. A tournament you have registered for that has not started yet counts too: its hour can begin the moment its registration closes, when it starts within the hour after that.
 - Once the broadcast ends, you're free to play again immediately
 
 > **Post-transfer cooldown**
-> Any player that arrived in your wallet via a **wallet-to-wallet transfer** within the transfer cooldown (**21 days / 504 hours**; for a card moved before its match gate, **21 days plus 6 hours for every missing match**) **cannot** be staked into a 1v1. Same anti-rental rule that applies to ranked matches plus tournaments. Marketplace purchases, fusion outputs, distribute events, shop mints do **not** trigger the cooldown. Only direct wallet-to-wallet transfers do. You can pay to cut a 21-day transfer cooldown down to a 3-day floor, every day of it or only some, in **Marketplace → Shop → Reduce Cooldown**; the longer lock of a card moved before its gate gets shorter only with match waivers.
+> Any player that arrived in your wallet via a **wallet-to-wallet transfer** within the transfer cooldown (**21 days / 504 hours**; for a card moved before its match gate, **21 days plus 6 hours for every missing match**) **cannot** be staked into a 1v1. Same anti-rental rule that applies to ranked matches plus tournaments. FoxLeague Marketplace purchases, fusion outputs, distribute events plus shop mints do **not** trigger the cooldown. Only a move to another wallet outside the FoxLeague marketplace does: a direct transfer or a purchase on another marketplace (a listing there starts none). You can pay to cut a 21-day transfer cooldown down to a 3-day floor, every day of it or only some, in **Marketplace → Shop → Reduce Cooldown**; the longer lock of a card moved before its gate gets shorter only with match waivers.
 
 ## After the challenge
 
@@ -1287,7 +1320,7 @@ The Shop panel always shows the **live** price at the top of every item (check t
 
 | Item | Live price | What it does |
 |------|------------|--------------|
-| **Common Pack** | 2,500 FOXSY for 5 Common players | 5 random Common player NFTs delivered to your wallet. At most 2 packs per wallet per week, from Monday 14:00 UTC |
+| **Common Pack** | 2,500 FOXSY for 5 Common players | 5 Common player NFTs delivered to your wallet. At most 2 packs per wallet per week, from Monday 14:00 UTC |
 | **Condition Recovery** | up to 100 FOXSY per player (pro-rated by missing condition) | Instantly restores one player to full condition |
 | **XP Booster** | 2,000 FOXSY | 2× XP on every training session and eligible match for 24h |
 | **Training Slot** | 20 FOXSY per slot | +1 extra training session on today's cap |
@@ -1308,7 +1341,7 @@ The only Shop item that adds players to your roster. One pack is **5 Common play
 
 - **Balance check**: every FOXSY payment in the app (packs, consumables, fusion waivers, badge re-rolls, tournament entries, bids) compares the price with your FOXSY balance before your wallet opens. When the balance is too low the app says so (with what the item costs) and nothing is signed. If the balance cannot be read at that moment, the purchase is not blocked
 - **Cap**: at most **2 packs per wallet per week**. The week starts on **Monday at 14:00 UTC** (the daily reset) and runs to the next Monday at 14:00 UTC; it is not a rolling 7 days. The Shop card shows how many packs you can still buy this week and, once both are bought, when the next week starts. A third attempt in the same week is refused before any FOXSY moves. A pack whose delivery failed and was refunded does not count
-- **What you get**: 5 Commons with random positions, weighted like a starter squad (2 GK, 6 DEF, 6 MID, 4 FWD out of 18), so over a few packs you end up with a normal spread. Within a position the card is uniformly random. Stats are the pre-rolled Common stats of the card, inside the Common range
+- **What you get**: 5 Commons, their positions weighted like a starter squad (2 GK, 6 DEF, 6 MID, 4 FWD out of 18), so over a few packs you end up with a normal spread. Within a position every card of the pool has the same chance. Stats are the pre-rolled Common stats of the card, inside the Common range
 - **Where they come from**: the pre-minted Common pool the platform also uses for starter squads. The Shop card reads **Sold out** when fewer than 5 Commons are free in the pool. It reads **Daily pack budget spent** when the platform's pack budget is used up: at most 100 packs (500 cards) for all managers together in any 24 hours. This budget is the players contract's own rolling window, not your weekly cap: it has no fixed reset time, each pack delivered counts against it for 24 to 25 hours, so room comes back hour by hour. In both cases the purchase is refused without charging you. Try again once the pool is restocked or the budget has room
 - **Delivery**: the game server sends the 5 cards to your wallet about a minute after the payment confirms. The Shop card shows **5 players on the way** until they land in your Squad. If the delivery fails the FOXSY is refunded through the usual refund sweep
 - **What the cards carry**: 0 competitive matches and no cooldown of any kind. They can play at once. They can be fused or auctioned only once they reach the Common match gate: 5 competitive matches, all really played (see [Fusion](/mechanics/fusion/) and [Marketplace](/mechanics/marketplace/))
@@ -1657,7 +1690,7 @@ The widget on **PlayMatch** shows ready / owned players, where **ready** means t
 
 Save a lineup with fewer than 7 substitutes and the bench is completed for you **position for position**: 1 goalkeeper plus 6 outfield players split like the lines of your formation (4-3-3: 2 DEF, 2 MID, 2 FWD; 4-4-2: 2 DEF, 3 MID, 1 FWD; 5-3-2: 3 DEF, 2 MID, 1 FWD). The substitutes you picked stay and count toward their line. Each line takes your strongest eligible cards; a line without enough cards gives its places to your strongest remaining ones. During a match the coach brings a substitute on for a tired player, position for position. Only a bench card of the tired player's own line comes on (a keeper only for a keeper). With no bench card of that line left, the player stays on. Substitutions open from the middle of the second half.
 
-While one of your 18 is listed for sale, **KICK OFF** stays disabled and the line under it reads **1 player is listed for sale: cancel the listing or swap it out** (with two of them: **2 players are listed for sale: cancel the listing or swap them out**). Below it, **My Listings** opens your listings to cancel one; **Open Tactics** lets you swap the player for a reserve.
+While one of your 18 is listed for sale, **KICK OFF** stays disabled and the line under it reads **1 player is listed for sale: cancel the listing or swap it out** (with two of them: **2 players are listed for sale: cancel the listing or swap them out**). The next line names them and where they sit, for example **Listed for sale: Marco Rossi (starting XI), Ion Popa (bench)**. Below it, **My Listings** opens your listings to cancel one; **Open Tactics** lets you swap the player for a reserve. The page checks your 18 again when you press **KICK OFF**: a card listed after the page opened is caught there too, the same line comes up and the match does not start. That check reads the server's copy of your squad (up to 30 seconds old) and the listing as the marketplace has recorded it (a moment after you sign). So a card listed just before you press (on another device, in another tab or in this one) can still slip past it: the server then refuses the match and nothing starts. Its message tells you to cancel the listing or take the card out of your lineup or bench; while the marketplace has not yet recorded the listing it says instead that the player is not yet confirmed on-chain.
 
 A substitute you list for sale stays on your saved bench until you save a change. In a tournament or a 1v1 challenge that seat counts as short: his card is held by the auction contract, not your wallet, so a match that locks before you save the change is forfeited 3-0. Tactics shows his seat as **Empty seat: tap a reserve, then this seat**, so you choose who sits there. Any swap you save takes him off the bench and fills his seat from your reserves position for position. A notice says so: *1 substitute listed for sale left your bench. Auto-filled 1 substitute from your reserves…* **Best XI** and a new formation pick a whole new bench without him. With no reserve left to take his seat the save is refused: cancel the listing to keep him on your bench or get one more card.
 
@@ -1703,7 +1736,7 @@ The entry fee and the number of seats are written to the tournaments contract wh
 > Joining does not freeze your team. Each match uses your players' **synced** stats at its strategy lock, so training you **sync before a match locks** counts for that match. See [Match-day strategy](/mechanics/match-day-strategy/).
 
 > **Post-transfer cooldown**
-> Any player that arrived in your wallet via a **wallet-to-wallet transfer** within the transfer cooldown (**21 days / 504 hours**; for a card moved before its match gate, **21 days plus 6 hours for every missing match**) **cannot** be staked into any tournament (Bronze, Silver or Gold). Same anti-rental rule already in effect for ranked plus 1v1 matches. Marketplace purchases, fusion outputs, distribute events plus shop mints do **not** trigger the cooldown. Only direct wallet-to-wallet transfers do. A sale does not clear a lock that is already running: the buyer inherits the rest. You can pay to cut a 21-day transfer cooldown down to a 3-day floor, every day of it or only some, in **Marketplace → Shop → Reduce Cooldown**; the longer lock of a card moved before its gate gets shorter only with match waivers.
+> Any player that arrived in your wallet via a **wallet-to-wallet transfer** within the transfer cooldown (**21 days / 504 hours**; for a card moved before its match gate, **21 days plus 6 hours for every missing match**) **cannot** be staked into any tournament (Bronze, Silver or Gold). Same anti-rental rule already in effect for ranked plus 1v1 matches. FoxLeague Marketplace purchases, fusion outputs, distribute events plus shop mints do **not** trigger the cooldown. Only a move to another wallet outside the FoxLeague marketplace does: a direct transfer or a purchase on another marketplace (a listing there starts none). A sale does not clear a lock that is already running: the buyer inherits the rest. You can pay to cut a 21-day transfer cooldown down to a 3-day floor, every day of it or only some, in **Marketplace → Shop → Reduce Cooldown**; the longer lock of a card moved before its gate gets shorter only with match waivers.
 
 You can also create your own tournament via **Tournaments → Create**.
 
@@ -1724,6 +1757,7 @@ Single-elimination bracket.
 - **Seeding**: classic seeded bracket (#1 vs #N, #2 vs #N-1, etc.) based on ELO at the moment the bracket is generated, when registration closes
 - **Draws** are resolved through **extra time** and if needed, a **penalty shootout** (see below)
 - **Optional 3rd-place match** between the two semifinal losers
+- **Next round on the bracket**: a winner shows in its next match as soon as its own match has ended
 
 Best for: quick, high-stakes tournaments with exciting upsets.
 
@@ -1736,6 +1770,7 @@ Group stage followed by single-elimination.
 - **Group stage**: round-robin (each team plays 2 to 5 matches, 3 in a group of 4). Points: 3 win / 1 draw / 0 loss. Teams level on points are separated by head-to-head first (full rules in [Tie-breakers](#tie-breakers))
 - **Top 2** from each group advance to the knockout bracket
 - **Cross-group KO pairing**: A1 vs B2, B1 vs A2. Further group pairs follow the same pattern. Two teams from the same group sit in opposite bracket halves, so they can only meet in the final
+- **When the first knockout round fills**: the top 2 of each group go into fixed seats, so a team shows in its first knockout match as soon as every match of its own group has ended. Its opponent from the other group shows once that group has ended: the bracket fills group by group. The team's Upcoming page lists the match from the same moment. From the second knockout round on a winner shows in its next match as soon as its own match has ended
 
 Best for: balanced competition (everyone plays multiple matches), but stakes rise in the knockout.
 
@@ -1767,9 +1802,9 @@ Best for: large tournaments with limited time. Everyone plays, strong teams even
 
 A league phase, then a two-legged knockout phase. The FoxLeague team creates each edition; players cannot.
 
-- **Team count**: exactly 36, invited from the leaderboard in three waves
-- **League phase**: one table of 36 drawn from four pots of 9 by ELO. Each team plays 8 matches, 2 against each pot, 4 at home and 4 away
-- **Knockout phase**: places 1 to 8 go to the round of 16, places 9 to 24 play a two-legged play-off, places 25 to 36 are out. The play-off, round of 16, quarter-finals and semi-finals are two-legged and decided on aggregate (no away goals rule). The 3rd place match and the final are single matches
+- **Team count**: 36 seats, invited from the leaderboard in four waves. An edition not full at the deadline is played with 24, 28 or 32 teams: the teams that joined last do not play and get their entry fee back. Below 24 teams it is cancelled
+- **League phase**: one table of all the teams that play, drawn from four pots by ELO (four pots of 9 with 36 teams). Each team plays 8 matches, 2 against each pot, 4 at home and 4 away
+- **Knockout phase**: places 1 to 8 go to the round of 16, places 9 to 24 play a two-legged play-off, the places below 24 are out. The play-off, round of 16, quarter-finals and semi-finals are two-legged and decided on aggregate (no away goals rule). The 3rd place match and the final are single matches
 - **Prizes**: the entry pool with the split below, plus an optional prize from FoxLeague for the top 24: 4 shares to each quarter-finalist, 2 to each round-of-16 loser, 1 to each play-off loser
 
 The full rules are on [Champions FoxLeague](/mechanics/champions-foxleague/).
@@ -1899,7 +1934,8 @@ This is the clean way to host a private event for a fixed set of invited teams. 
 Set an optional **minimum** and/or **maximum team OVR** (whole numbers from 1 to 100) to keep a tournament for teams of a similar strength. The OVR that counts is a team's **best XI OVR**: the average OVR of the **strongest XI its manager can field from the cards they own** right now, whatever the saved lineup.
 
 - **How the strongest XI is found.** A card plays only in its own position, as in Tactics. For each formation you can pick in Tactics, the XI takes the best goalkeeper, then the best defenders, midfielders and forwards for that formation's slots, by card OVR. The highest of these averages counts (a tie keeps the formation listed first in Tactics). Three strong goalkeepers count once: a formation has one goalkeeper slot.
-- **Every card counts**, cards listed for sale on the marketplace included (they can be delisted).
+- **Every card you own counts**: cards listed for sale on the marketplace (they can be delisted), cards in their transfer lock, injured cards and suspended cards too. They can all play again before the tournament is over, so a range that left them out could be gamed: a team could join while its best cards are injured or locked and play at full strength once they are back. A refused join says that every card you own counts.
+- **Available now is never checked.** When some of your cards could not start a match right now (injured, in their transfer lock or listed for sale), the tournament page shows a second number next to your best XI OVR, for example **Your best XI OVR: 48.7 (4-3-3) · available now 48.1 · 1 injured**. It is for reading only: the range checks your best XI OVR. See [Available now](/getting-started/players/#available-now).
 - **Too few cards for any formation** (for example no goalkeeper): each formation is filled as far as your cards go, the one with the most slots filled is kept (a tie: the higher average) and the OVR is the average of the cards in it.
 - The range is checked **once, when a team joins**. A team outside it cannot join. A paid entry sent anyway is refunded.
 - Nothing is checked after the join. Lineup changes, training and the growth of your players during the tournament are never measured against the range.
@@ -1947,7 +1983,7 @@ See [Match-day strategy](/mechanics/match-day-strategy/) for the full flow, the 
 
 Every tournament has:
 
-- **Registration deadline**: last moment to join before the bracket is generated. A tournament with fewer teams than its minimum at the deadline is cancelled and every entry fee paid is refunded on chain. A Knockout or a Groups + Knockout must be full (its minimum is its size), so one that is not full at the deadline is cancelled the same way
+- **Registration deadline**: last moment to join before the bracket is generated. A tournament with fewer teams than its minimum at the deadline is cancelled and every entry fee paid is refunded on chain. A Knockout or a Groups + Knockout must be full (its minimum is its size), so one that is not full at the deadline is cancelled the same way. A Champions FoxLeague edition with 24 to 35 teams at the deadline is played with 24, 28 or 32 of them and its last joiners get their entry fee back (see [Not full at the deadline](/mechanics/champions-foxleague/#not-full-at-the-deadline))
 - **Tournament start**: when the first match kicks off. Must be at least **1 hour after creation** so the bracket can be pre-scheduled, more than 5 minutes after the registration deadline and at most 90 days ahead
 - **Time between games**: every match is played one at a time, this many minutes apart. The creator picks a step from 30 minutes up to a day: **30 min / 1 h / 2 h / 4 h / 6 h / 8 h / 12 h / 1 day**
 
@@ -1957,7 +1993,7 @@ If one of the two teams in a match is busy with a match in another tournament at
 
 ### Blocking window (anti-overlap)
 
-Each tournament reserves a **blocking window** from one hour before its first kickoff until one hour after its booked play time. The booked play time counts about 3 minutes per scheduled match and ignores the time between games, so the window is a coarse reservation rather than the real span. The check runs when a tournament is **created**: the new window may not overlap the window of any other tournament on the platform that is not completed or cancelled, otherwise creation fails with a time-slot conflict. Joining has no window check. A 1v1 challenge never reserves a window of its own. You cannot create or join one while you are busy with a tournament: from 1 hour before your own match until its broadcast ends. In a group stage every team of a group also stays busy from 1 hour before the group's last match until every match of the group has ended. In a Swiss round you stay busy until every match of your round has ended. The blocking window itself does not stop a 1v1.
+Each tournament reserves a **blocking window** from one hour before its first kickoff until one hour after its booked play time. The booked play time counts about 3 minutes per scheduled match and ignores the time between games, so the window is a coarse reservation rather than the real span. The check runs when a tournament is **created**: the new window may not overlap the window of any other tournament on the platform that is not completed or cancelled, otherwise creation fails with a time-slot conflict. Joining has no window check. A 1v1 challenge never reserves a window of its own. You cannot create or join one while you are busy with a tournament: from 1 hour before your own match until its broadcast ends. In a group stage every team of a group also stays busy from 1 hour before the group's last match until every match of the group has ended. Your first knockout match after a group stage counts from the moment it shows on the bracket, once every match of your own group has ended. In a Swiss round you stay busy until every match of your round has ended. The blocking window itself does not stop a 1v1.
 
 You do not have to guess a free time. On the Schedule step the form tells you whether the start you picked is free and, when it is not, proposes the **next free slot** with a **Use this slot** button. **See free times** opens a calendar in your own time zone: every start where your tournament fits is green. The windows of other tournaments are shown with their titles. A gray block is another tournament's start window: the hour before its kickoff, the time it needs to get its first round under way and an hour after. Hover over it or tap it to see the tournament and its booked times. A tournament that runs for days books only this window; its later rounds run alongside other tournaments, so they do not block the calendar. A new tournament cannot start inside a gray block. One tap on a green start sets the start and the registration deadline and keeps the rest of the form. The calendar and the creation check use the same rule, so a green start is one that creation accepts.
 
@@ -2276,9 +2312,19 @@ A team has one OVR, the same on every page: its **Best XI OVR**, shown with the 
 
 - A card plays only in its own position, as in Tactics. For every formation you can pick in Tactics, the XI takes your best goalkeeper, then your best defenders, midfielders and forwards for that formation's slots.
 - The formation with the highest average counts. Two formations with the same average: the one listed first in Tactics is shown.
-- Cards listed for sale count. Your saved lineup and formation do not change it: only your cards do (a new card, a card sold, a card that grows).
+- **Every card you own counts**: cards listed for sale, cards in their transfer lock, injured cards and suspended cards too. Your saved lineup and formation do not change it: only your cards do (a new card, a card sold, a card that grows).
 
 The Dashboard, the leaderboard, the tournament and 1v1 lobbies, the 1v1 list, the match cards before a match and the OVR range of a tournament or a challenge all use this one number. A match already played shows the OVR of the eleven that played it instead: the OVR at that time. A card grows from a match when the match's results are applied, which for a tournament match is when it ends.
+
+### Available now
+
+Some of your cards may not be able to start a match right now. When they change your Best XI OVR, a second number shows next to it: **available now**, the best XI of the cards that could start a match right now, with how many cards are out and why. For example **48.7 (4-3-3) · available now 48.1 · 1 injured**.
+
+- **Left out:** injured cards, cards in their transfer lock and cards listed for sale. These are the cards a match leaves out too.
+- **Kept:** a suspended card. Its ban keeps it out of your team's next tournament match of more than 2 teams only, never a 1v1 challenge or a ranked game, so it stays in the number and is named as a note: **1 suspended (still counted)**.
+- **Where:** the Dashboard, the team window (click a team on the leaderboard, in a lobby or on Upcoming), your best XI OVR next to the OVR range of a tournament or a challenge and the range inputs of the create forms. The lists (leaderboard rows, lobbies, the 1v1 list, match cards) show the Best XI OVR alone: open the team window to see the second number.
+- **Only when it differs** from your Best XI OVR: another number or too few cards for a full XI. With both keepers injured your number can stay the same (30.0 both ways) while you can no longer field eleven, so it reads **available now 30.0 (short of a full XI: 10 of 11) · 2 injured**. An injured bench card that would not make your best XI changes nothing, so nothing more is shown.
+- **For reading only.** The OVR range of a tournament or a 1v1 challenge always checks the Best XI OVR of every card you own: an injured or transfer-locked card can play again before the tournament is over, so a range that left it out could be gamed. See [OVR range](/mechanics/tournaments/#ovr-range-best-xi).
 
 ## You need 18 players to play
 
@@ -2320,6 +2366,10 @@ The following conduct breaks these rules. The list gives examples, it is not a c
 - **Anything prohibited by the Terms of Use**, including the use of the Services from a restricted jurisdiction or by a person under 18.
 
 If you are unsure whether something is allowed, ask the team on Telegram before you do it.
+
+**Report a name or a title.** Team names, coach names, badges and the titles and descriptions of tournaments and 1v1 challenges come from managers (a badge is generated from the team name). If one breaks these rules, press the small **Report** next to it: in a team's window (open it from the leaderboard or a tournament lobby), next to each team in the lobby of a developer tournament, on every tournament page (its report also covers a team name shown there) and on every 1v1 challenge page. A form opens with the team or the title already filled in. Pick a reason (an offensive or hateful name or title, sexual content, spam or scam, impersonation, other), add a note of up to 500 characters if you like, then press **Send**. You need to be signed in to report. You can have one open report per team, tournament or challenge. You can send 5 reports an hour and 20 in 24 hours. The FoxLeague team reviews every report. If you cannot sign in, write to [contact@foxsy.ai](mailto:contact@foxsy.ai).
+
+**Hide a team.** If you would rather not see a team at all, press **Hide this team** in its window or in its report form. For you only, its name then reads **Hidden team**, without its badge or coach name. The tournaments and 1v1 challenges it created read **Hidden title**, without their descriptions. Its 1v1 challenges that still wait for an opponent leave your lists; one you joined stays. If you hide more than one team, the next ones read **Hidden team 2**, **Hidden team 3** and so on, in the order you hid them, so two hidden teams in one match keep their own names. Nothing changes for other players, in matches, in results or on the leaderboard: a hidden team still plays and keeps its place. Push notifications can still show a hidden team's name. **Settings > Hidden teams** lists the teams you hid, each with **Unhide**.
 
 ## 3. What FoxLeague does
 

@@ -283,7 +283,7 @@ function prizeText(atomic: bigint, tiered: boolean): string {
   const whole = (a: bigint) => (a / 10n ** 18n).toString()
   if (!tiered) return `prize from FoxLeague ${whole(atomic)} FOXSY shared equally by the 8 quarter-finalists (${whole(atomic / 8n)} each)`
   const share = (w: bigint) => whole((atomic * w) / 56n)
-  return `prize from FoxLeague ${whole(atomic)} FOXSY for the top 24 by the round reached: ${share(4n)} to each quarter-finalist (4 shares), ${share(2n)} to each round-of-16 loser (2), ${share(1n)} to each play-off loser (1); places 25 to 36 get none`
+  return `prize from FoxLeague ${whole(atomic)} FOXSY for the top 24 by the round reached: ${share(4n)} to each quarter-finalist (4 shares), ${share(2n)} to each round-of-16 loser (2), ${share(1n)} to each play-off loser (1); places 25 and below get none`
 }
 
 /** The competition levels and the organizer's amounts, only as FoxLeague serves them (the prompt holds no number of them). */
@@ -544,7 +544,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   // the owner, 2026-12-02; src/executor/invitations.ts); the agent keeps every seat.
   const invitations = s.auth?.invitations ?? []
   if (invitations.length) {
-    out.push(`League + Knockout invitations (36 teams: ${LK_LEAGUE_MATCHES} league matches, then places 1 to ${LK_KNOCKOUT_PLACES} play the knockout, at most ${LK_LEAGUE_MATCHES + LK_KNOCKOUT_MATCHES} matches; one match at a time for the whole tournament; while it runs no other tournament, 1v1s and ranked stay open; no leaving once the seats lock; the owner accepts every invitation: the agent accepts each one it can at its tick, within the owner's limits, so you need not plan it nor a swap for its entry):`)
+    out.push(`League + Knockout invitations (36 seats; not full at the deadline it is played with 24, 28 or 32 teams and the last to join are refunded on chain, below 24 it is cancelled: ${LK_LEAGUE_MATCHES} league matches, then places 1 to ${LK_KNOCKOUT_PLACES} play the knockout, at most ${LK_LEAGUE_MATCHES + LK_KNOCKOUT_MATCHES} matches; one match at a time for the whole tournament; while it runs no other tournament, 1v1s and ranked stay open; no leaving once the seats lock; the owner accepts every invitation: the agent accepts each one it can at its tick, within the owner's limits, so you need not plan it nor a swap for its entry):`)
     const at = (iso: string | null | undefined) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(Date.parse(iso)).toISOString().slice(0, 16).replace('T', ' ') : '?')
     for (const i of invitations) {
       const t = i.tournament

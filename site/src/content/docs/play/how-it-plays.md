@@ -80,7 +80,7 @@ the normal tick).
   level may create a private tournament (inviting the teams it chooses) and joins one your team is invited to when it
   is worth it (only your team's own FoxLeague login sees the invitation).
 - **Champions FoxLeague (League + Knockout)**: FoxLeague invites the top of its leaderboard and pays the prize to the
-  top 24 of its 36 teams, so the agent accepts every invitation by itself, at every level, when the entry fee fits your
+  top 24 at every size it is played with (36 seats; 24, 28 or 32 teams when it is not full at the deadline), so the agent accepts every invitation by itself, at every level, when the entry fee fits your
   limits: at its next plan, first, swapping EGLD for the entry when it holds too little FOXSY. It pays only while
   FoxLeague says the invitation can be accepted (read again right before the payment) and never in its last 30
   minutes. An edition brings up to 17 matches (8 league matches, then the knockout for places 1 to 24); while it runs
