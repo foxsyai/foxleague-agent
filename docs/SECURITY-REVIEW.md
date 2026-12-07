@@ -3383,6 +3383,22 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## pbkdf2 3.1.7 in the lockfile (2026-12-07)
+
+The dependency gate's first run (DEP-1) left three moderate advisories in what ships. One has a fix in range: `pbkdf2`
+3.1.6 comes through `ed25519-hd-key` 1.1.2 and its `bip39` 3.0.2, which asks for `^3.0.9`. DEP-2 and its two controls
+are in `test/fix-1207/DEP.test.ts`: DEP-2 failed on d84b51f and passes now; the controls pass on both versions.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DEP-2 | low (not reached) | `pbkdf2` 3.1.6 holds GHSA-477h-4r7f-fvrx (moderate): its own JS code (`lib/sync.js`) hashes a password longer than the digest's block on every iteration, a denial of service. It is not reached: in Node pbkdf2 calls Node's own crypto and falls back to that code only when it is missing; the agent loads no pbkdf2 at all (sdk-core derives keys through `bip39` 3.1.0, which uses @noble/hashes; `ed25519-hd-key` never requires its own `bip39`) | The lockfile names 3.1.7 (lockfile only, `npm update pbkdf2`), from the same maintainer with the same dependencies and the registry's integrity. Against 3.1.6 it changes `lib/sync.js` only: a long password is hashed once before the rounds, as HMAC does with such a key (RFC 2104), so no result moves. Its package.json adds a maintainer script named `dependencies` (not an install hook; every install of ours passes `--ignore-scripts`) and the lockfile marks no install script. DEP-2 checks the version, the integrity, the registry address and that no install script is marked. The controls: the official BIP39 seeds (passphrase TREZOR, phrases of 93 and 164 bytes) through pbkdf2's entry point and through `lib/sync.js`, which equals Node's crypto for a password longer than the block of SHA-256 and SHA-512; deriving an agent's wallet loads no pbkdf2 and gives the known address of the SDK test phrase (`test/wallet.test.ts` pins the derived addresses as before). Installed agents get it with the next release |
+
+Stays open:
+- `uuid` 8.3.2 (moderate, GHSA-w5hq-g745-h8pq: a missing bounds check in v3, v5 and v6 when the caller passes a
+  buffer) through `@multiversx/sdk-core` 15.4.0. Not reached: sdk-core calls only `uuid.v4` with random bytes of its
+  own when it writes a keystore; the agent writes none. Its fix needs sdk-core 16, a major version in the signing
+  path: a planned change of its own, with transactions and signatures compared byte for byte.
+
 ## Every action on Node.js 24 as mvxsafe has them (2026-12-07)
 
 GitHub deprecated Node.js 20 for actions: every run warned that it forced `actions/checkout` v4.4.0,
