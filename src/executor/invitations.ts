@@ -1,5 +1,6 @@
 // LK-ALL (the owner, 2026-12-02): FoxLeague pays the prize of its Champions FoxLeague (the League + Knockout format)
-// to the top 24 of the 36 teams, so the owner takes every invitation. Plain code puts the accept first in each plan of
+// to the top 24, at every size it is played with (36 seats; 24, 28 or 32 teams when it is not full at the deadline,
+// FoxLeague #868 and #869), so the owner takes every invitation. Plain code puts the accept first in each plan of
 // an agent with an invitation it can accept; the executor checks it like any join (the owner's limits, the funds, a
 // fresh read of the invitation right before paying); the agent never leaves such a seat (rules.ts).
 
@@ -10,7 +11,7 @@ import { INVITATION_MARGIN_MS } from './rules.ts'
 import { atomicToFloat } from '../util/encoding.ts'
 
 /** The reason the accept carries into the activity, from our own words (never an invitation's title). */
-export const ACCEPT_REASON = 'the owner accepts every Champions FoxLeague invitation (LK-ALL): its prize goes to the top 24 of 36'
+export const ACCEPT_REASON = 'the owner accepts every Champions FoxLeague invitation (LK-ALL): its prize goes to the top 24, at every size it is played with'
 
 /**
  * Whether the owner's limits let this entry through, as the join rule judges them (rules.ts): within the maximum entry,

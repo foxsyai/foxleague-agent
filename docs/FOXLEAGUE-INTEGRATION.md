@@ -2340,3 +2340,24 @@ pages changed. The game settings keys and the 54 route shapes are the same as be
 | None (FoxLeague's capacity, `match.sim_max_concurrent` 3, unchanged): "Servers are busy" answered a start of the owner's 10 agents 39 times from 4 Oct to 25 Nov, 7 of them after the ranked ticket was bought | The agent gave up at once; the next plan, about an hour later, started on the ticket kept | A start answered busy is pressed again after a minute, at most twice and never after the kill switch, a pause, Back to dry run, the agent's removal or a stop came during the wait; nothing is paid again (BUSY-1, R100A-2). Still busy after the third press: the message reads `[busy]` and is not an urgent one, since the ticket's payment is confirmed (BUSY-2) |
 
 The game manual copy is synced to `681bf9cfb` (16 pages; three changed).
+
+## 32. FoxLeague of 2026-12-07 (origin/main, manual 983e96d0d): Champions FoxLeague not full at the deadline
+
+Read on 2026-12-07 through git only (FoxLeague's repository next to this one). The deploy of 7 Dec said the agents'
+manual copy was behind and that one new page, `legal/account-deletion.md`, was in neither list, which stops the sync.
+Seven route shapes changed: `GET /api/config`, `GET /api/teams/{address}`, `GET /api/tournaments/{id}`,
+`GET /api/teams/best-xi-ovr`, `POST /api/teams/formation`, `POST /api/teams/lineup` and `POST /api/teams/badge`. Each
+change adds fields to an answer (`league_bucket`, `available_now`, `android_play` and others); no field is removed or
+retyped and no request changes. The agent reads none of the new fields.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #868 and #869 (owner 2026-12-02): a Champions FoxLeague edition offers 36 seats; not full at the deadline it is played with the largest of 24, 28 and 32 that is not more than the teams seated, with the same shape (four pots, 8 league matches a team, the same knockout and the same 24 prize places); the teams that joined last do not play, their seat is removed before the draw, their entry is refunded on chain and their invitation closes as a leave closes it; below 24 it is cancelled (`league_overflow.rs`). The tournament detail gives `league_bucket` {`teams`, `seated`, `refunded`, `viewer_refunded`} | The plan read "36 teams" and the owner "the top 24 of its 36 teams"; the rules did not depend on the size (LK-ALL takes every invitation; the busy window is still estimated for 36 teams, the longer side) | The snapshot's invitations line says 36 seats and the smaller sizes, the prize line says places 25 and below get none, the accept reason and the site say the prize goes to the top 24 at every size (CHAMP-SIZE). A refunded last joiner's entry keeps counting as spend until the edition completes; then the contract holds nothing for the agent and it never sat, so `refunds.ts` credits it: the cautious side. Crediting it at once from `league_bucket.viewer_refunded` stays open |
+| #869 (owner 2026-12-02): invitations come in four waves (two, three times the empty seats, then everyone left), each stays open until the deadline and the first teams to accept take the seats; an Accept on a full edition is refused before anything is paid | The agent accepts at its next plan, up to about 70 minutes after an invitation shows, so a seat can fill first | Nothing changed: the accept is refused before payment when the edition is full (FoxLeague's gate and the fresh read of the invitation). A faster invitation check inside active hours stays open |
+| #825, #852 and a60850434: a player deletes their own account in Settings (new page `legal/account-deletion.md`) | None: the agent never deletes an account | The page is left out on purpose with its reason (SYNC-5) |
+| #860: the Best XI OVR keeps every card the team owns (listed, transfer-locked, injured and suspended cards); a second number, available now, is for reading only and the OVR range never checks it | None: the agent's range guard reads `best_xi_ovr`, the number FoxLeague checks | The manual copy carries the new section |
+| #799 and #864: a card listed on another marketplace starts no transfer cooldown; bought there or sent on, it gets the wallet-to-wallet one | None: the agent uses only FoxLeague's marketplace | The manual copy carries the new rules |
+| #838, #856, #865, #857 and the panel rows of 2026-12-05: a fusion warning about the saved 18, Report and Hide this team, Common pack wording, a KICK OFF line naming the listed cards | None: app wording | The manual copy carries the new wording |
+
+The game manual copy is synced to `983e96d0d` (16 pages; 12 changed). Section 22 above describes the edition as it was
+on 2026-10-24 (36 teams, 190 matches) and stays as history.

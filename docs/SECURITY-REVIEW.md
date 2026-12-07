@@ -3383,6 +3383,26 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## FoxLeague's manual of 7 Dec and Champions FoxLeague not full at the deadline (2026-12-07)
+
+The deploy of 7 Dec said the agents' manual copy (`681bf9cfb`, 23 Nov) was behind and that a new page was in neither
+list, which stops the sync. Read through git only (FoxLeague's repository next to this one, read only); details in
+`docs/FOXLEAGUE-INTEGRATION.md`, section 32. `test/sync-1207/SYNC-5.test.ts` (SYNC5-1 and CHAMP-SIZE) failed on 96cfcfc
+and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-5 | info | The agents' manual was FoxLeague's of 23 Nov; 12 of its 16 pages changed by 7 Dec; the new page `legal/account-deletion.md` (a player deletes their own account) was in neither list | Synced to `983e96d0d` (16 pages). The deletion page is left out on purpose: the agent never deletes an account. Seven route shapes changed, each adding fields to an answer; no field is removed or retyped, no request changes and the agent reads none of the new fields |
+| CHAMP-SIZE | low (wording; no money) | FoxLeague #868 and #869 (owner 2026-12-02): a Champions FoxLeague edition offers 36 seats and, not full at the deadline, is played with 24, 28 or 32 teams; the last to join do not play and are refunded on chain; below 24 it is cancelled. The plan read "36 teams" and "places 25 to 36 get none"; the accept reason and the site said "the top 24 of its 36 teams" | The invitations line says 36 seats and the smaller sizes, the prize line says places 25 and below get none, the accept reason and both site pages say the prize goes to the top 24 at every size. The rules are unchanged: plain code takes every invitation within the owner's limits (LK-ALL), FoxLeague refuses an Accept on a full edition before payment; a refunded last joiner's entry counts as spend until the edition completes, when `refunds.ts` credits it (the contract holds nothing for the agent and it never sat): the cautious side |
+
+Stays open:
+- A refunded last joiner's entry is credited only when the edition completes (weeks later), not when FoxLeague sends the
+  refund; reading `league_bucket.viewer_refunded` would credit it at once. Until then it counts as spend.
+- Since the invitations stay open until the deadline and the first to accept take the seats, the agent's accept at its
+  next plan (up to about 70 minutes after the invitation) can find the edition full; a faster invitation check inside
+  active hours is the owner's call.
+- The busy window of an edition is still estimated for 36 teams (the longer side).
+
 ## sdk-core 16.1.0 (2026-12-07)
 
 The last advisory in what ships, taken on the owner's word: `uuid` 8.3.2 through `@multiversx/sdk-core` 15.4.0. Its fix
