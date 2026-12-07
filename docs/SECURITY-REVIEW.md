@@ -3383,6 +3383,33 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Five safeguards of the agent review taken from mvxsafe (2026-12-07)
+
+mvxsafe (public: foxsyai/mvxsafe) copied this project's agent review on 6 Dec 2026 and keeps five safeguards it lacked:
+its audit of 5 Dec 2026 found REV-4, REV-5 and REV-8, an earlier one (21 Oct 2026) REV-6 and REV-7. Each is taken over
+here as mvxsafe has it (main d9f4dc5), with one change: the hand check covers what the clean-up before the review
+removes at the clean-up's own depth, where mvxsafe names root paths only. `test/fix-1207/REV.test.ts` runs the real step
+scripts of the two workflows with stand-ins for gh, curl and the CLI; REV-4, REV-5, both REV-6 tests, REV-7 and REV-8
+failed on d4795cb and pass now (their controls pass on both).
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-4 | medium (the review, not a money path) | The hand check named `.github` and `scripts/ci` only. A pull request that added `.mcp.json` or `.claude/settings.json` (or rewrote `AGENTS.md` or `CLAUDE.md`) was judged by the reviewer it replaces: the clean-up strips the pull request's copies, but once merged main's copies are what every later review starts from (instructions, hooks that run commands, servers that run as processes) next to the review token | The step also names what the clean-up removes or takes from main: `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` (any case) and `.claude/`, `.claude-plugin/` and `.mcp.json` at any depth, `bunfig.toml`, `.bunfig.toml`, `.npmrc`, `.env` and `.env.*` but `.env.example` at the root, through glob pathspecs. REV-4 runs both steps on one pull request with 27 such paths and look-alikes and checks that they name the same files. A nested `CLAUDE.md` or `AGENTS.md` also steers every coding agent that works in its folder |
+| REV-5 | medium (the review) | Titles, comment bodies and thread paths went into `.review-diff/discussion.md` as they were, under the workflow's own headings. Any GitHub account could comment "### <maintainer> at ..." or "### RESOLVED <path>:<line>"; the prompt tells the reviewer not to raise a settled finding again | Every line of a body goes in behind "> " (`def q` in each jq filter, carriage returns dropped); titles and paths are kept to one line. The file's header and the prompt say that "> " lines are what people wrote. REV-5 forges a maintainer comment, a reply, a review and a RESOLVED thread in a title, a comment, a review and a reply: the file's headings stay those of the real entries |
+| REV-6 | low (supply chain) | The four review runs let the action install the Claude Code CLI by piping `https://claude.ai/install.sh` into bash, nothing pinned, in the job that holds the review token and `pull-requests: write` | The step "Claude Code CLI, pinned by hash" downloads `@anthropic-ai/claude-code-linux-x64` 2.1.296 (the version the pinned action v1.0.248 installs by itself, its `src/entrypoints/run.ts`) from the npm registry, checks its sha512 against the registry's `dist.integrity` written in the workflow (read from the registry and computed over the tarball on 7 Dec 2026) and passes `path_to_claude_code_executable` to all four runs; the action then skips its install. A mismatch stops the job before anything is unpacked or run. The test holds the pair of action pin and CLI version |
+| REV-7 | low (hygiene) | The job held `id-token: write`, which nothing uses: every run passes `github_token` (the action asks for an OIDC token only without it, `src/github/token.ts`) and no workload identity federation input is set | Dropped. REV-7 checks that no run asks for one |
+| REV-8 | low (fails closed) | report-ci asked `commits/<sha>/pulls` of this repository for a head in a fork. GitHub answers that with an empty list, so the CI status of a pull request from a fork was never posted and every outside contribution needed the admin bypass, which also skips every other rule | The step lists the open pull requests into main (`--paginate`) and wants one with this head SHA from this head repository. A read that fails stops the step: refused, never passed |
+
+Stays open:
+- REV-8 still needs one run with a pull request from a real fork after the merge (not started without the owner's go).
+- REV-7: the first review run after the merge should log "Using provided GITHUB_TOKEN for authentication".
+- Every pull request that edits `AGENTS.md` or `CLAUDE.md` now needs the hand check and the admin bypass, like a change
+  to a workflow.
+- A new pin of the action needs `CLI_VERSION` and `CLI_SHA512` changed with it; REV-6 fails until its pair is added.
+- mvxsafe's list also names `.claude.json` and `.ripgreprc`. Not taken: the clean-up does not remove them and neither
+  steers the review from the checkout (Claude Code reads its `.claude.json` from the home folder; ripgrep reads a
+  configuration file only when `RIPGREP_CONFIG_PATH` names one).
+
 ## The release check's curl after a cached image (2026-12-04)
 
 The fresh install check before v1.1.0 failed on Ubuntu 24.04 and on 26.04 at its step 3 and at every step after it.
