@@ -179,11 +179,9 @@ harvesting bonuses. Every agent must stay inside them. You are responsible for y
 
 ## Contributing
 
-Pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it holds the rules that keep money safe, how to run
-the tests and how a change reaches `main`. Opening a pull request runs nothing; when a maintainer decides to merge
-it, the label `merge-check` runs the tests and an agent review; `main` takes the change once both pass and a
-maintainer approved it. New versions reach users as signed releases ([docs/RELEASING.md](docs/RELEASING.md)): the
-installer takes the newest one and an installed agent offers each new one to its owner.
+Pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) explains how a change reaches `main` and
+[AGENTS.md](AGENTS.md) holds the rules that keep money safe. New versions reach users as signed releases
+([docs/RELEASING.md](docs/RELEASING.md)).
 
 ## License
 

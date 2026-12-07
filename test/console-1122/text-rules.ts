@@ -62,7 +62,7 @@ export function userFiles(): { file: string, text: (src: string) => string }[] {
   const docs = (readdirSync(join(ROOT, 'site/src/content/docs'), { recursive: true }) as string[])
     .filter(f => /\.mdx?$/.test(f)).sort().map(f => `site/src/content/docs/${f}`)
   return [
-    ...['README.md', 'INSTALL.md', ...docs].map(file => ({ file, text: markdownText })),
+    ...['README.md', 'INSTALL.md', 'CONTRIBUTING.md', '.github/PULL_REQUEST_TEMPLATE.md', ...docs].map(file => ({ file, text: markdownText })),
     ...['src/web/dashboard.html', 'src/web/login.html'].map(file => ({ file, text: pageText })),
     ...['install.sh', 'get.sh', 'get.ps1', 'cli.sh'].map(file => ({ file, text: scriptText })),
   ]
