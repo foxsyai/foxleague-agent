@@ -1,0 +1,38 @@
+# The dependency gate, once a day (AUDIT-2, as mvxsafe has it: its FIN-OPS-06 of 5 Dec 2026). CI refuses a pull
+# request when what ships to the installed agents holds a high advisory, but an advisory published between two pull
+# requests turns that gate red and nothing says so: the next pull request's CI fails for a reason not its own (on
+# 7 Dec 2026 follow-redirects 1.16.0 held three, published in October). This asks the same question of main every
+# day. A failed scheduled run shows red on the Actions page and GitHub mails it to whoever last changed the schedule
+# below. GitHub pauses schedules in a public repository after 60 days without activity; it says so on that page.
+# The repository's Actions policy must allow the schedule event, or GitHub refuses the scheduled runs.
+#
+# Read only: npm audit reads the lockfile, so nothing is installed and no package script runs. No secret, no write
+# permission, every action by commit (the ones ci.yml names). test/fix-1207/AUDIT.test.ts (AUDIT-2) holds that.
+name: dependency audit
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.18'
+      # The command and level of ci.yml.
+      - run: npm audit --omit=dev --audit-level=high

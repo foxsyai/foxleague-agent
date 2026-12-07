@@ -41,15 +41,16 @@ rules and the owner's caps before anything is signed. Treat every change to that
   it. Helpers: `test/fixtures.ts` (`setup()`, `snapshot()`, `dryWallet`, `card()`); tests use `:memory:` stores.
 - Every change reaches `main` through a pull request, the maintainer's own included: small commits on a branch, then a
   pull request. Opening or updating one runs nothing. When the maintainer decides to merge it, they add the label
-  `merge-check`, which runs CI (type check, tests, the dashboard script, the reviewer gate's tests, the manual build)
-  and the agent review (Claude Fable 5.2 at high effort; when Fable reaches no model, Claude Opus 5.5 at extra-high
-  effort, then the backup token the same way). Their results reach `main` as the commit statuses `foxleague-agent/ci`
-  and `foxleague-agent/review` of the project's GitHub App, and `main` takes the merge only when both are green and a
-  maintainer approved; a commit pushed afterwards needs `merge-check` added again. A pull request that changes
-  `.github/`, `scripts/ci/` or what steers the reviewer (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/`,
-  `.claude-plugin/` and `.mcp.json` at any depth; `bunfig.toml`, `.bunfig.toml`, `.npmrc`, `.env` and `.env.*` but
-  `.env.example` at the root) fails the review on purpose: the maintainer checks it by hand and merges it with the
-  bypass. Never force-push `main`. Stage files by name; never `git add -A`.
+  `merge-check`, which runs CI (the dependency audit, type check, tests, the dashboard script, the reviewer gate's
+  tests, the manual build) and the agent review (Claude Fable 5.2 at high effort; when Fable reaches no model, Claude
+  Opus 5.5 at extra-high effort, then the backup token the same way). Their results reach `main` as the commit statuses
+  `foxleague-agent/ci` and `foxleague-agent/review` of the project's GitHub App: `main` takes the merge only when both
+  are green on a branch up to date with `main` and a maintainer approved. A commit pushed afterwards (an update with
+  `main` too) needs `merge-check` added again. A pull request that changes `.github/`, `scripts/ci/` or what steers the
+  reviewer (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/`, `.claude-plugin/` and `.mcp.json` at any depth;
+  `bunfig.toml`, `.bunfig.toml`, `.npmrc`, `.env` and `.env.*` but `.env.example` at the root) fails the review on
+  purpose: the maintainer checks it by hand and merges it with the bypass, which skips the approval and the review,
+  never CI (main's CI ruleset has no bypass). Never force-push `main`. Stage files by name; never `git add -A`.
 - Releases are tags on `main` (`v1.0.0`, `v1.0.1`, ...) published with a signed manifest (`docs/RELEASING.md`); the
   one-line installer (`get.sh`) installs the newest one and an installed agent offers each new one to its owner
   (Update now, `/upgrade`). Installed agents take only signed releases. A database change must stay additive, because

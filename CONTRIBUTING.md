@@ -33,6 +33,7 @@ Before you push, run what CI runs:
 
 ```bash
 npm ci --ignore-scripts
+npm audit --omit=dev --audit-level=high
 npm run typecheck
 npm test
 sed -n '/^<script>$/,/^<\/script>/p' src/web/dashboard.html | sed '1d;$d' | node --check
@@ -52,7 +53,8 @@ python3 scripts/ci/test_review_gate.py
   and `src/strategist/manual.md`: change them with the code or say which one you left.
 - **Words an owner understands.** Owners read the dashboard, Telegram and the site: plain sentences, no em dash and no
   comma right before "and" or "or" (a test checks the pages).
-- **No new runtime dependency** without agreeing it in an issue first: the agent has two, pinned.
+- **No new runtime dependency** without agreeing it in an issue first: the agent has two, pinned. CI refuses a high or
+  critical advisory in what ships (`npm audit --omit=dev --audit-level=high`).
 - **A database change stays additive**: an update can be undone and the older version then reads the same database.
 
 ## How it is merged
@@ -60,18 +62,20 @@ python3 scripts/ci/test_review_gate.py
 Opening or updating a pull request runs nothing on its own. When it is a candidate to merge, a maintainer adds the
 label `merge-check`. That starts two checks, which must both pass:
 
-- **CI** (`foxleague-agent/ci`): the type check, the tests, the dashboard script, the reviewer gate's tests and the
-  manual build.
+- **CI** (`foxleague-agent/ci`): the dependency audit, the type check, the tests, the dashboard script, the reviewer
+  gate's tests and the manual build. It must pass on a branch that is up to date with `main`; nobody can merge past
+  it.
 - **An AI review** (`foxleague-agent/review`): Claude Code reads the change, comments on what it finds and gives a
   verdict. A blocking finding keeps the pull request from merging.
 
 For a pull request from outside the team, a maintainer also approves its CI run, as GitHub asks. A maintainer then
 reads it and merges. After a new commit the label is removed and added again, since GitHub starts the checks only when
-a label is added.
+a label is added; a pull request that fell behind `main` is first updated with it.
 
 A change to `.github/`, `scripts/ci/` or what steers the AI reviewer (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`,
 `.claude/`, `.claude-plugin/` and `.mcp.json` in any folder; `bunfig.toml`, `.bunfig.toml`, `.npmrc`, `.env` and
-`.env.*` but `.env.example` at the root) is checked by hand: the checks it would change cannot judge it.
+`.env.*` but `.env.example` at the root) is checked by hand: the review it would change cannot judge it. A maintainer
+merges such a change past the approval and the review, never past CI.
 
 New versions reach owners as signed releases that the maintainers cut from `main`
 ([docs/RELEASING.md](docs/RELEASING.md)).
