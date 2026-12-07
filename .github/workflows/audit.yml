@@ -2,12 +2,14 @@
 # request when what ships to the installed agents holds a high advisory, but an advisory published between two pull
 # requests turns that gate red and nothing says so: the next pull request's CI fails for a reason not its own (on
 # 7 Dec 2026 follow-redirects 1.16.0 held three, published in October). This asks the same question of main every
-# day. A failed scheduled run shows red on the Actions page and GitHub mails it to whoever last changed the schedule
-# below. GitHub pauses schedules in a public repository after 60 days without activity; it says so on that page.
-# The repository's Actions policy must allow the schedule event, or GitHub refuses the scheduled runs.
+# day. A failed run shows red on the Actions page and GitHub mails a scheduled one only to whoever last changed the
+# schedule below, so the job `report` also opens an issue (AUDIT-3), which reaches everyone who watches the
+# repository. GitHub pauses schedules in a public repository after 60 days without activity; it says so on the
+# Actions page. The repository's Actions policy must allow the schedule event; otherwise GitHub refuses the scheduled runs.
 #
-# Read only: npm audit reads the lockfile, so nothing is installed and no package script runs. No secret, no write
-# permission, every action by commit (the ones ci.yml names). test/fix-1207/AUDIT.test.ts (AUDIT-2) holds that.
+# The audit job only reads: npm audit reads the lockfile, so nothing is installed and no package script runs. The
+# only write permission is the report job's, to issues; that job checks nothing out and runs no code of the
+# repository. No secret, every action by commit (the ones ci.yml names). test/fix-1207/AUDIT.test.ts holds all that.
 name: dependency audit
 
 on:
@@ -15,8 +17,7 @@ on:
     - cron: '17 6 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: dependency-audit
@@ -27,6 +28,8 @@ jobs:
     name: dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -36,3 +39,33 @@ jobs:
           node-version: '22.18'
       # The command and level of ci.yml.
       - run: npm audit --omit=dev --audit-level=high
+
+  # When the audit fails, say so in an issue (AUDIT-3): a new one or a comment on the one this job opened before that
+  # nobody has closed yet (an issue someone else opened with the same title does not count, nor does a pull request).
+  # Close the issue once the audit passes again; the next failure opens a new one.
+  report:
+    name: open an issue when the audit fails
+    needs: audit
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='The daily dependency audit fails'
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[]
+            | select(.pull_request == null and .user.login == "github-actions[bot]"
+                and .title == "The daily dependency audit fails") | .number')
+          printf -v body '%s\n\n%s' "The dependency audit of main failed on $(date -u +%Y-%m-%d): $RUN_URL" \
+            '`npm audit --omit=dev --audit-level=high` found a high or critical advisory in what ships to the installed agents (or could not finish). Until that is fixed CI fails on every pull request. Close this issue once the audit passes again; the next failure opens a new one.'
+          if [[ -n "$open" ]]; then
+            gh api -X POST "repos/$GH_REPO/issues/${open%%$'\n'*}/comments" -f body="$body" --jq .html_url
+          else
+            gh api -X POST "repos/$GH_REPO/issues" -f title="$title" -f body="$body" --jq .html_url
+          fi
