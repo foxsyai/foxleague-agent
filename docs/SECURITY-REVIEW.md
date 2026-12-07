@@ -3402,10 +3402,15 @@ now (their controls pass on both).
 | REV-8 | low (fails closed) | report-ci asked `commits/<sha>/pulls` of this repository for a head in a fork. GitHub answers that with an empty list, so the CI status of a pull request from a fork was never posted and every outside contribution needed the admin bypass, which also skips every other rule | The step lists the open pull requests into main (`--paginate`) and wants one with this head SHA from this head repository. A read that fails stops the step: refused, never passed |
 | REV-9 | low (fails closed) | The review of a pull request from a fork stopped at its first git step: the pinned `actions/checkout` (v4.4.0) throws "Refusing to check out fork pull request code" under `pull_request_target` for a head in another repository and a `refs/pull/N/merge` ref, unless the step sets `allow-unsafe-pr-checkout` (its `src/unsafe-pr-checkout-helper.ts`). mvxsafe's fork run failed there | The checkout sets `allow-unsafe-pr-checkout: true`, with the reason in its comment: the job reads the code as text and never runs it (Claude may only read, search, run `gh pr comment`, `diff` or `view` and main's verdict script); what steers the reviewer, the verdict script and the workspace gate come from main; the CLI comes from npm, checked by its hash; `persist-credentials: false` leaves no token in the checkout; the job runs only after a maintainer adds merge-check. REV-9 checks the option and `persist-credentials: false` on that step |
 
+Checked after the merge (main 598f22e, 7 Dec 2026) with pull request #109 from a real fork, opened from a second account
+of the owner's with read access only, so an outside contributor to GitHub. CI waited for a maintainer's approval (the
+repository asks it for every outside contributor); then report-ci took the new path (the run named no pull request and
+the head came from the fork) and posted `foxleague-agent/ci` on the fork's head (REV-8). The review got past the
+checkout (REV-9), the pin step's CLI answered `2.1.296 (Claude Code)` and the action ran it instead of installing its
+own (REV-6), the action logged "Using provided GITHUB_TOKEN for authentication" (REV-7) and Fable 5.2 posted
+`foxleague-agent/review`. #109 was closed without merging.
+
 Stays open:
-- REV-8 and REV-9 still need one run with a pull request from a real fork after the merge (a second account of the
-  owner's, read access only; not started without the owner's go).
-- REV-7: the first review run after the merge should log "Using provided GITHUB_TOKEN for authentication".
 - Every pull request that edits `AGENTS.md` or `CLAUDE.md` now needs the hand check and the admin bypass, like a change
   to a workflow.
 - A new pin of the action needs `CLI_VERSION` and `CLI_SHA512` changed with it; REV-6 fails until its pair is added.
