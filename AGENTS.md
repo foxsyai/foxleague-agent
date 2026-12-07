@@ -46,7 +46,9 @@ rules and the owner's caps before anything is signed. Treat every change to that
   effort, then the backup token the same way). Their results reach `main` as the commit statuses `foxleague-agent/ci`
   and `foxleague-agent/review` of the project's GitHub App, and `main` takes the merge only when both are green and a
   maintainer approved; a commit pushed afterwards needs `merge-check` added again. A pull request that changes
-  `.github/` or `scripts/ci/` fails the review on purpose: the maintainer checks it by hand and merges it with the
+  `.github/`, `scripts/ci/` or what steers the reviewer (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/`,
+  `.claude-plugin/` and `.mcp.json` at any depth; `bunfig.toml`, `.bunfig.toml`, `.npmrc`, `.env` and `.env.*` but
+  `.env.example` at the root) fails the review on purpose: the maintainer checks it by hand and merges it with the
   bypass. Never force-push `main`. Stage files by name; never `git add -A`.
 - Releases are tags on `main` (`v1.0.0`, `v1.0.1`, ...) published with a signed manifest (`docs/RELEASING.md`); the
   one-line installer (`get.sh`) installs the newest one and an installed agent offers each new one to its owner
