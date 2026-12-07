@@ -3383,6 +3383,21 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The checks App by its client ID (2026-12-07)
+
+What the Node.js 24 change left open, done as mvxsafe did it (foxsyai/mvxsafe PR #45). The repository variable
+`CHECKS_APP_CLIENT_ID` was created on the owner's word: the client ID of foxleague-agent's checks App (integration
+5301257), read from `gh api apps/foxleague-agent-checks` (the slug is the creator of a status the App posted). A client
+ID is public, not a secret. NODE24-6 is in `test/fix-1207/NODE24.test.ts`: it failed on 2856ac3 and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| NODE24-6 | low (a warning on every run) | `actions/create-github-app-token` v3.4.0 warned on every run that takes the App's token (report-ci.yml, the review's verdict): "Input 'app-id' has been deprecated with message: Use 'client-id' instead". It still read `app-id` (`client-id \|\| app-id`), so the statuses were posted, but a later release may drop the input | Both steps pass `client-id: ${{ vars.CHECKS_APP_CLIENT_ID }}` and no `app-id`. The private key stays the secret of the environment "checks", which only main may use. NODE24-6 fails on a token step without that line or with an `app-id` |
+
+Stays open:
+- `CHECKS_APP_ID` (5301257) stays until the first pull request after the merge shows both statuses posted the new way
+  (`foxleague-agent/ci` and `foxleague-agent/review`); then it can be removed, a repository setting.
+
 ## pbkdf2 3.1.7 in the lockfile (2026-12-07)
 
 The dependency gate's first run (DEP-1) left three moderate advisories in what ships. One has a fix in range: `pbkdf2`
