@@ -3383,6 +3383,29 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The release check behind a firewall (2026-12-07)
+
+The fresh install check of main 7757ddd before v1.1.1 failed on Ubuntu 24.04: 12 checks passed and 81 failed in 1 h 47
+min. The installer never started. The check served its releases from the maintainer's laptop at the address of
+Docker's bridge (172.17.0.1). Since 7 Dec that laptop runs ufw with its default deny incoming, which dropped what the
+container sent there (`[UFW BLOCK] IN=docker0 ... DST=172.17.0.1`): curl gave up after 134 s and every step after it
+failed, each after its own wait. The code was right. The 26.04 run, started next, refused at once because the
+containers of the failed run were there; its exit trap removed them. `test/fix-1207/FIC-4.test.ts` and
+`test/fix-1207/FIC-5.test.ts` failed on 7757ddd and pass now. No agent and no install is affected: the script is the
+maintainers' own.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| FIC-4 | low (the maintainers' release check; no agent and no install affected) | `scripts/release/fresh-install-check.sh` served the releases from a process on this machine; a firewall here that denies incoming connections dropped what the container sent to it, a false failure of a release that was right, found only after 1 h 47 min | The releases come from a container of the check on Docker's bridge (`fox-fresh-rel`, the image `node:22-slim`, the release folder mounted read only, nothing opened on this machine): Docker forwards from container to container whatever the firewall says. Before the first question the container fetches `get.sh` from it by bash alone; when it cannot, the run stops with the reason and the server's last words. FIC-4 runs step 2 as the script writes it against a stand-in docker whose machine drops what a container sends it |
+| FIC-5 | low (the maintainers' release check) | A run refused because a container of an earlier run was there (status 2) had already set its exit trap: with no check failed, it removed those containers and the image, which a failed run leaves for a look | The refusals (a tool missing, no `node_modules`, a container of an earlier run) come before the work folder and the trap: they create nothing and remove nothing. `fox-fresh-rel` is refused the same way; the message names all three containers. FIC-5 runs the script against a stand-in docker that lists each of them |
+
+Stays open:
+- The check needs Docker's bridge to let containers reach each other (`enable_icc`, Docker's default). A machine that
+  turned it off is told so at step 2.
+- `node:22-slim` is pulled by its tag, not by its digest, as the `ubuntu` image the check already runs privileged: the
+  check trusts Docker's official images as before, one more of them now. The server container is not privileged, opens
+  nothing on this machine and sees only the release folder.
+
 ## FoxLeague's manual of 7 Dec and Champions FoxLeague not full at the deadline (2026-12-07)
 
 The deploy of 7 Dec said the agents' manual copy (`681bf9cfb`, 23 Nov) was behind and that a new page was in neither
