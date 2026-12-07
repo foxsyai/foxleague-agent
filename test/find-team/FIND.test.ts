@@ -106,8 +106,9 @@ test('FIND-3 a keystore that holds words gives the same list; a key file is refu
   const keyKs = JSON.stringify(UserWallet.fromSecretKey({ secretKey: keyOf(0), password: 'pw' }).toJSON())
   await assert.rejects(find({ kind: 'keystore', keystore: keyKs, password: 'pw' }), /holds one account: press Check/)
   await assert.rejects(find({ kind: 'pem', pem: new UserPem(addressOf(0), keyOf(0)).toText() }), /holds one account: press Check/)
-  // Words that are not valid are refused without repeating them.
-  const bad = TEAM_WORDS.split(' ').reverse().join(' ')
+  // Words that are not valid are refused without repeating them: 24 words of the list whose checksum fails, the same
+  // every run. A reversed random phrase had a valid checksum about 1 run in 256 and failed this test (CI of PR #112).
+  const bad = Array(24).fill('abandon').join(' ')
   await assert.rejects(find({ kind: 'words', words: bad }), (e: Error) => /not valid recovery words/.test(e.message) && !e.message.includes(bad.split(' ').slice(0, 2).join(' ')))
   // The accounts end at 999, as the account number does.
   assert.deepEqual((await find({ kind: 'words', words: TEAM_WORDS }, 990)).accounts.map(a => a.account), [...Array(10).keys()].map(n => n + 990))
