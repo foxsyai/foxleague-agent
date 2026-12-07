@@ -39,6 +39,13 @@ export const MOVING = new Set(['relays_remaining_today', 'common_pack_epoch_rema
  */
 export const RULED_SWITCHES = new Set(['rarity_match_gate', 'competition_levels', 'organizer_fees', 'card_bans', 'fusion_mint', 'elo_pair_cap', 'metastaking_discount', 'referral'])
 
+/**
+ * The blocks with a switch that are no game rule, decided on purpose: no snapshot line, nothing told to the owner.
+ * `android_play` (FoxLeague #823, 2026-11-24): the moment FoxLeague's website shows the Google Play badge of its Android
+ * app, never inside the game (R119A-1).
+ */
+export const NOT_RULE_SWITCHES = new Set(['android_play'])
+
 export interface ConfigPrint {
   /** The key paths with the shape of a key, sorted. */
   keys: string[]
@@ -137,15 +144,15 @@ const SWITCH_KEY = /^[a-z0-9_]{1,64}$/
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/
 
 /**
- * The blocks of the settings with a switch (`live` or `live_from`) that the agent has no rule for (not in
- * RULED_SWITCHES). `odd`: such blocks whose key does not have the shape of one, counted only.
+ * The blocks of the settings with a switch (`live` or `live_from`) that the agent has no rule for (neither in
+ * RULED_SWITCHES nor in NOT_RULE_SWITCHES). `odd`: such blocks whose key does not have the shape of one, counted only.
  */
 export function unknownSwitches(config: unknown): { switches: RuleSwitch[]; odd: number } {
   const switches: RuleSwitch[] = []
   let odd = 0
   if (!isObject(config)) return { switches, odd }
   for (const [key, block] of Object.entries(config)) {
-    if (!isObject(block) || !('live' in block || 'live_from' in block) || RULED_SWITCHES.has(key)) continue
+    if (!isObject(block) || !('live' in block || 'live_from' in block) || RULED_SWITCHES.has(key) || NOT_RULE_SWITCHES.has(key)) continue
     if (!SWITCH_KEY.test(key)) {
       odd++
       continue

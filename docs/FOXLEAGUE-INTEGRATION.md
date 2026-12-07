@@ -2348,7 +2348,8 @@ manual copy was behind and that one new page, `legal/account-deletion.md`, was i
 Seven route shapes changed: `GET /api/config`, `GET /api/teams/{address}`, `GET /api/tournaments/{id}`,
 `GET /api/teams/best-xi-ovr`, `POST /api/teams/formation`, `POST /api/teams/lineup` and `POST /api/teams/badge`. Each
 change adds fields to an answer (`league_bucket`, `available_now`, `android_play` and others); no field is removed or
-retyped and no request changes. The agent reads none of the new fields.
+retyped and no request changes. The agent reads none of the new fields of the answers; the new settings block
+`android_play` is decided as no game rule (last row).
 
 | FoxLeague change | Effect on the agent | What the agent does since this change |
 |---|---|---|
@@ -2357,6 +2358,7 @@ retyped and no request changes. The agent reads none of the new fields.
 | #825, #852 and a60850434: a player deletes their own account in Settings (new page `legal/account-deletion.md`) | None: the agent never deletes an account | The page is left out on purpose with its reason (SYNC-5) |
 | #860: the Best XI OVR keeps every card the team owns (listed, transfer-locked, injured and suspended cards); a second number, available now, is for reading only and the OVR range never checks it | None: the agent's range guard reads `best_xi_ovr`, the number FoxLeague checks | The manual copy carries the new section |
 | #799 and #864: a card listed on another marketplace starts no transfer cooldown; bought there or sent on, it gets the wallet-to-wallet one | None: the agent uses only FoxLeague's marketplace | The manual copy carries the new rules |
+| #823 (owner 2026-11-24): the settings carry a new block with a switch, `android_play` (`live`, `live_from`): the moment FoxLeague's website shows the Google Play badge of its Android app (`config_registry.rs` APPS_ANDROID_PLAY_LIVE_FROM), never inside the game | Undecided, every plan read the generic "a FoxLeague rule your instructions do not cover yet" line about it; the owner would be told of a rule switch the agents do not know once its moment came within 7 days (the agent review of PR #119) | `android_play` is in `NOT_RULE_SWITCHES` (`config-watch.ts`): no snapshot line, nothing told to the owner (R119A-1). A switch the agent does not know still gets the generic line and the notice |
 | #838, #856, #865, #857 and the panel rows of 2026-12-05: a fusion warning about the saved 18, Report and Hide this team, Common pack wording, a KICK OFF line naming the listed cards | None: app wording | The manual copy carries the new wording |
 
 The game manual copy is synced to `983e96d0d` (16 pages; 12 changed). Section 22 above describes the edition as it was
