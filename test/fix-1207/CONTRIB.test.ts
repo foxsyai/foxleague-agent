@@ -49,7 +49,7 @@ test('CONTRIB-1 CONTRIBUTING.md and AGENTS.md name every path the review checks 
 
 test('CONTRIB-2 CONTRIBUTING.md and the pull request template hold every command CI runs', () => {
   const commands = [...new Set(CI.split('\n').filter(l => !/^\s*#/.test(l)).join('\n')
-    .match(/npm ci --ignore-scripts|npm run \w+|npm test|python3 \S+|node --check/g) ?? [])]
+    .match(/npm ci --ignore-scripts|npm audit(?: --[\w=-]+)*|npm run \w+|npm test|python3 \S+|node --check/g) ?? [])]
   for (const must of ['npm ci --ignore-scripts', 'npm run typecheck', 'npm test', 'npm run build', 'node --check']) {
     assert.ok(commands.includes(must), `ci.yml runs ${must}`)
   }

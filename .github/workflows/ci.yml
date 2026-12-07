@@ -68,6 +68,13 @@ jobs:
       - name: Install (no install scripts)
         run: npm ci --ignore-scripts
 
+      # The dependency gate (AUDIT-1): no high or critical advisory in what ships to the installed agents, the two
+      # runtime dependencies and what they pull in. npm audit reads the lockfile, which the install above found to
+      # match package.json. main's CI ruleset has no bypass, so such a pull request cannot merge; audit.yml asks the
+      # same of main once a day.
+      - name: Dependency audit (what ships, high and critical)
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Type check
         run: npm run typecheck
 

@@ -3383,6 +3383,33 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Merge rules and a dependency gate as mvxsafe has them (2026-12-07)
+
+The owner takes mvxsafe's merge rules and dependency gate (foxsyai/mvxsafe, main 225e403) as the standard for FOXSY's
+public repositories. GATE-1 is a repository setting, changed through the GitHub API on the owner's word and checked
+with `gh api repos/foxsyai/foxleague-agent/rules/branches/main`. AUDIT-1 to AUDIT-3 are in
+`test/fix-1207/AUDIT.test.ts`: each failed on 5583abd and passes now. DEP-1 is what the new gate found on its first day.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| GATE-1 | medium (the merge rules) | The ruleset "main: changes through a pull request" required one approval, `foxleague-agent/ci` and `foxleague-agent/review`; the repository admins bypassed all of it. Every pull request that changes `.github/` is merged with that bypass (its review fails the hand check by design) and the bypass skipped CI too: a change with red tests could reach main without anyone noticing | A second ruleset, "main: tests pass on an up-to-date branch (no bypass)" (id 28929442), requires `foxleague-agent/ci` from the project's App, strict, with no bypass actor. It was created first, so main never lacked the CI rule. The old one, renamed "main: pull request, approval and review (admins may bypass)" (id 24980267), keeps the approval and `foxleague-agent/review`, strict, with the admin bypass. An admin merge skips the approval and the review, never the tests. If GitHub Actions itself is down, an admin can switch the CI ruleset off for that moment |
+| AUDIT-1 | medium (supply chain) | CI ran no dependency audit, while the two runtime dependencies and what they pull in ship to every installed agent | CI runs `npm audit --omit=dev --audit-level=high` after the install. With GATE-1 a pull request with a high or critical advisory in what ships cannot merge |
+| AUDIT-2 | low (fails unseen) | An advisory published between two pull requests turns the gate red without anyone noticing: the next pull request fails for a reason not its own | `.github/workflows/audit.yml` runs the same command on main once a day (06:17 UTC) and on demand: no secret, nothing installed (npm audit reads the lockfile), the actions and the Node of ci.yml; `permissions: {}` by default and `contents: read` for the audit job |
+| AUDIT-3 | low (fails unseen) | GitHub mails a failed scheduled run only to whoever last changed the cron line, so a red daily audit could reach no one | The job `report` (`needs: audit`, `if: failure()`, `issues: write` and nothing else, no checkout, no action) opens the issue "The daily dependency audit fails" with a link to the run or comments on the one it opened before that is still open (one someone else opened with that title does not count, nor does a pull request). An issue reaches everyone who watches the repository. Close it once the audit passes again. Its six run tests use a stand-in gh, as mvxsafe's PR #43 does |
+| DEP-1 | low (not reached) | On its first run the gate found `follow-redirects` 1.16.0 (through `@multiversx/sdk-core` 15.4.0 and axios 1.20.0) with three high advisories: GHSA-q3jh-wrc6-jgq8, GHSA-8r9p-f939-6h3c and GHSA-mrwp-f3q8-3g9p (credential headers that follow a redirect to another host). axios loads with the SDK, but the agent sends its HTTP with fetch and never through the SDK's network providers | PR #112: the lockfile names 1.16.3, the newest in axios's range `^1.16.0`, from the same publisher, with the registry's integrity. Installed agents get it with the next release |
+
+Stays open:
+- The daily schedule needs the `schedule` event in the repository's Actions policy (id 22240 allows pull_request,
+  pull_request_target, push, workflow_dispatch and workflow_run); without it GitHub refuses the scheduled runs. Adding
+  it is a repository setting: the owner's call.
+- `pbkdf2` 3.1.6 (moderate: a long password is hashed again on every iteration) through `bip39`, which derives the key
+  from the recovery words. 3.1.7 fixes it; it gets its own change with known test vectors.
+- `uuid` 8.3.2 (moderate: a missing bounds check when a buffer is passed) through `@multiversx/sdk-core`: its fix needs
+  sdk-core 16, a major version.
+- The site's own dependencies (`site/package-lock.json`) are not audited: they build the website and never ship to an
+  agent.
+- With the strict rule a pull request that fell behind main is updated with it and given `merge-check` again.
+
 ## Six safeguards of the agent review taken from mvxsafe (2026-12-07)
 
 mvxsafe (public: foxsyai/mvxsafe) copied this project's agent review on 6 Dec 2026 and keeps five safeguards it lacked:
