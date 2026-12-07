@@ -3383,14 +3383,15 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
-## Five safeguards of the agent review taken from mvxsafe (2026-12-07)
+## Six safeguards of the agent review taken from mvxsafe (2026-12-07)
 
 mvxsafe (public: foxsyai/mvxsafe) copied this project's agent review on 6 Dec 2026 and keeps five safeguards it lacked:
-its audit of 5 Dec 2026 found REV-4, REV-5 and REV-8, an earlier one (21 Oct 2026) REV-6 and REV-7. Each is taken over
-here as mvxsafe has it (main d9f4dc5), with one change: the hand check covers what the clean-up before the review
-removes at the clean-up's own depth, where mvxsafe names root paths only. `test/fix-1207/REV.test.ts` runs the real step
-scripts of the two workflows with stand-ins for gh, curl and the CLI; REV-4, REV-5, both REV-6 tests, REV-7 and REV-8
-failed on d4795cb and pass now (their controls pass on both).
+its audit of 5 Dec 2026 found REV-4, REV-5 and REV-8, an earlier one (21 Oct 2026) REV-6 and REV-7. Its pull request
+from a real fork (its PR #40, 7 Dec 2026) then found REV-9. Each is taken over here as mvxsafe has it (main d9f4dc5),
+with one change: the hand check covers what the clean-up before the review removes at the clean-up's own depth, where
+mvxsafe names root paths only. `test/fix-1207/REV.test.ts` runs the real step scripts of the two workflows with
+stand-ins for gh, curl and the CLI; REV-4, REV-5, both REV-6 tests, REV-7, REV-8 and REV-9 failed on d4795cb and pass
+now (their controls pass on both).
 
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
@@ -3399,9 +3400,11 @@ failed on d4795cb and pass now (their controls pass on both).
 | REV-6 | low (supply chain) | The four review runs let the action install the Claude Code CLI by piping `https://claude.ai/install.sh` into bash, nothing pinned, in the job that holds the review token and `pull-requests: write` | The step "Claude Code CLI, pinned by hash" downloads `@anthropic-ai/claude-code-linux-x64` 2.1.296 (the version the pinned action v1.0.248 installs by itself, its `src/entrypoints/run.ts`) from the npm registry, checks its sha512 against the registry's `dist.integrity` written in the workflow (read from the registry and computed over the tarball on 7 Dec 2026) and passes `path_to_claude_code_executable` to all four runs; the action then skips its install. A mismatch stops the job before anything is unpacked or run. The test holds the pair of action pin and CLI version |
 | REV-7 | low (hygiene) | The job held `id-token: write`, which nothing uses: every run passes `github_token` (the action asks for an OIDC token only without it, `src/github/token.ts`) and no workload identity federation input is set | Dropped. REV-7 checks that no run asks for one |
 | REV-8 | low (fails closed) | report-ci asked `commits/<sha>/pulls` of this repository for a head in a fork. GitHub answers that with an empty list, so the CI status of a pull request from a fork was never posted and every outside contribution needed the admin bypass, which also skips every other rule | The step lists the open pull requests into main (`--paginate`) and wants one with this head SHA from this head repository. A read that fails stops the step: refused, never passed |
+| REV-9 | low (fails closed) | The review of a pull request from a fork stopped at its first git step: the pinned `actions/checkout` (v4.4.0) throws "Refusing to check out fork pull request code" under `pull_request_target` for a head in another repository and a `refs/pull/N/merge` ref, unless the step sets `allow-unsafe-pr-checkout` (its `src/unsafe-pr-checkout-helper.ts`). mvxsafe's fork run failed there | The checkout sets `allow-unsafe-pr-checkout: true`, with the reason in its comment: the job reads the code as text and never runs it (Claude may only read, search, run `gh pr comment`, `diff` or `view` and main's verdict script); what steers the reviewer, the verdict script and the workspace gate come from main; the CLI comes from npm, checked by its hash; `persist-credentials: false` leaves no token in the checkout; the job runs only after a maintainer adds merge-check. REV-9 checks the option and `persist-credentials: false` on that step |
 
 Stays open:
-- REV-8 still needs one run with a pull request from a real fork after the merge (not started without the owner's go).
+- REV-8 and REV-9 still need one run with a pull request from a real fork after the merge (a second account of the
+  owner's, read access only; not started without the owner's go).
 - REV-7: the first review run after the merge should log "Using provided GITHUB_TOKEN for authentication".
 - Every pull request that edits `AGENTS.md` or `CLAUDE.md` now needs the hand check and the admin bypass, like a change
   to a workflow.

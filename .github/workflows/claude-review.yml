@@ -72,11 +72,17 @@ jobs:
 
       # The pull request merged onto main, as GitHub computes it: HEAD is that merge commit and HEAD^1 the base,
       # so a diff between them is exactly what the pull request brings. Read only, never built or run here.
+      # allow-unsafe-pr-checkout: without it this checkout refuses a fork's code under pull_request_target, so every
+      # review of a fork stopped here (REV-9). It is sound here: the job reads the code as text and never runs it
+      # (Claude may only read, search, run gh pr comment, diff or view and main's verdict script); what steers the
+      # reviewer, the verdict script and the workspace gate come from main; the CLI comes from npm, checked by its
+      # hash; no token stays in the checkout; the job runs only after a maintainer adds merge-check.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/pull/${{ github.event.pull_request.number }}/merge
           fetch-depth: 0
           persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       # The ref is fetched as it is NOW, while the result attaches to the head of the event: a push between the
       # two would get the review of other code (review of this workflow, finding 2). The merge commit's second

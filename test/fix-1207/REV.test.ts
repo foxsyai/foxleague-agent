@@ -1,5 +1,6 @@
-// Five safeguards of the agent review on GitHub (.github/workflows/claude-review.yml and report-ci.yml), taken from a
-// sister project that copied this reviewer and found these gaps in its own audits (5 Dec and 21 Oct 2026):
+// Six safeguards of the agent review on GitHub (.github/workflows/claude-review.yml and report-ci.yml), taken from a
+// sister project that copied this reviewer and found these gaps in its own audits (5 Dec and 21 Oct 2026) and in a
+// pull request from a real fork (7 Dec 2026):
 //   REV-4  what steers the reviewer (CLAUDE.md, AGENTS.md, .claude/, .mcp.json and the root files Bun and npm load) was
 //          not sent to the hand check: a pull request that changed it was judged by the reviewer it replaces; once
 //          merged, its instructions, hooks or servers ran in every later review, next to the review token;
@@ -10,7 +11,9 @@
 //          that holds the review token;
 //   REV-7  the job held `id-token: write`, which none of its runs uses (each passes github_token);
 //   REV-8  the CI status of a pull request from a fork was never posted: report-ci asked commits/<sha>/pulls of this
-//          repository, which answers an empty list for a head that lives in a fork.
+//          repository, which answers an empty list for a head that lives in a fork;
+//   REV-9  the review of a pull request from a fork stopped at the checkout: the pinned actions/checkout refuses a
+//          fork's code under pull_request_target unless the step opts in.
 // The workflows cannot run here: each test cuts the real step out of the YAML as text (no YAML package is added) and
 // runs it with bash, as GitHub runs a `run:` (bash -e -o pipefail), with stand-ins for gh, curl and the CLI that reach
 // no network. Every folder made here is removed again.
@@ -470,4 +473,32 @@ test('REV-8 the run of a pull request into main from a fork counts, so its CI st
   // Before the fix: "::error::no open pull request into main has this head" with status 1; "Post foxleague-agent/ci"
   // never ran, so the status main requires was never posted for an outside contribution.
   assert.deepEqual(belongs(FROM_FORK, FORK), { status: 0, out: '' })
+})
+
+// ---- REV-9: the review of a pull request from a fork gets past the checkout ----
+
+/** Each step that starts at `- uses: <action>@`, up to the next step, the comment above it or the end of the job. */
+function usesSteps(action: string, text: string): string[][] {
+  const lines = text.split('\n')
+  return lines.flatMap((l, i) => {
+    if (!l.trim().startsWith(`- uses: ${action}@`)) return []
+    const out = [l]
+    for (const m of lines.slice(i + 1)) {
+      if (m.trim() && indentOf(m) <= indentOf(l)) break
+      out.push(m)
+    }
+    return [out]
+  })
+}
+
+test('REV-9 the checkout of the pull request opts in to a fork\'s code and keeps no credentials, so a fork\'s review gets past it', () => {
+  // Before the fix: the pinned actions/checkout (v4.4.0) throws "Refusing to check out fork pull request code from a
+  // 'pull_request_target' workflow" for a head in another repository and a refs/pull/N/merge ref, unless the step
+  // sets allow-unsafe-pr-checkout (its src/unsafe-pr-checkout-helper.ts). Every review of a fork stopped there.
+  const steps = usesSteps('actions/checkout', REVIEW)
+  assert.equal(steps.length, 1, 'one checkout in the review workflow')
+  const withs = block(steps[0]!, /^\s+with:\s*$/).join('\n')
+  assert.match(withs, /^ref: refs\/pull\/\$\{\{ github\.event\.pull_request\.number \}\}\/merge$/m, 'the pull request merged onto main')
+  assert.match(withs, /^allow-unsafe-pr-checkout: true$/m, 'a fork\'s refs/pull/N/merge is refused under pull_request_target without it')
+  assert.match(withs, /^persist-credentials: false$/m, 'no token is left in the checkout')
 })
