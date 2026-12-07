@@ -3383,6 +3383,27 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## sdk-core 16.1.0 (2026-12-07)
+
+The last advisory in what ships, taken on the owner's word: `uuid` 8.3.2 through `@multiversx/sdk-core` 15.4.0. Its fix
+is sdk-core 16, a major version in the signing path, so the change proves byte for byte that nothing the agent signs
+moves. SDK-1 and its four controls are in `test/fix-1207/SDK.test.ts`: SDK-1 failed on 56bd068 and passes now; the
+controls hold values computed with 15.4.0 and pass on both versions.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SDK-1 | low (not reached) | `uuid` 8.3.2 holds GHSA-w5hq-g745-h8pq (moderate: a missing bounds check in v3, v5 and v6 when the caller passes a buffer). sdk-core 15.4.0 called only `uuid.v4` with random bytes of its own when it wrote a keystore; the agent writes none | `package.json` pins sdk-core 16.1.0 (published by the same MultiversX maintainer as 15.4.0; no install script). It drops `uuid` and `@multiversx/sdk-transaction-decoder`; `@multiversx/sdk-bls-wasm` goes from 0.3.5 to 0.3.6; nothing new enters the tree. `npm audit` finds nothing. Against 15.4.0 the code of addresses, transactions, the transaction computer and messages is byte for byte the same; only four wallet files change, each with checks added: `sign` takes bytes only (the agent passes bytes), a derivation index must be an integer below 2^31 (the agent uses 0 to 999), a PEM must match its embedded public key and its address label, a keystore that holds a key must carry `address` and `bech32` matching the key. The 16.0.0 breaking changes rename two calls of token minting and delegation, which the agent never makes. The controls: the twelve kinds of transaction the agent builds (shop, join, refund, registration relayed or not, both swaps, fusion, waiver, auction list, bid and cancel) give the same bytes to sign, signature, hash and gateway JSON as on 15.4.0; the sign-in message signature, the derived addresses, the address of a public key and the shards are the same; the PEM file 15.4.0 wrote for an imported team loads at start as before; keystores 15.4.0 wrote still decrypt |
+
+Stays open:
+- A keystore without `address` or `bech32` that 15.4.0 imported is now refused at import, before anything is stored
+  (the MultiversX wallet writes both). The owner then sees "the keystore password is wrong or the file is not a
+  MultiversX keystore" and can import the recovery words or a PEM instead.
+- The relayed registration's hash read back from the gateway JSON differs from its own hash, on 15.4.0 as on 16.1.0:
+  `toPlain` fills the relayer's missing signature with zeros. Nothing reads that hash: the relayed registration goes
+  through FoxLeague's relay, not through `send()`, the one place that books a payment under its local hash. SDK-1
+  records it so that a change to it shows.
+- Installed agents get it with the next release; the owner's server first.
+
 ## The checks App by its client ID (2026-12-07)
 
 What the Node.js 24 change left open, done as mvxsafe did it (foxsyai/mvxsafe PR #45). The repository variable

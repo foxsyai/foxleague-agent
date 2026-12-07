@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.128.0",
-    "@multiversx/sdk-core": "15.4.0"
+    "@multiversx/sdk-core": "16.1.0"
   },
   "devDependencies": {
     "@types/node": "22.20.4",
