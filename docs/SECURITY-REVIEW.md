@@ -3383,6 +3383,29 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Every action on Node.js 24 as mvxsafe has them (2026-12-07)
+
+GitHub deprecated Node.js 20 for actions: every run warned that it forced `actions/checkout` v4.4.0,
+`actions/setup-node` v4.4.0 and `actions/create-github-app-token` v2.2.2 onto Node.js 24. The owner moves the pins as
+mvxsafe did (foxsyai/mvxsafe PR #44, its `src/tests/actionsRuntime.test.ts`). Each commit was checked before it was
+pinned: it is the commit its release tag points to (`gh api repos/<owner>/<repo>/commits/<tag> -q .sha`), its
+`action.yml` says `using: node24` and it accepts every input the workflows pass it. NODE24-1 to NODE24-5 are in
+`test/fix-1207/NODE24.test.ts`: NODE24-3 and NODE24-5 failed on f0e28d2 and pass now; NODE24-1, NODE24-2 and NODE24-4
+are the controls, each shown to fail on a broken pin.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| NODE24-3 | low (a warning on every run) | Three actions ran on a version built for Node.js 20: `actions/checkout` v4.4.0 (ci.yml, audit.yml, claude-review.yml), `actions/setup-node` v4.4.0 (ci.yml, audit.yml) and `actions/create-github-app-token` v2.2.2 (claude-review.yml, report-ci.yml). GitHub runs them on Node.js 24 anyway, with a warning on every run, until it drops them | Pinned to `actions/checkout` v7.0.1 (3d3c42e5aac5ba805825da76410c181273ba90b1), `actions/setup-node` v7.2.0 (8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce) and `actions/create-github-app-token` v3.4.0 (f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc). The review's checkout keeps `allow-unsafe-pr-checkout` (REV-9: v7.0.1 still refuses a fork's code without it) and every checkout keeps `persist-credentials: false` (from v6 persisted credentials sit in a separate file; no checkout here persists any). The token action's breaking changes in v3 are about proxies and self-hosted runners only. `anthropics/claude-code-action` stays at v1.0.248: it is composite and its one action, `oven-sh/setup-bun` v2.2.0, runs on node24. NODE24-3 fails on a version from before an action's first node24 major (checkout 5, setup-node 5, create-github-app-token 3) |
+| NODE24-5 | low | From v5 `actions/setup-node` caches by itself when package.json names npm in `packageManager` or `devEngines`. Ours names neither today, so the new pin would start caching the day someone adds such a field, a choice nobody made | Both setup-node steps (ci.yml, audit.yml) set `package-manager-cache: false`, so the caching stays what it was (none). NODE24-5 fails on a setup-node step with neither a `cache:` input nor that switch |
+| NODE24-1, NODE24-2, NODE24-4 | control | A rule on runtimes holds only if every `uses:` is read and every action is known | The test reads every `uses:` as owner/name@commit # vX.Y.Z, fails on an action missing from its table of first node24 majors and on one action pinned to two commits or versions |
+
+Stays open:
+- `actions/create-github-app-token` v3.4.0 marks `app-id` as deprecated in favour of `client-id`. It still reads
+  `app-id` (`client-id || app-id`), so the App's token works, but a run that takes the token (report-ci.yml, the
+  review's verdict) may show a deprecation warning. Moving to `client-id` needs the App's Client ID as a repository
+  variable: the owner's call, best done in mvxsafe at the same time.
+- New releases of these actions are found by hand; nothing proposes them by itself.
+
 ## Merge rules and a dependency gate as mvxsafe has them (2026-12-07)
 
 The owner takes mvxsafe's merge rules and dependency gate (foxsyai/mvxsafe, main 225e403) as the standard for FOXSY's
