@@ -24,6 +24,8 @@
 # when every check passed. A run takes about twelve minutes.
 #
 # Needs: docker (the user in the docker group), node 22.18 or later with `npm ci` done in this folder, python3, git.
+# The releases are served from a container of the check on Docker's bridge (fox-fresh-rel, the image node:22-slim),
+# never from this machine: a firewall here (ufw's default deny incoming) does not get in the way (FIC-4).
 # Nothing here signs a transaction or needs a key: the wallet is a new one inside the container and the agent
 # stays in dry run. The agent does read public data (the chain, FoxLeague) as every new install does.
 # Everything it creates in Docker is named fox-fresh*; nothing else is touched.
@@ -37,8 +39,20 @@ case "$UBUNTU" in 24.04 | 26.04) ;; *) echo "FRESH_UBUNTU must be 24.04 or 26.04
 IMAGE=fox-fresh-ubuntu:$UBUNTU
 C=fox-fresh
 C2=fox-fresh-nosd
-HOST_PORT=${FRESH_PORT:-8765}
+CR=fox-fresh-rel
+REL_PORT=${FRESH_PORT:-8765}
+SERVE_IMAGE=node:22-slim
 PASSWORD=fresh-install-pass-1 # of the throwaway dashboard login
+
+# Before the work folder and the exit trap: a refusal here creates nothing and removes nothing. A run that failed
+# leaves its containers for a look; the trap of a run refused because of them removed them (FIC-5).
+for tool in docker node python3 git; do command -v "$tool" >/dev/null 2>&1 || { echo "$tool is needed"; exit 2; }; done
+[ -d "$REPO/node_modules" ] || { echo "run npm ci --ignore-scripts in $REPO first"; exit 2; }
+if grep -Eq "^($C|$C2|$CR)\$" <<<"$(docker ps -a --format '{{.Names}}')"; then
+  echo "a container of an earlier run ($C, $C2 or $CR) exists: docker rm -f $C $C2 $CR"
+  exit 2
+fi
+
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/fox-fresh.XXXXXX")
 LOGS=$WORK/logs
 TOOLS=$WORK/tools
@@ -69,7 +83,8 @@ type_in() {
 }
 
 cleanup() {
-  [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null
+  # The release server's container goes in every case: what it served stays in the work folder.
+  docker rm -f "$CR" >/dev/null 2>&1
   if [ "$KEEP" = 1 ] || [ "${#FAILED[@]}" -gt 0 ]; then
     printf '\nLeft for a look: the containers %s and %s, the image %s and %s\n' "$C" "$C2" "$IMAGE" "$WORK"
     printf 'Remove them with: docker rm -f %s %s; docker rmi %s; rm -rf %s\n' "$C" "$C2" "$IMAGE" "$WORK"
@@ -80,10 +95,6 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-
-for tool in docker node python3 git; do command -v "$tool" >/dev/null 2>&1 || { echo "$tool is needed"; exit 2; }; done
-[ -d "$REPO/node_modules" ] || { echo "run npm ci --ignore-scripts in $REPO first"; exit 2; }
-if grep -Eq "^($C|$C2)\$" <<<"$(docker ps -a --format '{{.Names}}')"; then echo "a container named $C or $C2 exists: docker rm -f $C $C2"; exit 2; fi
 
 # ---------------------------------------------------------------------------------------------------------------
 # The tools of this check, written into the work folder.
@@ -330,11 +341,24 @@ docker exec "$C" chmod 755 /usr/local/bin/fox-dash
 
 say "2. Release 1.0.0 of this folder, signed with a throwaway key, served like GitHub serves releases"
 mkrel init "$WORK/rel" && mkrel release "$WORK/rel" 1.0.0 --notes "The first release." || { echo "the release could not be built"; exit 2; }
-GW=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
-BASE=http://$GW:$HOST_PORT
-node "$TOOLS/serve.mjs" "$WORK/rel/site" "$GW" "$HOST_PORT" &
-SERVER_PID=$!
-sleep 1
+# Served from a container of the check on Docker's bridge, never from this machine: a firewall here that denies incoming
+# connections (ufw's default) drops what a container sends to the machine it runs on: on 7 Dec 2026 every step
+# failed although the code was right (FIC-4). Docker forwards from container to container whatever that firewall says,
+# and nothing is opened on this machine. The release folder is mounted read only, so a release published later is
+# served at once; the throwaway key beside it is not mounted.
+docker run -d --name "$CR" -v "$WORK/rel/site:/srv/site:ro" -v "$TOOLS/serve.mjs:/srv/serve.mjs:ro" "$SERVE_IMAGE" node /srv/serve.mjs /srv/site 0.0.0.0 "$REL_PORT" \
+  >"$LOGS/02-release-server.txt" 2>&1 || { echo "the release server could not be started: $(tail -n 3 "$LOGS/02-release-server.txt")"; exit 2; }
+REL_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CR" 2>/dev/null)
+BASE=http://$REL_IP:$REL_PORT
+# What a container gets for get.sh, by bash alone (the machine has no curl yet): the status line, HTTP/1.1 200 OK.
+release_answers() { docker exec "$1" timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/$1" && printf "GET /get.sh HTTP/1.0\r\n\r\n" >&3 && head -n 1 <&3' "$REL_IP" "$REL_PORT" 2>/dev/null; }
+reaches_releases() { case "$(release_answers "$1")" in "HTTP/1.1 200"*) return 0 ;; esac; return 1; }
+# A machine that cannot reach the releases would fail every step after this one, each after its own wait.
+if ! until_ok 20 reaches_releases "$C"; then
+  echo "the container $C cannot reach the release server at $BASE: Docker's bridge must let containers reach each other. The server said:"
+  docker logs "$CR" 2>&1 | tail -n 5
+  exit 2
+fi
 LINE="curl -fsSL $BASE/get.sh | FOXAGENT_RELEASES=$BASE bash"
 echo "  the pasted line: $LINE"
 
