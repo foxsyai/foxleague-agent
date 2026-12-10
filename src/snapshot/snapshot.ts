@@ -2,7 +2,7 @@
 // Public routes and the agent's own authed routes only (README guardrail "public information only").
 
 import { slotWindows, type SlotWindow } from '../executor/slots.ts'
-import { supportedFormat, type FieldSeat } from '../executor/rules.ts'
+import { runningLeagueKnockout, supportedFormat, type FieldSeat } from '../executor/rules.ts'
 import { MAINNET } from '../config.ts'
 import type { Chain } from '../chain/gateway.ts'
 import { PAIR_PAUSED, poolState } from '../chain/xexchange.ts'
@@ -12,7 +12,7 @@ import { cardBansLive, eloPairCapLive } from '../foxleague/levels.ts'
 import { winChance } from './winchance.ts'
 import { LEAGUE_DAYS, LEAGUE_READS_PER_TICK, LEAGUE_TEAMS, LEAGUE_TEAMS_PER_TICK, summariseFormations, type FormationMatch, type FormationRecord, type LeagueCache, type LeagueTable } from './formations.ts'
 import { marketPrices, MARKET_WINDOWS, type MarketPrice, type MarketSalesCache } from './market.ts'
-import { readCalendar, type ShapeCalendar } from './calendar.ts'
+import { readCalendar, wearJudge, type ShapeCalendar } from './calendar.ts'
 
 /** A rival's lineup strength, read at most every 20 minutes (a roster changes slowly; 25 agents share FoxLeague's rate). */
 const rivalSeen = new Map<string, { at: number; strength: number | null }>()
@@ -947,14 +947,10 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
 
   // A field the plan can judge before paying (planning snapshots only), with the test the join rule applies.
   const fields = facts && wallet && registered && profile ? await readFields(fox, wallet, openStandard, profile.id, board?.users ?? [], now) : undefined
-  // FoxLeague's own free starts for a create (planning snapshots only, P-O1): a failed read is unknown, never free.
-  // Up to three reads a shape over 30 days, the next only while fewer than 10 starts were found (P-O1b).
-  const calendar = facts && wallet && registered ? await readCalendar(fox, warnings, now.getTime(), slotWindows([...(openAll ?? []), ...(active ?? []), ...(pendingSc ?? [])])) : undefined
-
   const egldPerFoxsy = pool?.spotEgldPerFoxsy ?? null
   // The plan is told, so it does not plan a swap that would only be refused.
   if (pool && !pool.active) warnings.push(`xExchange pool: ${PAIR_PAUSED}`)
-  return {
+  const snap: AgentSnapshot = {
     takenAt: now.toISOString(),
     watchOnly: !wallet,
     agent: { index: wallet?.index ?? null, address, shard: wallet?.shard ?? null },
@@ -988,7 +984,6 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
       floors: floors ?? [],
       ...(prices ? { prices } : {}),
       ...(fields ? { fields } : {}),
-      ...(calendar ? { calendar } : {}),
     },
     ...(record !== undefined ? { formationRecord: record } : {}),
     ...(rivalFormations ? { rivalFormations } : {}),
@@ -997,4 +992,11 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
     ...(upcomingRivals ? { upcomingRivals } : {}),
     warnings,
   }
+  // FoxLeague's own free starts for a create (planning snapshots only, P-O1): a failed read is unknown, never free.
+  // Up to three reads a shape over 30 days, the next only while fewer than 10 starts were found (P-O1b), counting only
+  // the starts the create's schedule rule accepts for this squad and its tournaments (WEAR-1): read from the snapshot
+  // itself, so the count and the plan's lines judge alike. Not while a League + Knockout of this team has started: the
+  // create rule refuses every start until it is over and the plan is told so (WEAR-2), so the reads would buy nothing.
+  if (facts && wallet && registered && !runningLeagueKnockout(snap)) snap.market.calendar = await readCalendar(fox, warnings, now.getTime(), snap.market.slots, wearJudge(snap, now.getTime()))
+  return snap
 }

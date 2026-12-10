@@ -12,11 +12,19 @@
 // Each agent is offered, for each shape, the (n mod k)-th of the k free starts listed, n its own agent number, so two
 // agents of one install do not plan the same minute. The pick depends only on that number and FoxLeague's public
 // answer: no agent reads another's state or plans (the owner's rule of 2026-10-27, agents play alone).
+//
+// WEAR-1 (2 to 9 Dec 2026): a start is listed only when the create's own schedule rule (rules.ts scheduleRefusal,
+// unchanged) accepts it for this agent's squad and tournaments, so the offer and the refusal never disagree. Agents in
+// Champions FoxLeague were offered starts inside its weeks of matches; the rule refused about 50 creates there. The
+// starts it refuses are skipped on the same grid and the plan is told why; when the agent's tournaments could not be
+// read the rule cannot judge: no start is offered (unknown, never free).
 
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
 import { blockingWindow, ceilMinute, clash, estimateMinutes, planLeadMs, type SlotWindow } from '../executor/slots.ts'
+import { runningLeagueKnockout, scheduleRefusal } from '../executor/rules.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
+import type { AgentSnapshot } from './snapshot.ts'
 
 /** A booking as the answer names it (`BookedSlot`): a negative id is a tournament being created, never named. */
 export interface AvailabilityBooking {
@@ -119,9 +127,11 @@ const READ_COUNT_FROM_MS = ORGANIZER_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES)
  * Reads each shape's free starts over the agent's horizon, in windows of up to 14 days from `now` (FoxLeague answers no
  * more a read): the next window only while fewer than OWN_START_CHOICES starts of that shape were found, so a calendar
  * with room costs one read a shape. Any failed or malformed window makes the shape null with a warning (unknown, never
- * free): a partial list is never presented as the whole.
+ * free): a partial list is never presented as the whole. With `judge`, only the starts the schedule rule accepts count
+ * (WEAR-1): an agent whose other tournaments wear the squad down over the first 14 days reads on; a rule that cannot
+ * judge stops the reads (no start is offered then).
  */
-export async function readCalendar(fox: Pick<FoxLeague, 'tournamentAvailability'>, warnings: string[], now: number, slots: SlotWindow[] = []): Promise<ShapeCalendar[]> {
+export async function readCalendar(fox: Pick<FoxLeague, 'tournamentAvailability'>, warnings: string[], now: number, slots: SlotWindow[] = [], judge?: WearJudge): Promise<ShapeCalendar[]> {
   return Promise.all(
     CALENDAR_SHAPES.map(async shape => {
       const ranges: { first: number; last: number }[] = []
@@ -133,7 +143,8 @@ export async function readCalendar(fox: Pick<FoxLeague, 'tournamentAvailability'
           warnings.push(`free tournament starts (${shape.format} of ${shape.teams}): ${err instanceof Error ? err.message : String(err)} (the read of days ${offset} to ${offset + days})`)
           return { ...shape, free: null }
         }
-        if (freeStartsFor(shape, joinRanges(ranges), slots, now + READ_COUNT_FROM_MS, now + CREATE_START_MAX_MS).length >= OWN_START_CHOICES) break
+        const scan = scanStarts(shape, joinRanges(ranges), slots, now + READ_COUNT_FROM_MS, now + CREATE_START_MAX_MS, judge)
+        if (scan.unread || scan.starts.length >= OWN_START_CHOICES) break
       }
       return { ...shape, free: joinRanges(ranges) }
     }),
@@ -155,12 +166,55 @@ const bookingMs = (format: string, teams: number) => estimateMinutes(format, tea
 export const START_SPACING_MS = Math.max(...CALENDAR_SHAPES.map(s => bookingMs(s.format, s.teams)))
 
 /**
- * Up to OWN_START_CHOICES free starts of a shape from `from` to `to` (whole minutes), START_SPACING_MS apart: inside
- * FoxLeague's free ranges and clear of every window the agent's own calendar sees taken (the executor's clash check
- * reads those), so each start offered passes both.
+ * The round interval a start offered is judged at (WEAR-1): the agents almost always create with one match every 60
+ * minutes (`round_interval_minutes`, 30 to 1440, is the create's own).
  */
-export function freeStartsFor(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number): number[] {
+export const JUDGED_INTERVAL_MINUTES = 60
+
+/**
+ * The smallest minimum a start offered is judged from (WEAR-1): every field from 3 teams up to the shape's size, as a
+ * create with that minimum is judged (a field a format cannot start with, under 6 for a Groups + Knockout, is none).
+ * A smaller field brings a team's matches faster, so a start that passes them all passes any minimum the create sets.
+ */
+const JUDGED_MIN_TEAMS = 3
+
+/** The schedule rule's answer for a shape created at a start: null when it accepts it, else its refusal. */
+export type WearJudge = (shape: { format: string; teams: number; home_and_away?: boolean }, start: number) => string | null
+
+/**
+ * The schedule rule of the create (rules.ts scheduleRefusal, the same function, unchanged) for this agent's own squad
+ * and tournaments, at `now`: the create a start of a shape is judged as, built as the create rule builds it.
+ * Agents play alone: nothing of another agent is read.
+ */
+export function wearJudge(s: AgentSnapshot, now: number): WearJudge {
+  return (shape, start) =>
+    scheduleRefusal(s, { format: shape.format, max_teams: shape.teams, min_teams: JUDGED_MIN_TEAMS, home_and_away: Boolean(shape.home_and_away), has_third_place_match: shape.format === 'knockout', round_interval_minutes: JUDGED_INTERVAL_MINUTES, starts_at: new Date(start).toISOString() }, new Date(now))
+}
+
+/** The schedule rule could not judge (its "your current tournaments could not be read"): unknown, never free. */
+const wearUnread = (refusal: string) => /could not be read/.test(refusal)
+
+/**
+ * A scan of a shape's starts: those listed; the starts the schedule rule refused, as runs on the grid that a listed start
+ * ends (R122A-1: a range never holds a start offered), with its first refusal; its words when it could not judge.
+ */
+interface StartScan {
+  starts: number[]
+  skipped: { runs: { first: number; last: number }[]; refusal: string } | null
+  unread: string | null
+}
+
+/**
+ * Up to OWN_START_CHOICES starts of a shape from `from` to `to` (whole minutes), START_SPACING_MS apart: inside
+ * FoxLeague's free ranges, clear of every window the agent's own calendar sees taken (the executor's clash check reads
+ * those) and, with `judge`, accepted by the schedule rule (WEAR-1). A start it refuses is skipped and the scan goes on
+ * one spacing later, on the same grid as the starts without a judge. One it cannot judge ends the scan with no start.
+ */
+function scanStarts(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge?: WearJudge): StartScan {
   const out: number[] = []
+  let skipped: StartScan['skipped'] = null
+  // The last start judged was refused: the next refused one extends its run (a taken slot between them offers nothing).
+  let inRun = false
   let steps = 0
   for (const r of free) {
     let t = ceilMinute(Math.max(r.first, from))
@@ -168,15 +222,36 @@ export function freeStartsFor(shape: { format: string; teams: number; home_and_a
     while (t <= last && out.length < OWN_START_CHOICES && steps++ < 1000) {
       const taken = clash(slots, blockingWindow(shape.format, shape.teams, Boolean(shape.home_and_away), t))
       // The first start whose booking begins at or after the end of the one it would overlap.
-      if (taken) t = ceilMinute(taken.end + HOUR)
-      else {
-        out.push(t)
-        t += START_SPACING_MS
+      if (taken) {
+        t = ceilMinute(taken.end + HOUR)
+        continue
       }
+      const worn = judge ? judge(shape, t) : null
+      if (worn !== null && wearUnread(worn)) return { starts: [], skipped: null, unread: worn }
+      if (worn === null) {
+        out.push(t)
+        inRun = false
+      } else {
+        skipped ??= { runs: [], refusal: worn }
+        const run = skipped.runs.at(-1)
+        if (run && inRun) run.last = t
+        else skipped.runs.push({ first: t, last: t })
+        inRun = true
+      }
+      t += START_SPACING_MS
     }
     if (out.length >= OWN_START_CHOICES) break
   }
-  return out
+  return { starts: out, skipped, unread: null }
+}
+
+/**
+ * Up to OWN_START_CHOICES free starts of a shape from `from` to `to` (whole minutes), START_SPACING_MS apart: inside
+ * FoxLeague's free ranges and clear of every window the agent's own calendar sees taken (the executor's clash check
+ * reads those), so each start offered passes both; with `judge`, the schedule rule's too (WEAR-1).
+ */
+export function freeStartsFor(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge?: WearJudge): number[] {
+  return scanStarts(shape, free, slots, from, to, judge).starts
 }
 
 /** The place of the agent's own start among k starts: its agent number n, n mod k; null without a number or a start. */
@@ -184,8 +259,25 @@ export function ownStartIndex(k: number, agentIndex: number | null | undefined):
   return k > 0 && typeof agentIndex === 'number' && Number.isSafeInteger(agentIndex) && agentIndex >= 0 ? agentIndex % k : null
 }
 
-/** The plan's lines: each shape's own start and the next free ones (after the slot lines of the digest). */
-export function calendarLines(s: { agent: { index: number | null }; market: { slots?: SlotWindow[]; calendar?: ShapeCalendar[] } }, o: { now: number; earliest: number }): string[] {
+/**
+ * Why no tournament can be created now, in the create rule's own terms (WEAR-2): a League + Knockout of this team has
+ * started (rules.ts runningLeagueKnockout, the same function the create rule asks), so every create is refused until
+ * it is over. Null when creates are open and when the team's tournaments could not be read (WEAR-1 says that).
+ */
+export function createsClosed(s: AgentSnapshot): string | null {
+  const running = runningLeagueKnockout(s)
+  return running ? `your team is in T${running.id}, a League + Knockout that has started: no new tournament until it is over (1v1s and ranked stay open)` : null
+}
+
+/**
+ * The plan's lines: each shape's own start and the next free ones (after the slot lines of the digest). Each start
+ * listed passes the create's schedule rule for this agent at `now` (WEAR-1, wearJudge); a shape whose starts it refused
+ * says so in one line after the shapes, with the agent's other tournaments by id; one it could not judge offers none.
+ * While creates are closed (WEAR-2) one line says so and no start is offered, whether or not a calendar was read.
+ */
+export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: number }): string[] {
+  const closed = createsClosed(s)
+  if (closed) return [`Your own starts for a new tournament: none: ${closed}; the executor refuses a create at any start`]
   const cal = s.market.calendar
   if (!cal) return []
   const minute = (t: number) => `${new Date(t).toISOString().slice(0, 16)}Z`
@@ -193,22 +285,43 @@ export function calendarLines(s: { agent: { index: number | null }; market: { sl
   // Never sooner than 3 days ahead, whatever the caller passes (ORG-3): the executor refuses a sooner one.
   const earliest = Math.max(o.earliest, o.now + ORGANIZER_START_MIN_MS)
   const out = [
-    `Your own starts for a new tournament (FoxLeague's calendar of free starts, next ${days} days, every booking counted; picked by your agent number, which spreads the starts offered when the calendar has room; take yours, a next one only if yours is refused; none before ${minute(earliest)}: a public tournament needs days to fill; the starts are a booking apart; a start that fits a shape fits every shape with a shorter estimate):`,
+    `Your own starts for a new tournament (FoxLeague's calendar of free starts, next ${days} days, every booking counted; picked by your agent number, which spreads the starts offered when the calendar has room; take yours, a next one only if yours is refused; none before ${minute(earliest)}: a public tournament needs days to fill; the starts are a booking apart; a start free for a shape in the calendar is free for every shape with a shorter estimate; each start listed passes the executor's schedule rule (wear) for your squad and tournaments, judged for every field from 3 teams up to the size named at one match every ${JUDGED_INTERVAL_MINUTES} min: a create with more teams, home and away or a shorter interval is judged again and can still be refused):`,
   ]
+  const judge = wearJudge(s, o.now)
+  const skips: string[] = []
+  let refusal: string | null = null
   for (const c of cal) {
     const head = `  ${c.format} of ${c.teams} (estimate ${estimateMinutes(c.format, c.teams, false)} min): `
     if (!c.free) {
       out.push(`${head}could not read the free starts (unknown, not free): no start offered; the slot check at the create decides`)
       continue
     }
-    const starts = freeStartsFor(c, c.free, s.market.slots ?? [], earliest, o.now + CREATE_START_MAX_MS)
+    const scan = scanStarts(c, c.free, s.market.slots ?? [], earliest, o.now + CREATE_START_MAX_MS, judge)
+    // Unknown is never free of wear (AGENTS.md rules 4 and 5): the create is refused until the tournaments are read.
+    if (scan.unread) {
+      out.push(`${head}no start offered: ${scan.unread} (unknown, not free); the executor refuses every create until they are read`)
+      continue
+    }
+    if (scan.skipped) {
+      // Each run as it is, at most two a shape (every plan pays for these words).
+      const runs = scan.skipped.runs.map(r => `from ${minute(r.first)} to ${minute(r.last)}`)
+      skips.push(`${c.format} of ${c.teams} ${runs.length > 2 ? `${runs.slice(0, 2).join(', ')} and more` : runs.join(' and ')}`)
+      refusal ??= scan.skipped.refusal
+    }
+    const starts = scan.starts
     const mine = ownStartIndex(starts.length, s.agent.index)
-    if (!starts.length) out.push(`${head}no free start in the next ${days} days`)
+    if (!starts.length) out.push(`${head}${scan.skipped ? 'no start the schedule rule accepts' : 'no free start'} in the next ${days} days`)
     else if (mine === null) out.push(`${head}free starts: ${starts.slice(0, 4).map(minute).join(', ')}`)
     else {
       const next = [...starts.slice(mine + 1), ...starts.slice(0, mine)].slice(0, 3)
       out.push(`${head}your start for this shape: starts_at ${minute(starts[mine]!)}; the next free ones (only if yours is refused): ${next.length ? next.map(minute).join(', ') : 'none'}`)
     }
+  }
+  if (skips.length) {
+    // Its own tournaments only (agents play alone); 1v1s owe the schedule rule nothing.
+    const ids = (s.auth?.myTournaments?.active ?? []).filter(t => t.max_teams > 2 && t.status !== 'completed' && t.status !== 'cancelled').map(t => `T${t.id}`).slice(0, 4)
+    const why = ids.length ? `the squad still owes matches to your other tournaments (${ids.join(', ')}) then` : `the schedule rule refuses them (${refusal})`
+    out.push(`  (starts skipped for wear, ${why}: ${skips.join('; ')}; any other start is judged the same way at the create)`)
   }
   return out
 }

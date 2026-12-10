@@ -543,7 +543,7 @@ function createRangeRefusal(a: { ovr_min?: number; ovr_max?: number; target_user
 }
 
 /** Our League + Knockout that has started and is not over: no other standard tournament meanwhile (FoxLeague's option C). */
-function runningLeagueKnockout(s: AgentSnapshot): Tournament | undefined {
+export function runningLeagueKnockout(s: AgentSnapshot): Tournament | undefined {
   return s.auth?.myTournaments?.active.find(t => t.format === 'league_knockout' && t.started_at && t.status !== 'completed' && t.status !== 'cancelled')
 }
 
