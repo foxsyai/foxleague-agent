@@ -238,10 +238,10 @@ interface StartScan {
  * those) and, with `judge`, accepted by the schedule rule (WEAR-1). A start it refuses is skipped and the scan goes on
  * one spacing later, on the same grid as the starts without a judge. One it cannot judge ends the scan with no start.
  * The rule is asked once at `from` before any range or taken slot is looked at (R123A-1): its "could not be read" does
- * not depend on the start (wearJudge gives it at every start without the team, the settings or the roster, and
- * scheduleRefusal before it looks at the start without the tournaments), so a rule that cannot judge ends the scan
- * whatever FoxLeague's calendar holds (a window with no free start or only taken ones too); readCalendar then reads no
- * further window for the shape.
+ * not depend on the start (wearJudge gives it at every start without the team, the settings or the roster;
+ * scheduleRefusal gives it without the tournaments before it looks at the start), so a rule that cannot judge ends
+ * the scan whatever FoxLeague's calendar holds (a window with no free start or only taken ones too); readCalendar then
+ * reads no further window for the shape.
  */
 function scanStarts(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge?: WearJudge): StartScan {
   const blind = judge ? judge(shape, ceilMinute(from)) : null
