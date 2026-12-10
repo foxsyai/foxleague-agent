@@ -3396,7 +3396,10 @@ matches run from 16 Dec 14:00 to 24 Dec 11:40 UTC (the last one scheduled so far
 rule refuses every create of the 9 agents in it. `test/fix-1210/WEAR-2.test.ts` failed on 9928207
 (WEAR2-1, WEAR2-2 and WEAR2-5; WEAR2-3 and WEAR2-4 guard WEAR-1's starts and its unknown case) and passes now. The agent
 review of PR #122 found R122A-1 and R122A-2: `test/fix-1210/R122A-1.test.ts` failed on 30b2a42 and passes now;
-`test/fix-1210/R122A-2.test.ts` passed on 30b2a42 (a guard; it fails when the stop it covers is taken out).
+`test/fix-1210/R122A-2.test.ts` passed on 30b2a42 (a guard; it fails when the stop it covers is taken out). Its review
+of 5cd9a07 found R122A-3: `test/fix-1210/R122A-3.test.ts` failed on 5cd9a07 (R122A3-1 to R122A3-4; R122A3-0 and
+R122A3-5 are guards: the same create goes through on a snapshot read whole; a roster read whole and empty stays the
+rule's to judge) and passes now.
 
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
@@ -3404,6 +3407,7 @@ review of PR #122 found R122A-1 and R122A-2: `test/fix-1210/R122A-1.test.ts` fai
 | WEAR-2 | low (wasted plans, no money) | Once a League + Knockout of the team has started, the create rule refuses every create until it is over (`runningLeagueKnockout` in `src/executor/rules.ts`: "your team is in T..., a League + Knockout that has started: no other tournament until it is over"). The snapshot still offered starts (after WEAR-1 those past the edition's matches) and free gaps, with nothing saying creates are closed: the 9 agents in T4122 would have repeated refused creates until it is over (its last scheduled match is 24 Dec) | The same function, exported and unchanged, decides the snapshot's lines (`createsClosed` in `src/snapshot/calendar.ts`): while it names a tournament, the own starts line and the free gaps line each say, in the rule's own terms, that the team is in that T-id, a League + Knockout that has started and that no new tournament is created until it is over (1v1s and ranked stay open); no start is offered and the planning snapshot reads no calendar of free starts (3 to 9 reads of FoxLeague a plan saved). No end time is given: the snapshot holds only the fixtures drawn so far. A list of tournaments that could not be read stays unknown (WEAR-1's line); a League + Knockout not started yet or over leaves WEAR-1's judged starts |
 | R122A-1 | low (the agent review of PR #122; no money) | The wear line kept only the first and the last start the schedule rule refused for a shape: an agent with two wear windows, accepted starts between them, was told a range that held a start it was offered as its own | Each run of refused starts on the grid, ended by an offered start, is named as it is (a taken slot inside a run does not end it): at most two a shape, then "and more", so a range named never holds a start offered |
 | R122A-2 | low (the agent review of PR #122; coverage) | No test held the stop in `readCalendar` once the schedule rule cannot judge (the agent's own tournaments could not be read): without it each shape reads all three windows of FoxLeague's calendar for a plan that is offered no start | A test: a planning snapshot whose tournaments could not be read reads each shape once and offers no start. The code was right |
+| R122A-3 | low (the agent review of PR #122; no money) | `wearJudge` read two unknowns as an answer. Without the team or FoxLeague's game settings `scheduleRefusal` answers null, so every start was listed as one that passes the executor's schedule rule although nothing was judged. A roster that could not be read (`players: []` with its `players: ` warning) is no card at all, so every start was skipped for wear and each shape read all three windows of FoxLeague's calendar (9 reads instead of 3). Neither reached a signature: the create is judged again from the snapshot taken before it runs and refused (no settings: the first line of `checkAction`, "live config unavailable"; no team: `squadLegal`, "no team"; no roster: `scheduleRefusal`, "the squad has ~0 above 30") | `squadUnread` in `src/snapshot/calendar.ts` names what the rule needs and could not read: the team and the settings when the snapshot holds none, the roster by its `players: ` warning, as the digest tells an unread roster from an empty one. With any of them `wearJudge` judges nothing, so the reads stop after one window a shape (as R122A-2) and the plan gets one line in place of the starts, naming each one: "Your own starts for a new tournament: none offered: your roster could not be read (unknown, not free), so no start can be judged for wear; the executor refuses every create until it is read". A roster read whole and empty stays the rule's to judge (WEAR1-8). `scheduleRefusal`, `checkAction`, booking and signing are unchanged |
 
 Stays open:
 - Starts are judged when the plan is made; the create judges again from a fresh snapshot, so matches played or condition
@@ -3413,7 +3417,14 @@ Stays open:
 - The first free start a clash or a held start names in a refusal (`firstFreeStart`, `startCalendarVerdict`) is still
   not judged for wear.
 - The free gaps line of the snapshot is not judged for wear; the wear line says a start chosen from it is judged at the
-  create. The list of time slots taken stays while creates are closed (it names other teams' tournaments).
+  create. The list of time slots taken stays while creates are closed (it names other teams' tournaments). The free gaps
+  line also stays while the tournaments, the team, the game settings or the roster could not be read (the own starts
+  line says the executor refuses every create until then).
+- With the roster unread the create is refused in the schedule rule's words ("the schedule would wear the squad down
+  ... the squad has ~0 above 30"), not as unread: the plan's line says unread, the refusal the next plan reads says
+  wear. Changing it means changing `scheduleRefusal`, a money path left alone here.
+- A roster read whole and empty (FoxLeague leaves out every card in an auction) is judged by the schedule rule as
+  before: every start skipped for wear, up to three reads a shape.
 - The create rule's other closure, one created tournament at a time ("already running T...: one created tournament at a
   time"), is in the plan's instructions ("You may run one tournament you created at a time"), but the starts lines still
   list starts while one runs; not measured against the week's refusals.
