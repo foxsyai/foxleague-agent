@@ -2,7 +2,7 @@
 // card in an auction, R122A3-5) was judged by the schedule rule like any squad: every start skipped "for wear" and up
 // to three reads of FoxLeague's calendar a shape, all thrown away. With no card of the saved eleven and bench in the
 // wallet (rules.ts matchSquad, the squad the schedule rule counts, empty) the executor refuses every create at any
-// start: the schedule rule finds no condition to spend and the squad check (squadLegal) finds the squad's cards missing.
+// start: the schedule rule finds no condition to spend and the squad check (squadLegal) finds its cards missing.
 // Now the snapshot offers no start and says so in one line, like a closure (createsClosed): the gaps line says none
 // and a planning snapshot reads no calendar of free starts. A roster that could not be read stays R122A-3's unknown.
 // WEAR6-1 to WEAR6-3 failed on 8e8f056; WEAR6-4 to WEAR6-6 are guards (they passed there too).

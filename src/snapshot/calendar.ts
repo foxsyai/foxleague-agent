@@ -20,6 +20,11 @@
 // read the rule cannot judge: no start is offered (unknown, never free). Nor when its team, FoxLeague's game settings or
 // its roster could not be read (R122A-3): the rule would answer without them, so nothing is asked of it. A rule that
 // cannot judge costs one read a shape, whatever FoxLeague's first 14 days hold (R123A-1).
+//
+// 11 Dec 2026: no start is offered either while a tournament the agent created runs (WEAR-7) or while no card of its
+// eleven and bench is in the wallet (WEAR-6), both in createsClosed; the free gaps line is judged as the own starts are
+// (WEAR-4, judgeGaps); the start a create's refusal names passes that create's schedule rule (WEAR-3,
+// firstJudgedStart).
 
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
@@ -187,7 +192,7 @@ export type WearJudge = (shape: { format: string; teams: number; home_and_away?:
  * What the schedule rule needs of this agent and could not read (R122A-3), in the plan's words; empty when it has all.
  * Without the team or FoxLeague's game settings scheduleRefusal answers null, as if every start passed; an unread
  * roster is no card at all, which it refuses as wear at every start. An unread roster is told by its warning (rules.ts
- * rosterUnread, the test the create rule and the digest ask too): a roster read whole and empty is the rule's to judge.
+ * rosterUnread, the test the create rule and the digest ask too): a roster read whole and empty is no unknown (WEAR-6).
  * Unknown is never free of wear (AGENTS.md rule 4). The create rule refuses every create meanwhile, from the snapshot
  * taken before it runs: without the settings at checkAction's first line, without the team in squadLegal ("no team"),
  * without the roster in its own words before the schedule rule (WEAR-5: "your roster could not be read").
@@ -388,8 +393,9 @@ export function createsClosed(s: AgentSnapshot): string | null {
  * listed passes the create's schedule rule for this agent at `now` (WEAR-1, wearJudge); a shape whose starts it refused
  * says so in one line after the shapes, with the agent's other tournaments by id; one it could not judge offers none,
  * whatever FoxLeague's calendar holds (R123A-1).
- * While creates are closed (WEAR-2) one line says so and no start is offered, whether or not a calendar was read. With
- * the team, the game settings or the roster unread (R122A-3) one line names them and no start is offered.
+ * While creates are closed (createsClosed: WEAR-2, WEAR-6, WEAR-7) one line says so and no start is offered, whether
+ * or not a calendar was read. With the team, the game settings or the roster unread (R122A-3) one line names them and
+ * no start is offered.
  */
 export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: number }): string[] {
   const closed = createsClosed(s)

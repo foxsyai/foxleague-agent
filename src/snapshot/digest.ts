@@ -581,7 +581,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     .map(g => ({ ...g, first: Math.max(g.start + 3600_000, earliest) }))
     .filter(g => g.end - g.first >= 3600_000 + SMALLEST_ESTIMATE_MIN * 60_000)
   // No gap invites a create the create rule refuses at any start (WEAR-2, WEAR-6, WEAR-7), nor one judged blind or
-  // whose every start the schedule rule refuses for wear (WEAR-4: judged as the own starts below, src/snapshot/calendar.ts).
+  // whose every start the schedule rule refuses for wear (WEAR-4: judged as the own starts below, judgeGaps).
   const closed = createsClosed(s)
   const judged = slots.length && !closed ? judgeGaps(s, gaps, now) : null
   if (slots.length && closed) out.push(`Free for a new tournament's whole window: none: ${closed}`)

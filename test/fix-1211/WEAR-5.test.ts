@@ -90,7 +90,7 @@ test('WEAR5-3 guard: every create refused with the roster unread is still refuse
     { name: 'roster unread, a start under 3 days ahead', s: () => rosterUnread(), at: minute(Date.now() + 2 * DAY), status: 'refused', words: /less than 3 days from now/ },
     { name: 'roster unread, a tournament it created running (that closure comes first)', s: () => ownRunning(rosterUnread()), status: 'refused', words: /: already running T812: one created tournament at a time$/ },
     { name: 'roster read whole', s: () => snapshot(), status: 'dry_run' },
-    // Read whole and empty is no unknown: the schedule rule judges it, unchanged (WEAR-6 is the snapshot's line for it).
+    // Read whole and empty is no unknown: the schedule rule judges it, unchanged (WEAR-6 is the snapshot's line).
     { name: 'roster read whole and empty', s: empty, status: 'refused', words: /: the schedule would wear the squad down: .*the squad has ~0 above 30 / },
   ]
   for (const c of cases) {
