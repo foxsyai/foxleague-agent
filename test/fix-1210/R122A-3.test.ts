@@ -9,6 +9,8 @@
 // refuses every create until then. The reads stop after one window a shape (as R122A-2 for unread tournaments).
 // A roster read whole and empty is no unknown: the schedule rule judges it as before (WEAR1-8).
 // R122A3-1 to R122A3-4 failed on 5cd9a07; R122A3-5 guards the empty roster read.
+// R123A-2 (the agent review of PR #123, a note on the tests): the executor half of R122A3-1 to R122A3-3 held only that
+// the create is refused; it now holds the refusal named above as well. A guard: it passed on 1e2e4d7 too.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -111,6 +113,8 @@ test('R122A3-1 a team that could not be read offers no start and says so; the ex
   unread.warnings.push('team: HTTP 502')
   const r = await createOn(unread)
   assert.equal(r.status, 'refused', r.summary)
+  // squadLegal: the schedule rule answers nothing without the team.
+  assert.match(r.summary, /: no team$/, r.summary)
 })
 
 test('R122A3-2 game settings that could not be read offer no start and say so; the executor refuses the create', async () => {
@@ -124,6 +128,8 @@ test('R122A3-2 game settings that could not be read offer no start and say so; t
   unread.warnings.push('config: HTTP 502')
   const r = await createOn(unread)
   assert.equal(r.status, 'refused', r.summary)
+  // checkAction's first line: nothing is judged without the game settings.
+  assert.match(r.summary, /: live config unavailable \(GET \/api\/config failed\): refusing to act blind$/, r.summary)
 })
 
 test('R122A3-3 a roster that could not be read is unknown, never worn: no start offered, one read a shape; the executor refuses the create', async () => {
@@ -137,6 +143,8 @@ test('R122A3-3 a roster that could not be read is unknown, never worn: no start 
   unread.warnings.push('players: HTTP 502')
   const r = await createOn(unread)
   assert.equal(r.status, 'refused', r.summary)
+  // scheduleRefusal: no card read is no card above the floor.
+  assert.match(r.summary, /: the schedule would wear the squad down: .*the squad has ~0 above 30 /, r.summary)
 })
 
 test('R122A3-4 the team, the game settings and the roster unread together are named in one line', async () => {
