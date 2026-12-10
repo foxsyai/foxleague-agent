@@ -22,7 +22,7 @@
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
 import { blockingWindow, ceilMinute, clash, estimateMinutes, planLeadMs, type SlotWindow } from '../executor/slots.ts'
-import { scheduleRefusal } from '../executor/rules.ts'
+import { runningLeagueKnockout, scheduleRefusal } from '../executor/rules.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
 import type { AgentSnapshot } from './snapshot.ts'
 
@@ -248,11 +248,24 @@ export function ownStartIndex(k: number, agentIndex: number | null | undefined):
 }
 
 /**
+ * Why no tournament can be created now, in the create rule's own terms (WEAR-2): a League + Knockout of this team has
+ * started (rules.ts runningLeagueKnockout, the same function the create rule asks), so every create is refused until
+ * it is over. Null when creates are open and when the team's tournaments could not be read (WEAR-1 says that).
+ */
+export function createsClosed(s: AgentSnapshot): string | null {
+  const running = runningLeagueKnockout(s)
+  return running ? `your team is in T${running.id}, a League + Knockout that has started: no new tournament until it is over (1v1s and ranked stay open)` : null
+}
+
+/**
  * The plan's lines: each shape's own start and the next free ones (after the slot lines of the digest). Each start
  * listed passes the create's schedule rule for this agent at `now` (WEAR-1, wearJudge); a shape whose starts it refused
  * says so in one line after the shapes, with the agent's other tournaments by id; one it could not judge offers none.
+ * While creates are closed (WEAR-2) one line says so and no start is offered, whether or not a calendar was read.
  */
 export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: number }): string[] {
+  const closed = createsClosed(s)
+  if (closed) return [`Your own starts for a new tournament: none: ${closed}; the executor refuses a create at any start`]
   const cal = s.market.calendar
   if (!cal) return []
   const minute = (t: number) => `${new Date(t).toISOString().slice(0, 16)}Z`

@@ -107,8 +107,9 @@ test('WEAR1-3 the plan is told the size and interval a start was judged for and 
 test('WEAR1-4 tournaments that could not be read are unknown, never free of wear: no start is offered and the plan is told why', () => {
   // GET /api/tournaments/my failed.
   const unread = renderDigest(agentSees(1, null))
-  // A tournament under way whose upcoming matches could not be read (what it still owes is unknown, MON-1).
-  const s = agentSees(1, [champions({ status: 'active', started_at: iso(Date.now() - DAY), starts_at: iso(Date.now() - DAY) })])
+  // A tournament under way whose upcoming matches could not be read (what it still owes is unknown, MON-1). A round
+  // robin: a League + Knockout under way closes every create before the schedule rule is asked (WEAR-2).
+  const s = agentSees(1, [champions({ format: 'round_robin', max_teams: 8, min_teams: 4, status: 'active', started_at: iso(Date.now() - DAY), starts_at: iso(Date.now() - DAY) })])
   s.auth!.upcoming = null
   const blind = renderDigest(s)
   for (const d of [unread, blind]) {

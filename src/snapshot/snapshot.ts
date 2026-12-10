@@ -2,7 +2,7 @@
 // Public routes and the agent's own authed routes only (README guardrail "public information only").
 
 import { slotWindows, type SlotWindow } from '../executor/slots.ts'
-import { supportedFormat, type FieldSeat } from '../executor/rules.ts'
+import { runningLeagueKnockout, supportedFormat, type FieldSeat } from '../executor/rules.ts'
 import { MAINNET } from '../config.ts'
 import type { Chain } from '../chain/gateway.ts'
 import { PAIR_PAUSED, poolState } from '../chain/xexchange.ts'
@@ -995,7 +995,8 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   // FoxLeague's own free starts for a create (planning snapshots only, P-O1): a failed read is unknown, never free.
   // Up to three reads a shape over 30 days, the next only while fewer than 10 starts were found (P-O1b), counting only
   // the starts the create's schedule rule accepts for this squad and its tournaments (WEAR-1): read from the snapshot
-  // itself, so the count and the plan's lines judge alike.
-  if (facts && wallet && registered) snap.market.calendar = await readCalendar(fox, warnings, now.getTime(), snap.market.slots, wearJudge(snap, now.getTime()))
+  // itself, so the count and the plan's lines judge alike. Not while a League + Knockout of this team has started: the
+  // create rule refuses every start until it is over and the plan is told so (WEAR-2), so the reads would buy nothing.
+  if (facts && wallet && registered && !runningLeagueKnockout(snap)) snap.market.calendar = await readCalendar(fox, warnings, now.getTime(), snap.market.slots, wearJudge(snap, now.getTime()))
   return snap
 }
