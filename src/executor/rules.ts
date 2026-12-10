@@ -674,8 +674,12 @@ export function rosterUnread(s: AgentSnapshot): boolean {
   return s.warnings.some(w => w.startsWith('players: '))
 }
 
-/** The squad a schedule wears down: the eleven and the bench. */
-function matchSquad(s: AgentSnapshot): PlayerView[] {
+/**
+ * The squad a schedule wears down: the eleven and the bench, each a card in the wallet. Empty, the schedule rule finds
+ * no condition to spend and squadLegal finds the squad's cards missing, so every create is refused at any start: the
+ * snapshot offers no start then (calendar.ts createsClosed, WEAR-6).
+ */
+export function matchSquad(s: AgentSnapshot): PlayerView[] {
   return s.team ? [...s.team.lineup, ...s.team.substitutes].map(n => card(s, n)).filter((p): p is PlayerView => Boolean(p)) : []
 }
 

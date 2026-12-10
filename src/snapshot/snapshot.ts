@@ -996,8 +996,9 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   // Up to three reads a shape over 30 days, the next only while fewer than 10 starts were found (P-O1b), counting only
   // the starts the create's schedule rule accepts for this squad and its tournaments (WEAR-1): read from the snapshot
   // itself, so the count and the plan's lines judge alike. Not while creates are closed (createsClosed: a League +
-  // Knockout of this team has started, WEAR-2, or a tournament it created still runs, WEAR-7): the create rule refuses
-  // every start until then and the plan is told so, so the reads would buy nothing.
+  // Knockout of this team has started, WEAR-2, a tournament it created still runs, WEAR-7, or no card of its eleven and
+  // bench is in the wallet, WEAR-6): the create rule refuses every start until then and the plan is told so, so the
+  // reads would buy nothing.
   if (facts && wallet && registered && !createsClosed(snap)) snap.market.calendar = await readCalendar(fox, warnings, now.getTime(), snap.market.slots, wearJudge(snap, now.getTime()))
   return snap
 }
