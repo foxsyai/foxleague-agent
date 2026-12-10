@@ -2,7 +2,7 @@
 // the final judge; these keep the agent from sending what the interface would refuse, and from
 // paying for something that cannot work). Every number is read live where a public source exists.
 
-import { blockingWindow, ceilMinute, clash, firstFreeStart, nextPlanLeadMs } from './slots.ts'
+import { blockingWindow, ceilMinute, clash, nextPlanLeadMs } from './slots.ts'
 import { percent, winChance } from '../snapshot/winchance.ts'
 import type { Action } from './actions.ts'
 import { CREATE_START_MAX_MS, CREATE_START_MIN_MS, FORMATION_SLOTS, ORGANIZER_START_MIN_MS, createStartMs, rangeWords } from './actions.ts'
@@ -14,7 +14,7 @@ import type { AgentSettings } from '../store/settings.ts'
 import { wholeToAtomic } from '../util/encoding.ts'
 import { fusionMode, leaveLockLive, levelsLive, organizerFeesLive, paidBronzeEarns, shopDiscountLive, shopDiscountOff } from '../foxleague/levels.ts'
 import { fusionMintTx } from './tx.ts'
-import { startCalendarVerdict } from '../snapshot/calendar.ts'
+import { WORN_BEFORE, createJudge, firstJudgedStart, startCalendarVerdict } from '../snapshot/calendar.ts'
 import { STATS } from '../foxleague/types.ts'
 import type { SpendCategory } from '../store/db.ts'
 
@@ -1623,15 +1623,22 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       // The soonest start this create may have: FoxLeague's 2 hours for the owner's own (Telegram /do), 3 days for the
       // agent's (ORG-3). The free starts a refusal names are searched from it, so the next plan does not pick one too soon.
       const minAhead = ctx.byOwner ? CREATE_START_MIN_MS : ORGANIZER_START_MIN_MS
+      // The start a refusal below names passes this very create's schedule rule too (WEAR-3, calendar.ts createJudge):
+      // it changes only that start or the words, never whether the create is refused.
+      const shape = { format: a.format, teams: a.max_teams, home_and_away: Boolean(a.home_and_away) }
+      const judge = createJudge(s, { format: a.format, max_teams: a.max_teams, min_teams: a.min_teams, home_and_away: a.home_and_away, has_third_place_match: a.format === 'knockout', round_interval_minutes: a.round_interval_minutes }, ctx.now.getTime())
       const taken = clash(s.market.slots ?? [], blockingWindow(a.format, a.max_teams, Boolean(a.home_and_away), startsAt))
       if (taken) {
-        const free = firstFreeStart(s.market.slots ?? [], a.format, a.max_teams, Boolean(a.home_and_away), ctx.now.getTime(), minAhead + nextPlanLeadMs(ctx.settings), CREATE_START_MAX_MS)
+        const lo = ceilMinute(ctx.now.getTime() + minAhead + nextPlanLeadMs(ctx.settings))
+        const hi = ctx.now.getTime() + CREATE_START_MAX_MS
+        const next = firstJudgedStart(shape, [{ first: lo, last: hi }], s.market.slots ?? [], lo, hi, judge)
         const iso = (t: number) => new Date(t).toISOString().slice(0, 16)
         const takenWindow = `the taken window is ${iso(taken.start)} to ${iso(ceilMinute(taken.end))} UTC`
-        return refuse(`time slot taken by T${taken.id}; ${free !== null ? `the first free start for this format and size is starts_at ${iso(free)}Z (late enough for the next plan to create it; ${takenWindow})` : `no free start the next plan can still create in the next ${CREATE_START_MAX_MS / 86_400_000} days (${takenWindow})`}`)
+        if (next.unread) return refuse(`time slot taken by T${taken.id}; no free start is named: ${next.unread} (${takenWindow})`)
+        return refuse(`time slot taken by T${taken.id}; ${next.start !== null ? `the first free start for this format and size is starts_at ${iso(next.start)}Z (late enough for the next plan to create it${next.worn ? `; ${WORN_BEFORE}` : ''}; ${takenWindow})` : `no free start the next plan can still create in the next ${CREATE_START_MAX_MS / 86_400_000} days${next.worn ? ' passes the schedule rule (wear) for this create' : ''} (${takenWindow})`}`)
       }
       // FoxLeague's own calendar for this start, a tournament being created counted too (ORG-2, src/snapshot/calendar.ts).
-      const held = startCalendarVerdict(ctx.startCalendar, { format: a.format, teams: a.max_teams, home_and_away: Boolean(a.home_and_away) }, s.market.slots ?? [], Math.max(startsAt, ctx.now.getTime() + minAhead + nextPlanLeadMs(ctx.settings)), ctx.now.getTime() + CREATE_START_MAX_MS)
+      const held = startCalendarVerdict(ctx.startCalendar, shape, s.market.slots ?? [], Math.max(startsAt, ctx.now.getTime() + minAhead + nextPlanLeadMs(ctx.settings)), ctx.now.getTime() + CREATE_START_MAX_MS, judge)
       if (held && 'refusal' in held) return refuse(held.refusal)
       // ORG-3: a tournament the agent creates, public or private, starts at least 3 days ahead, so teams have days to see
       // it and join before its deadline (an unfilled one keeps the organizer's deposit). Private too: its seats fill only

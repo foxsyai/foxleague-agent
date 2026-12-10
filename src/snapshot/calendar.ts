@@ -203,6 +203,12 @@ export function squadUnread(s: AgentSnapshot): string[] {
 /** "a", "a and b", "a, b and c". */
 const andList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? ''))
 
+/** The judge's words at every start while squadUnread names something (R122A-3): null when the squad was read. */
+function blindWords(s: AgentSnapshot): string | null {
+  const unread = squadUnread(s)
+  return unread.length ? `${andList(unread)} could not be read: no start is judged blind` : null
+}
+
 /**
  * The schedule rule of the create (rules.ts scheduleRefusal, the same function, unchanged) for this agent's own squad
  * and tournaments, at `now`: the create a start of a shape is judged as, built as the create rule builds it. With the
@@ -210,13 +216,43 @@ const andList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')
  * Agents play alone: nothing of another agent is read.
  */
 export function wearJudge(s: AgentSnapshot, now: number): WearJudge {
-  const unread = squadUnread(s)
-  if (unread.length) {
-    const why = `${andList(unread)} could not be read: no start is judged blind`
-    return () => why
-  }
+  const why = blindWords(s)
+  if (why) return () => why
   return (shape, start) =>
     scheduleRefusal(s, { format: shape.format, max_teams: shape.teams, min_teams: JUDGED_MIN_TEAMS, home_and_away: Boolean(shape.home_and_away), has_third_place_match: shape.format === 'knockout', round_interval_minutes: JUDGED_INTERVAL_MINUTES, starts_at: new Date(start).toISOString() }, new Date(now))
+}
+
+/**
+ * The schedule rule for one create at any start (WEAR-3): its own format, size, minimum, home and away, third place
+ * match and round interval, at `now`, as the create rule judges it (rules.ts scheduleRefusal, unchanged). It decides
+ * only which start a refusal names, never whether a create is refused. As wearJudge, with the team, the game settings
+ * or the roster unread it judges nothing; an answer it cannot give (a throw) is unread too, never a pass.
+ */
+export function createJudge(s: AgentSnapshot, create: Omit<Parameters<typeof scheduleRefusal>[1], 'starts_at'>, now: number): WearJudge {
+  const why = blindWords(s)
+  if (why) return () => why
+  return (_shape, start) => {
+    try {
+      return scheduleRefusal(s, { ...create, starts_at: new Date(start).toISOString() }, new Date(now))
+    } catch {
+      return 'the schedule rule could not be read for this create'
+    }
+  }
+}
+
+/** What a refusal adds when free starts before the one it names fail the schedule rule (WEAR-3). */
+export const WORN_BEFORE = 'the free starts before it fail the schedule rule (wear) for this create'
+
+/**
+ * The start a refusal names for the next plan (WEAR-3): the first inside `free` from `from` to `to`, clear of every
+ * taken slot and accepted by `judge`, the schedule rule for that very create. After a start it refuses the search goes
+ * on an hour later (no booking apart as the own starts: one start is named, close to the end of the wear). Nothing
+ * refused, it is the first free start, as before. `worn`: a free start was refused; `unread`: the rule could not judge,
+ * so none is named (unknown is never free).
+ */
+export function firstJudgedStart(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge: WearJudge): { start: number | null; worn: boolean; unread: string | null } {
+  const scan = scanStarts(shape, free, slots, from, to, judge, { limit: 1, step: HOUR })
+  return { start: scan.starts[0] ?? null, worn: scan.skipped !== null, unread: scan.unread }
 }
 
 /** The schedule rule could not judge (its "your current tournaments could not be read"): unknown, never free. */
@@ -241,9 +277,11 @@ interface StartScan {
  * not depend on the start (wearJudge gives it at every start without the team, the settings or the roster;
  * scheduleRefusal gives it without the tournaments before it looks at the start), so a rule that cannot judge ends
  * the scan whatever FoxLeague's calendar holds (a window with no free start or only taken ones too); readCalendar then
- * reads no further window for the shape.
+ * reads no further window for the shape. `limit` and `step` serve a refusal's one start (firstJudgedStart, WEAR-3).
  */
-function scanStarts(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge?: WearJudge): StartScan {
+function scanStarts(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge?: WearJudge, o: { limit?: number; step?: number } = {}): StartScan {
+  const limit = o.limit ?? OWN_START_CHOICES
+  const step = o.step ?? START_SPACING_MS
   const blind = judge ? judge(shape, ceilMinute(from)) : null
   if (blind !== null && wearUnread(blind)) return { starts: [], skipped: null, unread: blind }
   const out: number[] = []
@@ -254,7 +292,7 @@ function scanStarts(shape: { format: string; teams: number; home_and_away?: bool
   for (const r of free) {
     let t = ceilMinute(Math.max(r.first, from))
     const last = Math.min(r.last, to)
-    while (t <= last && out.length < OWN_START_CHOICES && steps++ < 1000) {
+    while (t <= last && out.length < limit && steps++ < 1000) {
       const taken = clash(slots, blockingWindow(shape.format, shape.teams, Boolean(shape.home_and_away), t))
       // The first start whose booking begins at or after the end of the one it would overlap.
       if (taken) {
@@ -273,9 +311,9 @@ function scanStarts(shape: { format: string; teams: number; home_and_away?: bool
         else skipped.runs.push({ first: t, last: t })
         inRun = true
       }
-      t += START_SPACING_MS
+      t += step
     }
-    if (out.length >= OWN_START_CHOICES) break
+    if (out.length >= limit) break
   }
   return { starts: out, skipped, unread: null }
 }
@@ -379,8 +417,10 @@ export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: numb
  * for its shape from its start, 14 days. `from_refusal` judges that very start as create does, with every booking
  * counted, a tournament being created too (hidden from the public lists the clash check reads). Taken: a refusal that
  * names the first free start FoxLeague lists after it, from `from` (late enough for the next plan's create) to `to`,
- * clear of the windows the clash check reads. A failed or malformed read: a note, and the clash check from the public
- * lists stays the last word (FoxLeague refuses a held start before anything is paid). Free: nothing to add.
+ * clear of the windows the clash check reads and, with `judge`, accepted by the schedule rule for that very create
+ * (WEAR-3, createJudge); none while the rule cannot judge. The judge changes only the start named or the words, never
+ * which answer this is. A failed or malformed read: a note, and the clash check from the public lists stays the last
+ * word (FoxLeague refuses a held start before anything is paid). Free: nothing to add.
  */
 export function startCalendarVerdict(
   answer: unknown,
@@ -388,6 +428,7 @@ export function startCalendarVerdict(
   slots: SlotWindow[],
   from: number,
   to: number,
+  judge?: WearJudge,
 ): { refusal: string } | { note: string } | null {
   const unread = { note: "FoxLeague's calendar could not be read for this start: checked against the public lists only; a start held by a tournament being created is refused by FoxLeague at the create, which costs nothing" }
   if (answer === null || typeof answer !== 'object') return unread
@@ -411,10 +452,11 @@ export function startCalendarVerdict(
   const iso = (t: number) => new Date(t).toISOString().slice(0, 16)
   const window = ws !== null && we !== null ? `; the ${held ? 'held' : 'taken'} window is ${iso(ws)} to ${iso(ceilMinute(we))} UTC` : ''
   // The start first, then the window (the next plan reads a refusal cut to 300 characters, R74A-4).
-  const next = freeStartsFor(shape, free, slots, from, to)[0]
+  const next = judge ? firstJudgedStart(shape, free, slots, from, to, judge) : { start: freeStartsFor(shape, free, slots, from, to)[0] ?? null, worn: false, unread: null }
+  if (next.unread) return { refusal: `${by} (FoxLeague's calendar); no free start is named: ${next.unread}${window}` }
   return {
-    refusal: next !== undefined
-      ? `${by} (FoxLeague's calendar); the first free start after it for this format and size is starts_at ${iso(next)}Z (late enough for the next plan to create it${window})`
-      : `${by} (FoxLeague's calendar); FoxLeague's calendar lists no free start in the 14 days after it that the next plan can still create${window}`,
+    refusal: next.start !== null
+      ? `${by} (FoxLeague's calendar); the first free start after it for this format and size is starts_at ${iso(next.start)}Z (late enough for the next plan to create it${next.worn ? `; ${WORN_BEFORE}` : ''}${window})`
+      : `${by} (FoxLeague's calendar); FoxLeague's calendar lists no free start in the 14 days after it that the next plan can still create${next.worn ? ' and the schedule rule (wear) accepts for this create' : ''}${window}`,
   }
 }
