@@ -3383,31 +3383,35 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
-## Starts offered that the schedule rule refuses (2026-12-10)
+## Starts offered that the create rule refuses (2026-12-10)
 
 The week of 2 to 9 Dec on the owner's 10 agents: about 50 creates of a tournament, all refused by the create's schedule
 rule (`scheduleRefusal` in `src/executor/rules.ts`) before anything was booked: "the schedule would wear the squad down:
 up to 20 matches (3 here plus 17 still owed to your other tournaments at the same time) in about 5.0 h ...". 9 of the 10
 sit in Champions FoxLeague Edition I (T4122), whose matches run in the second half of December. The tournaments that went
 through started 26 Dec to 2 Jan or were created by agent 9, which is not in it. `test/fix-1210/WEAR-1.test.ts` failed on
-943319e (WEAR1-1 to WEAR1-5, WEAR1-7 and WEAR1-8; WEAR1-6 guards an agent with nothing owed) and passes now.
+943319e (WEAR1-1 to WEAR1-5, WEAR1-7 and WEAR1-8; WEAR1-6 guards an agent with nothing owed) and passes now. WEAR-2
+was found while fixing WEAR-1: T4122 starts 16 Dec 14:00 UTC, its last scheduled match is 24 Dec 11:40 UTC; from
+its start the create rule refuses every create of the 9 agents in it. `test/fix-1210/WEAR-2.test.ts` failed on 9928207
+(WEAR2-1, WEAR2-2 and WEAR2-5; WEAR2-3 and WEAR2-4 guard WEAR-1's starts and its unknown case) and passes now.
 
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
 | WEAR-1 | low (wasted plans, no money) | The snapshot offered each agent its own start and the next free ones from FoxLeague's calendar (`calendarLines` and `freeStartsFor` in `src/snapshot/calendar.ts`), checked against the time slots of other tournaments only, never against the agent's own squad wear. Agents in Champions FoxLeague kept picking starts inside its window or just after it, where the squad is projected drained; they repeated the refused idea with a new title or size | Each start is judged by `scheduleRefusal` itself, unchanged, for the agent's own squad and tournaments (`wearJudge`): the shape at every field from 3 teams up to its size, one match every 60 minutes, as the create rule builds the create. A start it refuses is skipped on the same grid and the scan goes on through FoxLeague's free ranges (30 days, the 1000-step guard), so the pick by agent number works on the accepted starts. One line says which starts were skipped and names the agent's other tournaments by id. When the agent's tournaments could not be read the rule cannot judge: no start is offered and the plan is told so. The planning snapshot counts only accepted starts before it stops reading FoxLeague's 14-day windows. The plan is told the size and interval judged and that a create of more teams, home and away or a shorter interval is judged again. A squad with no card read is offered no start (the rule refuses it at every start); the world of `test/audit-1116/P-O1b.test.ts` now serves the agent's 18 cards for that reason, with no assertion changed |
+| WEAR-2 | low (wasted plans, no money) | Once a League + Knockout of the team has started, the create rule refuses every create until it is over (`runningLeagueKnockout` in `src/executor/rules.ts`: "your team is in T..., a League + Knockout that has started: no other tournament until it is over"). The snapshot still offered starts (after WEAR-1 those past the edition's matches) and free gaps, with nothing saying creates are closed: the 9 agents in T4122 would have repeated refused creates for 8 days | The same function, exported and unchanged, decides the snapshot's lines (`createsClosed` in `src/snapshot/calendar.ts`): while it names a tournament, the own starts line and the free gaps line each say, in the rule's own terms, that the team is in that T-id, a League + Knockout that has started and that no new tournament is created until it is over (1v1s and ranked stay open); no start is offered and the planning snapshot reads no calendar of free starts (3 to 9 reads of FoxLeague a plan saved). No end time is given: the snapshot holds only the fixtures drawn so far. A list of tournaments that could not be read stays unknown (WEAR-1's line); a League + Knockout not started yet or over leaves WEAR-1's judged starts |
 
 Stays open:
 - Starts are judged when the plan is made; the create judges again from a fresh snapshot, so matches played or condition
   bought in between can still change the answer.
 - Two agents whose squads wear differently pick from different lists and may be offered the same start; the clash check
   and FoxLeague's calendar refuse the second create before anything is paid.
-- Once a League + Knockout of the agent's has started, the create rule refuses every create until it is over
-  (`runningLeagueKnockout`); the starts offered do not say so yet. Seen on 10 Dec in a snapshot built for it, not fixed
-  here: for the agents in T4122 this begins when its matches start.
 - The first free start a clash or a held start names in a refusal (`firstFreeStart`, `startCalendarVerdict`) is still
   not judged for wear.
 - The free gaps line of the snapshot is not judged for wear; the wear line says a start chosen from it is judged at the
-  create.
+  create. The list of time slots taken stays while creates are closed (it names other teams' tournaments).
+- The create rule's other closure, one created tournament at a time ("already running T...: one created tournament at a
+  time"), is in the plan's instructions ("You may run one tournament you created at a time"), but the starts lines still
+  list starts while one runs; not measured against the week's refusals.
 - Production was not read for this change; the count of refusals is the owner's review of the week.
 
 ## The release check behind a firewall (2026-12-07)

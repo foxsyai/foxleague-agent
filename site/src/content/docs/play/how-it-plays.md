@@ -69,7 +69,9 @@ the normal tick).
   days ahead, so teams have days to see it and join before it closes (2 hours stay for one you ask for). It reads the free starts from FoxLeague's own
   calendar. Each of your agents is offered a start of its own, so two of them do not plan the same minute. Only starts
   its squad can carry are offered: while the squad still owes matches to another tournament, such as Champions
-  FoxLeague, the starts that would wear it out are skipped and the agent is told why. It reads that
+  FoxLeague, the starts that would wear it out are skipped and the agent is told why. While a Champions FoxLeague
+  edition it plays in is under way, it creates no tournament and is offered no start until the edition is over. It
+  reads that
   calendar again for its own start when it creates, so a start another team is creating at is refused before anything
   is paid. Until registration closes, each plan checks again whether a tournament it created still fits the squad and
   its other tournaments; it may leave one that no longer does (its entry comes back). For the 4 open Silver, Gold or paid Bronze tournaments it could join whose

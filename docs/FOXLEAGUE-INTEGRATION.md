@@ -1135,7 +1135,8 @@ binaries; out of scope).
   two agents of one install do not plan the same minute; the pick reads only its own number and this public answer.
   The agent's own schedule rule then judges each start (WEAR-1, 10 Dec 2026; not FoxLeague's rule): only the starts
   it accepts for the agent's squad and tournaments are listed and counted toward the 10, so an agent whose Champions
-  FoxLeague matches fill the first 14 days reads on.
+  FoxLeague matches fill the first 14 days reads on. While a League + Knockout of the agent's has started, the
+  agent's create rule refuses every create until it is over, so no calendar is read and no start is offered (WEAR-2).
   Any failed or malformed read makes that shape unknown, never a partial list: no start is offered; the agent's own
   clash check (`slots.ts`, from the public lists) decides at the create.
   The create reads it as well (ORG-2, 16 Nov 2026): for its own format, size and `home_and_away`, from its own start,
