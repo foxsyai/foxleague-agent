@@ -1133,6 +1133,9 @@ binaries; out of scope).
   so a calendar with room costs one read a shape. A stretch free across two reads is joined into one. Each agent is
   offered its own start for each shape: of up to 10 free starts a booking apart, agent n takes the (n mod k)-th, so
   two agents of one install do not plan the same minute; the pick reads only its own number and this public answer.
+  The agent's own schedule rule then judges each start (WEAR-1, 10 Dec 2026; not FoxLeague's rule): only the starts
+  it accepts for the agent's squad and tournaments are listed and counted toward the 10, so an agent whose Champions
+  FoxLeague matches fill the first 14 days reads on.
   Any failed or malformed read makes that shape unknown, never a partial list: no start is offered; the agent's own
   clash check (`slots.ts`, from the public lists) decides at the create.
   The create reads it as well (ORG-2, 16 Nov 2026): for its own format, size and `home_and_away`, from its own start,
