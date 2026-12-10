@@ -17,7 +17,8 @@
 // unchanged) accepts it for this agent's squad and tournaments, so the offer and the refusal never disagree. Agents in
 // Champions FoxLeague were offered starts inside its weeks of matches; the rule refused about 50 creates there. The
 // starts it refuses are skipped on the same grid and the plan is told why; when the agent's tournaments could not be
-// read the rule cannot judge: no start is offered (unknown, never free).
+// read the rule cannot judge: no start is offered (unknown, never free). Nor when its team, FoxLeague's game settings or
+// its roster could not be read (R122A-3): the rule would answer without them, so nothing is asked of it.
 
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
@@ -182,11 +183,37 @@ const JUDGED_MIN_TEAMS = 3
 export type WearJudge = (shape: { format: string; teams: number; home_and_away?: boolean }, start: number) => string | null
 
 /**
+ * What the schedule rule needs of this agent and could not read (R122A-3), in the plan's words; empty when it has all.
+ * Without the team or FoxLeague's game settings scheduleRefusal answers null, as if every start passed; an unread
+ * roster is no card at all, which it refuses as wear at every start. An unread roster is told by its warning, as the
+ * digest tells it (digest.ts, rosterRead): a roster read whole and empty is the rule's to judge. Unknown is never free
+ * of wear (AGENTS.md rule 4). The create rule refuses every create meanwhile, from the snapshot taken before it runs:
+ * without the settings at checkAction's first line, without the team in squadLegal ("no team"), without the roster in
+ * scheduleRefusal (no card above the floor) and squadLegal.
+ */
+export function squadUnread(s: AgentSnapshot): string[] {
+  return [
+    ...(s.team ? [] : ['your team']),
+    ...(s.config ? [] : ["FoxLeague's game settings"]),
+    ...(s.warnings.some(w => w.startsWith('players: ')) ? ['your roster'] : []),
+  ]
+}
+
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? ''))
+
+/**
  * The schedule rule of the create (rules.ts scheduleRefusal, the same function, unchanged) for this agent's own squad
- * and tournaments, at `now`: the create a start of a shape is judged as, built as the create rule builds it.
+ * and tournaments, at `now`: the create a start of a shape is judged as, built as the create rule builds it. With the
+ * team, the game settings or the roster unread (squadUnread) it judges nothing: every start is unread (R122A-3).
  * Agents play alone: nothing of another agent is read.
  */
 export function wearJudge(s: AgentSnapshot, now: number): WearJudge {
+  const unread = squadUnread(s)
+  if (unread.length) {
+    const why = `${andList(unread)} could not be read: no start is judged blind`
+    return () => why
+  }
   return (shape, start) =>
     scheduleRefusal(s, { format: shape.format, max_teams: shape.teams, min_teams: JUDGED_MIN_TEAMS, home_and_away: Boolean(shape.home_and_away), has_third_place_match: shape.format === 'knockout', round_interval_minutes: JUDGED_INTERVAL_MINUTES, starts_at: new Date(start).toISOString() }, new Date(now))
 }
@@ -273,13 +300,16 @@ export function createsClosed(s: AgentSnapshot): string | null {
  * The plan's lines: each shape's own start and the next free ones (after the slot lines of the digest). Each start
  * listed passes the create's schedule rule for this agent at `now` (WEAR-1, wearJudge); a shape whose starts it refused
  * says so in one line after the shapes, with the agent's other tournaments by id; one it could not judge offers none.
- * While creates are closed (WEAR-2) one line says so and no start is offered, whether or not a calendar was read.
+ * While creates are closed (WEAR-2) one line says so and no start is offered, whether or not a calendar was read. With
+ * the team, the game settings or the roster unread (R122A-3) one line names them and no start is offered.
  */
 export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: number }): string[] {
   const closed = createsClosed(s)
   if (closed) return [`Your own starts for a new tournament: none: ${closed}; the executor refuses a create at any start`]
   const cal = s.market.calendar
   if (!cal) return []
+  const unread = squadUnread(s)
+  if (unread.length) return [`Your own starts for a new tournament: none offered: ${andList(unread)} could not be read (unknown, not free), so no start can be judged for wear; the executor refuses every create until ${unread.length > 1 ? 'they are' : 'it is'} read`]
   const minute = (t: number) => `${new Date(t).toISOString().slice(0, 16)}Z`
   const days = CREATE_START_MAX_MS / 86_400_000
   // Never sooner than 3 days ahead, whatever the caller passes (ORG-3): the executor refuses a sooner one.
