@@ -3,7 +3,7 @@
 import { cardBansLive, eloPairCapLive, fusionMode, leaveLockLive, levelsLive, organizerFeesLive, referralLive, shopDiscountLive } from '../foxleague/levels.ts'
 import { SMALLEST_ESTIMATE_MIN, ceilMinute, floorMinute, freeGaps, planLeadMs } from '../executor/slots.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
-import { calendarLines, createsClosed } from './calendar.ts'
+import { calendarLines, createsClosed, judgeGaps } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
 import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD } from '../executor/rules.ts'
@@ -580,12 +580,15 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     .map(g => ({ start: ceilMinute(g.start), end: floorMinute(g.end) }))
     .map(g => ({ ...g, first: Math.max(g.start + 3600_000, earliest) }))
     .filter(g => g.end - g.first >= 3600_000 + SMALLEST_ESTIMATE_MIN * 60_000)
-  // No gap invites a create the create rule refuses at any start (WEAR-2).
+  // No gap invites a create the create rule refuses at any start (WEAR-2, WEAR-6, WEAR-7), nor one judged blind or
+  // whose every start the schedule rule refuses for wear (WEAR-4: judged as the own starts below, src/snapshot/calendar.ts).
   const closed = createsClosed(s)
+  const judged = slots.length && !closed ? judgeGaps(s, gaps, now) : null
   if (slots.length && closed) out.push(`Free for a new tournament's whole window: none: ${closed}`)
-  else if (slots.length) out.push(`Free for a new tournament's whole window (next ${CREATE_START_MAX_MS / 86_400_000} days; a start fits a gap when its window, from 1 h before it to 1 h after its estimated end, is inside; no start is given before ${minute(earliest)}, ${ORGANIZER_START_MIN_MS / 86_400_000} days after the latest moment this plan's actions run: a public tournament needs days to fill): ${gaps.slice(0, 8).map(g => `${minute(g.start)} to ${minute(g.end)} (starts_at from ${minute(g.first)} to ${minute(g.end - 3600_000)} less the estimate)`).join('; ') || 'none'}`)
+  else if (judged?.unread) out.push(`Free for a new tournament's whole window: none: ${judged.unread} (unknown, not free)`)
+  else if (judged) out.push(`Free for a new tournament's whole window (next ${CREATE_START_MAX_MS / 86_400_000} days; a start fits a gap when its window, from 1 h before it to 1 h after its estimated end, is inside; no start is given before ${minute(earliest)}, ${ORGANIZER_START_MIN_MS / 86_400_000} days after the latest moment this plan's actions run: a public tournament needs days to fill; wear judged as your own starts below: starts_at from is a gap's first start the schedule rule (wear) accepts, hour by hour; a gap with none is left out): ${judged.gaps.map(g => `${minute(g.start)} to ${minute(g.end)} (starts_at from ${minute(g.first)} to ${minute(g.end - 3600_000)} less the estimate)`).join('; ') || 'none'}`)
   // FoxLeague's own free starts and this agent's own pick among them (P-O1, P-O2: src/snapshot/calendar.ts), each one
-  // the create's schedule rule accepts for this squad (WEAR-1); a start from the gaps above is judged at the create.
+  // the create's schedule rule accepts for this squad (WEAR-1); any start is judged again at the create.
   out.push(...calendarLines(s, { now, earliest }))
   if (m.recentStandard.length) {
     out.push('Recent standard tournaments (seated/max, fee, status):')

@@ -327,6 +327,38 @@ export function freeStartsFor(shape: { format: string; teams: number; home_and_a
   return scanStarts(shape, free, slots, from, to, judge).starts
 }
 
+/** A free gap of the agent's own calendar as the digest lists it: its window and its first start. */
+export interface Gap {
+  start: number
+  end: number
+  first: number
+}
+
+/**
+ * The free gaps line's gaps judged for wear (WEAR-4), as the own starts are (wearJudge: each shape of CALENDAR_SHAPES
+ * that fits the gap, from 3 teams at one match every 60 min): each listed from its first start, hour by hour, the
+ * schedule rule accepts for one of them; a gap with none is left out. The rule is asked once first (R123A-1): its
+ * "could not be read" (the tournaments, the team, the game settings or the roster unread) does not depend on the start
+ * and makes no gap free (unknown, never free). At most `limit` gaps; it reads nothing, it only asks the rule.
+ */
+export function judgeGaps(s: AgentSnapshot, gaps: Gap[], now: number, limit = 8): { gaps: Gap[]; unread: string | null } {
+  const judge = wearJudge(s, now)
+  const blind = judge(CALENDAR_SHAPES[0]!, gaps[0]?.first ?? now)
+  if (blind !== null && wearUnread(blind)) return { gaps: [], unread: blind }
+  const fits = (c: { format: string; teams: number }, t: number, g: Gap) => t + estimateMinutes(c.format, c.teams, false) * 60_000 + HOUR <= g.end
+  const out: Gap[] = []
+  for (const g of gaps) {
+    if (out.length >= limit) break
+    for (let t = g.first; CALENDAR_SHAPES.some(c => fits(c, t, g)); t += HOUR) {
+      if (CALENDAR_SHAPES.some(c => fits(c, t, g) && judge(c, t) === null)) {
+        out.push({ ...g, first: t })
+        break
+      }
+    }
+  }
+  return { gaps: out, unread: null }
+}
+
 /** The place of the agent's own start among k starts: its agent number n, n mod k; null without a number or a start. */
 export function ownStartIndex(k: number, agentIndex: number | null | undefined): number | null {
   return k > 0 && typeof agentIndex === 'number' && Number.isSafeInteger(agentIndex) && agentIndex >= 0 ? agentIndex % k : null
