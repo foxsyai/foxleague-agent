@@ -547,6 +547,16 @@ export function runningLeagueKnockout(s: AgentSnapshot): Tournament | undefined 
   return s.auth?.myTournaments?.active.find(t => t.format === 'league_knockout' && t.started_at && t.status !== 'completed' && t.status !== 'cancelled')
 }
 
+/**
+ * The tournament of more than 2 teams this team created that is still among its active ones: one created tournament at
+ * a time. The create rule and the snapshot's starts (src/snapshot/calendar.ts createsClosed, WEAR-7) ask this one
+ * function, so the offer and the refusal cannot drift. Undefined without a profile and when the list could not be read.
+ */
+export function runningOwnCreation(s: AgentSnapshot): Tournament | undefined {
+  const me = s.profile
+  return me ? s.auth?.myTournaments?.active.find(t => t.creator_user_id === me.id && t.max_teams > 2) : undefined
+}
+
 /** Matches one team may play in a tournament at most (it goes all the way), by format and size. */
 /**
  * FoxLeague's flexible Groups + Knockout (tournament_engine.rs flexible_group_count, groups_knockout_most_matches): from 6
@@ -1587,8 +1597,8 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (!(ahead >= CREATE_START_MIN_MS)) return refuse(`starts ${startIso.slice(0, 16)} UTC, less than 2 hours from now: pick a later free start`)
       if (ahead > CREATE_START_MAX_MS) return refuse(`starts ${startIso.slice(0, 16)} UTC, more than ${CREATE_START_MAX_MS / 86_400_000} days from now`)
       if (a.registration_closes_minutes_before >= ahead / 60_000 - 30) return refuse('registration would close within 30 minutes of now')
-      const mine = s.auth?.myTournaments?.active.filter(t => t.creator_user_id === s.profile!.id && t.max_teams > 2) ?? []
-      if (mine.length) return refuse(`already running T${mine[0]!.id}: one created tournament at a time`)
+      const mine = runningOwnCreation(s)
+      if (mine) return refuse(`already running T${mine.id}: one created tournament at a time`)
       const runningLk = runningLeagueKnockout(s)
       if (runningLk) return refuse(`your team is in T${runningLk.id}, a League + Knockout that has started: no other tournament until it is over (1v1s and ranked stay open)`)
       // FoxLeague refuses a create whose blocking window overlaps any live tournament's: check it first. The first free

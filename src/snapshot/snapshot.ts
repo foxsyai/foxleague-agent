@@ -2,7 +2,7 @@
 // Public routes and the agent's own authed routes only (README guardrail "public information only").
 
 import { slotWindows, type SlotWindow } from '../executor/slots.ts'
-import { runningLeagueKnockout, supportedFormat, type FieldSeat } from '../executor/rules.ts'
+import { supportedFormat, type FieldSeat } from '../executor/rules.ts'
 import { MAINNET } from '../config.ts'
 import type { Chain } from '../chain/gateway.ts'
 import { PAIR_PAUSED, poolState } from '../chain/xexchange.ts'
@@ -12,7 +12,7 @@ import { cardBansLive, eloPairCapLive } from '../foxleague/levels.ts'
 import { winChance } from './winchance.ts'
 import { LEAGUE_DAYS, LEAGUE_READS_PER_TICK, LEAGUE_TEAMS, LEAGUE_TEAMS_PER_TICK, summariseFormations, type FormationMatch, type FormationRecord, type LeagueCache, type LeagueTable } from './formations.ts'
 import { marketPrices, MARKET_WINDOWS, type MarketPrice, type MarketSalesCache } from './market.ts'
-import { readCalendar, wearJudge, type ShapeCalendar } from './calendar.ts'
+import { createsClosed, readCalendar, wearJudge, type ShapeCalendar } from './calendar.ts'
 
 /** A rival's lineup strength, read at most every 20 minutes (a roster changes slowly; 25 agents share FoxLeague's rate). */
 const rivalSeen = new Map<string, { at: number; strength: number | null }>()
@@ -995,8 +995,9 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   // FoxLeague's own free starts for a create (planning snapshots only, P-O1): a failed read is unknown, never free.
   // Up to three reads a shape over 30 days, the next only while fewer than 10 starts were found (P-O1b), counting only
   // the starts the create's schedule rule accepts for this squad and its tournaments (WEAR-1): read from the snapshot
-  // itself, so the count and the plan's lines judge alike. Not while a League + Knockout of this team has started: the
-  // create rule refuses every start until it is over and the plan is told so (WEAR-2), so the reads would buy nothing.
-  if (facts && wallet && registered && !runningLeagueKnockout(snap)) snap.market.calendar = await readCalendar(fox, warnings, now.getTime(), snap.market.slots, wearJudge(snap, now.getTime()))
+  // itself, so the count and the plan's lines judge alike. Not while creates are closed (createsClosed: a League +
+  // Knockout of this team has started, WEAR-2, or a tournament it created still runs, WEAR-7): the create rule refuses
+  // every start until then and the plan is told so, so the reads would buy nothing.
+  if (facts && wallet && registered && !createsClosed(snap)) snap.market.calendar = await readCalendar(fox, warnings, now.getTime(), snap.market.slots, wearJudge(snap, now.getTime()))
   return snap
 }

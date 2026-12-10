@@ -24,7 +24,7 @@
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
 import { blockingWindow, ceilMinute, clash, estimateMinutes, planLeadMs, type SlotWindow } from '../executor/slots.ts'
-import { runningLeagueKnockout, scheduleRefusal } from '../executor/rules.ts'
+import { runningLeagueKnockout, runningOwnCreation, scheduleRefusal } from '../executor/rules.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
 import type { AgentSnapshot } from './snapshot.ts'
 
@@ -295,11 +295,15 @@ export function ownStartIndex(k: number, agentIndex: number | null | undefined):
 }
 
 /**
- * Why no tournament can be created now, in the create rule's own terms (WEAR-2): a League + Knockout of this team has
- * started (rules.ts runningLeagueKnockout, the same function the create rule asks), so every create is refused until
- * it is over. Null when creates are open and when the team's tournaments could not be read (WEAR-1 says that).
+ * Why no tournament can be created now, in the create rule's own terms and its order: a tournament this team created
+ * still runs (WEAR-7, rules.ts runningOwnCreation: one created tournament at a time) or a League + Knockout of this team
+ * has started (WEAR-2, rules.ts runningLeagueKnockout), each the same function the create rule asks, so every create is
+ * refused until it is over. Null when creates are open and when the team's tournaments could not be read (WEAR-1 says
+ * that). Ids only: a title is written by a player.
  */
 export function createsClosed(s: AgentSnapshot): string | null {
+  const created = runningOwnCreation(s)
+  if (created) return `you already run T${created.id}, a tournament you created: one created tournament at a time, so no new one until it is over or cancelled (joins, 1v1s and ranked stay open)`
   const running = runningLeagueKnockout(s)
   return running ? `your team is in T${running.id}, a League + Knockout that has started: no new tournament until it is over (1v1s and ranked stay open)` : null
 }
