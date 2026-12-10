@@ -1136,14 +1136,17 @@ binaries; out of scope).
   The agent's own schedule rule then judges each start (WEAR-1, 10 Dec 2026; not FoxLeague's rule): only the starts
   it accepts for the agent's squad and tournaments are listed and counted toward the 10, so an agent whose Champions
   FoxLeague matches fill the first 14 days reads on. While a League + Knockout of the agent's has started, the
-  agent's create rule refuses every create until it is over, so no calendar is read and no start is offered (WEAR-2).
+  agent's create rule refuses every create until it is over, so no calendar is read and no start is offered (WEAR-2);
+  the same while a tournament the agent created still runs (WEAR-7, the agent's own one created tournament at a time)
+  and while no card of its saved eleven and bench is in the wallet (WEAR-6).
   Any failed or malformed read makes that shape unknown, never a partial list: no start is offered; the agent's own
   clash check (`slots.ts`, from the public lists) decides at the create.
   The create reads it as well (ORG-2, 16 Nov 2026): for its own format, size and `home_and_away`, from its own start,
   14 days. `from_refusal` judges that start as create does, every booking counted, so a start held by a tournament
   being created (create refuses it with `Time slot is held by a tournament that is being created. Choose a different
   time.`) is refused before anything is asked, naming the first free start listed after it that the next plan can
-  still create; a player's title is never repeated. A failed or malformed read leaves the clash check from the public
+  still create and the agent's own schedule rule accepts for that create (WEAR-3, 11 Dec 2026); a player's title is
+  never repeated. A failed or malformed read leaves the clash check from the public
   lists as the last word, and the action says so: FoxLeague refuses a taken start before any payment (the organizer
   payment is asked only after its other checks).
 - **Creation cap**: at most 1 active tournament you created and play in, plus 1 you only organize
