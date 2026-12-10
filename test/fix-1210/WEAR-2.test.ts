@@ -2,8 +2,9 @@
 // refuses every create until it is over (rules.ts runningLeagueKnockout: "your team is in T..., a League + Knockout that
 // has started: no other tournament until it is over (1v1s and ranked stay open)"). The snapshot still offered starts
 // (after WEAR-1 those past the edition's matches) and the free gaps of the calendar, with nothing saying creates are
-// closed. Champions FoxLeague Edition I (T4122) seats 9 of the owner's 10 agents and starts 16 Dec 14:00 UTC, its last
-// scheduled match 24 Dec 11:40 UTC: those agents would repeat refused creates for 8 days. Now the plan is told, in the
+// closed. Champions FoxLeague Edition I (T4122) seats 9 of the owner's 10 agents; FoxLeague marked it started at its
+// deadline (started_at 9 Dec 14:00 UTC) and its matches run from 16 Dec 14:00 to 24 Dec 11:40 UTC: until then those
+// agents would repeat refused creates. Now the plan is told, in the
 // create rule's own terms, that no new tournament is created until it is over; no start is offered, the gaps line says
 // the same and a planning snapshot reads no calendar meanwhile. The same function decides both (exported, unchanged).
 // WEAR2-1, WEAR2-2 and WEAR2-5 failed on 9928207; WEAR2-3 and WEAR2-4 guard WEAR-1's starts and its unknown case.
