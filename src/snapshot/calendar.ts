@@ -451,7 +451,7 @@ export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: numb
  * names the first free start FoxLeague lists after it, from `from` (late enough for the next plan's create) to `to`,
  * clear of the windows the clash check reads and, with `judge`, accepted by the schedule rule for that very create
  * (WEAR-3, createJudge); none while the rule cannot judge. The judge changes only the start named or the words, never
- * which answer this is. A failed or malformed read: a note, and the clash check from the public lists stays the last
+ * which answer this is. A failed or malformed read: a note; the clash check from the public lists stays the last
  * word (FoxLeague refuses a held start before anything is paid). Free: nothing to add.
  */
 export function startCalendarVerdict(

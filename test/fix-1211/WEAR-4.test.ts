@@ -5,8 +5,8 @@
 // Champions FoxLeague was shown gaps in which the schedule rule refuses every start of every size. Now (a) the line
 // says none, unknown and not free, in the judge's own words (squadUnread and the tournaments-unread answer, as the own
 // starts line); (b) each gap is judged as the own starts are (wearJudge: every shape of CALENDAR_SHAPES that fits, from
-// 3 teams at one match every 60 min), listed from its first start, hour by hour, the schedule rule accepts, and left out
-// when it has none; the header says so in a few words. The list of time slots taken is unchanged.
+// 3 teams at one match every 60 min), listed from its first start, hour by hour, the schedule rule accepts; a gap with
+// none is left out. The header says so in a few words. The list of time slots taken is unchanged.
 // WEAR4-1 to WEAR4-4 failed on 8e8f056; WEAR4-5 and WEAR4-6 are guards (they passed there too).
 
 import { mock, test } from 'node:test'

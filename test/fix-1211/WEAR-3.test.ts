@@ -4,9 +4,9 @@
 // only, never against the create's own schedule rule (scheduleRefusal): an agent in Champions FoxLeague was named a
 // start inside its weeks of matches, which the next plan took and the schedule rule refused. Now the named start also
 // passes the schedule rule for that very create (its format, size, minimum, home and away, third place match and round
-// interval); when no start in range passes both the refusal says so plainly, and while the rule cannot judge (the
+// interval); when no start in range passes both the refusal says so plainly; while the rule cannot judge (the
 // tournaments, the team or the roster unread) no start is named. Whether a create is refused or allowed is unchanged:
-// only the start a refusal names, or its words. R74A-1 (the search starts after the next plan's lead) and R74A-4 (the
+// only the start a refusal names or its words. R74A-1 (the search starts after the next plan's lead) and R74A-4 (the
 // start comes first, before the windows and the words of wear) hold.
 // WEAR3-1 to WEAR3-4 failed on 8e8f056; WEAR3-5 and WEAR3-6 are guards (they passed there too).
 

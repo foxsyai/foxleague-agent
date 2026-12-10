@@ -3,7 +3,7 @@
 // in its wear words ("the schedule would wear the squad down ... the squad has ~0 above 30"): the plan's line said the
 // roster could not be read, the refusal the next plan reads said wear. Now the create rule refuses before the schedule
 // rule, in plain words: the roster could not be read and nothing is judged blind. scheduleRefusal is unchanged. It only
-// words a case that was already refused: the warning comes only from a failed read, which leaves no card, and with no
+// words a case that was already refused: the warning comes only from a failed read, which leaves no card; with no
 // card the squad check (squadLegal) refuses every create at the latest.
 // WEAR5-1 and WEAR5-2 failed on 8e8f056; WEAR5-3 is the guard that no create's status changed (it passed there too).
 
@@ -41,7 +41,7 @@ test('WEAR5-1 a create with the roster unread is refused as unread, never in the
   assert.equal(r.status, 'refused', r.summary)
   assert.match(r.summary, ROSTER_UNREAD, r.summary)
   assert.doesNotMatch(r.summary, /wear|above 30/, r.summary)
-  assert.doesNotMatch(r.summary, /—|\bbots?\b|, (?:and|or) /i, r.summary)
+  assert.doesNotMatch(r.summary, /\u2014|\bbots?\b|, (?:and|or) /i, r.summary)
 })
 
 test('WEAR5-2 the same through a planning snapshot whose roster read failed: the plan line and the refusal both say unread', async () => {

@@ -158,7 +158,7 @@ test('R122A3-4 the team, the game settings and the roster unread together are na
   assertUnknown(startLines(s), /: your team, FoxLeague's game settings and your roster could not be read \(/, 'they are')
 })
 
-test('R122A3-5 a roster read whole and empty is no unknown: no start, and the line says there is no card to field', async () => {
+test('R122A3-5 a roster read whole and empty is no unknown: no start; the line says there is no card to field', async () => {
   // FoxLeague answers the roster with no card (every card sold, sent away or in an auction): read, not unknown.
   const { s } = await planning({ players: async () => [] })
   assert.deepEqual(s.players, [])
