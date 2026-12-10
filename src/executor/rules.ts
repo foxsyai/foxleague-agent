@@ -665,6 +665,15 @@ export function hoursUntil(iso: string, now: Date): number {
   return Number.isFinite(h) && h > 0 ? h : 0
 }
 
+/**
+ * The roster could not be read: the snapshot's warning of a failed read (snapshot.ts leaves no card then), the one
+ * test the create rule (WEAR-5), the snapshot's starts (calendar.ts squadUnread) and the digest ask. A roster read whole
+ * and empty is no unknown (FoxLeague leaves out every card in an auction).
+ */
+export function rosterUnread(s: AgentSnapshot): boolean {
+  return s.warnings.some(w => w.startsWith('players: '))
+}
+
 /** The squad a schedule wears down: the eleven and the bench. */
 function matchSquad(s: AgentSnapshot): PlayerView[] {
   return s.team ? [...s.team.lineup, ...s.team.substitutes].map(n => card(s, n)).filter((p): p is PlayerView => Boolean(p)) : []
@@ -1627,6 +1636,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (!ctx.byOwner && ahead < ORGANIZER_START_MIN_MS) {
         return refuse(`starts ${startIso.slice(0, 16)} UTC, less than ${ORGANIZER_START_MIN_MS / 86_400_000} days from now: a tournament this agent creates needs days to fill; the earliest start allowed is starts_at ${new Date(ceilMinute(ctx.now.getTime() + ORGANIZER_START_MIN_MS)).toISOString().slice(0, 16)}Z (take one of your own starts, all ${ORGANIZER_START_MIN_MS / 86_400_000} days ahead or more)`)
       }
+      // An unread roster is no card at all to the schedule rule, which would refuse in its words of wear: the plan's
+      // line says unread, so does the refusal (WEAR-5). Every create refused here was refused before: the warning comes
+      // only with no card read, which the squad check below refuses at the latest. scheduleRefusal is unchanged.
+      if (rosterUnread(s)) return refuse('your roster could not be read (unknown, never empty): nothing is judged blind, so no tournament is created until it is read')
       // The executor creates a knockout with its third place match (executor.ts), one match more in its schedule.
       const worn = scheduleRefusal(s, { format: a.format, max_teams: a.max_teams, min_teams: a.min_teams, home_and_away: a.home_and_away, has_third_place_match: a.format === 'knockout', round_interval_minutes: a.round_interval_minutes, starts_at: startIso }, ctx.now)
       if (worn) return refuse(worn)

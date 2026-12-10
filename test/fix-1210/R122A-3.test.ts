@@ -11,6 +11,8 @@
 // R122A3-1 to R122A3-4 failed on 5cd9a07; R122A3-5 guards the empty roster read.
 // R123A-2 (the agent review of PR #123, a note on the tests): the executor half of R122A3-1 to R122A3-3 held only that
 // the create is refused; it now holds the refusal named above as well. A guard: it passed on 1e2e4d7 too.
+// WEAR-5 (11 Dec 2026): with the roster unread the create rule now refuses before the schedule rule, in its own words;
+// R122A3-3's executor half holds those in place of the schedule rule's.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -143,8 +145,9 @@ test('R122A3-3 a roster that could not be read is unknown, never worn: no start 
   unread.warnings.push('players: HTTP 502')
   const r = await createOn(unread)
   assert.equal(r.status, 'refused', r.summary)
-  // scheduleRefusal: no card read is no card above the floor.
-  assert.match(r.summary, /: the schedule would wear the squad down: .*the squad has ~0 above 30 /, r.summary)
+  // The create rule's own refusal before the schedule rule (WEAR-5, 11 Dec 2026): it was scheduleRefusal's "the squad
+  // has ~0 above 30", the words of wear for a roster that was never read.
+  assert.match(r.summary, /: your roster could not be read \(unknown, never empty\): nothing is judged blind, so no tournament is created until it is read$/, r.summary)
 })
 
 test('R122A3-4 the team, the game settings and the roster unread together are named in one line', async () => {

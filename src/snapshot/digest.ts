@@ -6,7 +6,7 @@ import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions
 import { calendarLines, createsClosed } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
-import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD } from '../executor/rules.ts'
+import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD } from '../executor/rules.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
 import { agentName } from '../names.ts'
@@ -460,7 +460,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     // FoxLeague's own-session roster leaves out every card the marketplace contract holds (roster_chain_view.rs), so a
     // card of the saved 18 in an auction comes as no card at all, like one sold or sent away (INT-1, audit 2026-11-22).
     // Said only when the roster was read: an unread roster is unknown, never "missing" (AGENTS.md rule 4).
-    const rosterRead = !s.warnings.some(w => w.startsWith('players: '))
+    const rosterRead = !rosterUnread(s)
     const gone = rosterRead && s.team && !s.team.hidden ? [...new Set([...s.team.lineup, ...s.team.substitutes])].filter(n => !s.players.some(p => p.nonce === n)) : []
     if (gone.length) out.push(`CARDS OF YOUR 18 NOT IN YOUR ROSTER: ${gone.map(n => `#${n}`).join(', ')}: sold, sent away or in an auction (the contract holds a card in an auction, so FoxLeague leaves it out of your roster); FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${gone.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${gone.length === 1 ? 'it' : 'them'}`)
     // FoxLeague sells no Shop item for a card in an auction (#752) and the executor refuses one (SYNC-2).

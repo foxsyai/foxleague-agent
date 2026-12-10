@@ -24,7 +24,7 @@
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
 import { blockingWindow, ceilMinute, clash, estimateMinutes, planLeadMs, type SlotWindow } from '../executor/slots.ts'
-import { runningLeagueKnockout, runningOwnCreation, scheduleRefusal } from '../executor/rules.ts'
+import { rosterUnread, runningLeagueKnockout, runningOwnCreation, scheduleRefusal } from '../executor/rules.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
 import type { AgentSnapshot } from './snapshot.ts'
 
@@ -186,17 +186,17 @@ export type WearJudge = (shape: { format: string; teams: number; home_and_away?:
 /**
  * What the schedule rule needs of this agent and could not read (R122A-3), in the plan's words; empty when it has all.
  * Without the team or FoxLeague's game settings scheduleRefusal answers null, as if every start passed; an unread
- * roster is no card at all, which it refuses as wear at every start. An unread roster is told by its warning, as the
- * digest tells it (digest.ts, rosterRead): a roster read whole and empty is the rule's to judge. Unknown is never free
- * of wear (AGENTS.md rule 4). The create rule refuses every create meanwhile, from the snapshot taken before it runs:
- * without the settings at checkAction's first line, without the team in squadLegal ("no team"), without the roster in
- * scheduleRefusal (no card above the floor) and squadLegal.
+ * roster is no card at all, which it refuses as wear at every start. An unread roster is told by its warning (rules.ts
+ * rosterUnread, the test the create rule and the digest ask too): a roster read whole and empty is the rule's to judge.
+ * Unknown is never free of wear (AGENTS.md rule 4). The create rule refuses every create meanwhile, from the snapshot
+ * taken before it runs: without the settings at checkAction's first line, without the team in squadLegal ("no team"),
+ * without the roster in its own words before the schedule rule (WEAR-5: "your roster could not be read").
  */
 export function squadUnread(s: AgentSnapshot): string[] {
   return [
     ...(s.team ? [] : ['your team']),
     ...(s.config ? [] : ["FoxLeague's game settings"]),
-    ...(s.warnings.some(w => w.startsWith('players: ')) ? ['your roster'] : []),
+    ...(rosterUnread(s) ? ['your roster'] : []),
   ]
 }
 
