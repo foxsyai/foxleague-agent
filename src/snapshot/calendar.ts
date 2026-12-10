@@ -24,7 +24,7 @@
 // 11 Dec 2026: no start is offered either while a tournament the agent created runs (WEAR-7) or while no card of its
 // eleven and bench is in the wallet (WEAR-6), both in createsClosed; the free gaps line is judged as the own starts are
 // (WEAR-4, judgeGaps); the start a create's refusal names passes that create's schedule rule (WEAR-3,
-// firstJudgedStart).
+// firstJudgedStart). After the review of PR #125: a gap lists only its runs of starts the rule accepts (R125A-1).
 
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
@@ -340,26 +340,46 @@ export interface Gap {
 }
 
 /**
- * The free gaps line's gaps judged for wear (WEAR-4), as the own starts are (wearJudge: each shape of CALENDAR_SHAPES
- * that fits the gap, from 3 teams at one match every 60 min): each listed from its first start, hour by hour, the
- * schedule rule accepts for one of them; a gap with none is left out. The rule is asked once first (R123A-1): its
- * "could not be read" (the tournaments, the team, the game settings or the roster unread) does not depend on the start
- * and makes no gap free (unknown, never free). At most `limit` gaps; it reads nothing, it only asks the rule.
+ * A run of a gap's starts the schedule rule accepts, hour by hour: its first and its last start on the grid. toEnd: it
+ * holds the gap's last hour a field fits, so it runs to the gap's end less the create's estimate.
  */
-export function judgeGaps(s: AgentSnapshot, gaps: Gap[], now: number, limit = 8): { gaps: Gap[]; unread: string | null } {
+export interface GapRun {
+  first: number
+  last: number
+  toEnd: boolean
+}
+
+/**
+ * The free gaps line's gaps judged for wear (WEAR-4), as the own starts are (wearJudge: each shape of CALENDAR_SHAPES
+ * that fits the gap, from 3 teams at one match every 60 min): each gap hour by hour from its first start, a start kept
+ * when the schedule rule accepts it for one of them. A gap lists only its runs of kept starts (R125A-1: a League +
+ * Knockout ahead lets the early starts pass and refuses the later ones of the same gap); a gap with none is left out.
+ * The rule is asked once first (R123A-1): its "could not be read" (the tournaments, the team, the game settings or the
+ * roster unread) does not depend on the start and makes no gap free (unknown, never free). At most `limit` runs in
+ * all; it reads nothing, it only asks the rule.
+ */
+export function judgeGaps(s: AgentSnapshot, gaps: Gap[], now: number, limit = 8): { gaps: (Gap & { runs: GapRun[] })[]; unread: string | null } {
   const judge = wearJudge(s, now)
   const blind = judge(CALENDAR_SHAPES[0]!, gaps[0]?.first ?? now)
   if (blind !== null && wearUnread(blind)) return { gaps: [], unread: blind }
   const fits = (c: { format: string; teams: number }, t: number, g: Gap) => t + estimateMinutes(c.format, c.teams, false) * 60_000 + HOUR <= g.end
-  const out: Gap[] = []
+  const out: (Gap & { runs: GapRun[] })[] = []
+  let left = limit
   for (const g of gaps) {
-    if (out.length >= limit) break
-    for (let t = g.first; CALENDAR_SHAPES.some(c => fits(c, t, g)); t += HOUR) {
-      if (CALENDAR_SHAPES.some(c => fits(c, t, g) && judge(c, t) === null)) {
-        out.push({ ...g, first: t })
-        break
-      }
+    if (left <= 0) break
+    const runs: GapRun[] = []
+    let run: GapRun | null = null
+    let t = g.first
+    for (; CALENDAR_SHAPES.some(c => fits(c, t, g)); t += HOUR) {
+      if (!CALENDAR_SHAPES.some(c => fits(c, t, g) && judge(c, t) === null)) run = null
+      else if (run) run.last = t
+      else if (runs.length < left) runs.push((run = { first: t, last: t, toEnd: false }))
+      else break
     }
+    // The scan ran out of the gap on a kept start (a break leaves no run open): that run takes the gap's end.
+    if (run && !CALENDAR_SHAPES.some(c => fits(c, t, g))) run.toEnd = true
+    if (runs.length) out.push({ ...g, runs })
+    left -= runs.length
   }
   return { gaps: out, unread: null }
 }
