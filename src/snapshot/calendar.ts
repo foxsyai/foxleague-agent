@@ -18,7 +18,8 @@
 // Champions FoxLeague were offered starts inside its weeks of matches; the rule refused about 50 creates there. The
 // starts it refuses are skipped on the same grid and the plan is told why; when the agent's tournaments could not be
 // read the rule cannot judge: no start is offered (unknown, never free). Nor when its team, FoxLeague's game settings or
-// its roster could not be read (R122A-3): the rule would answer without them, so nothing is asked of it.
+// its roster could not be read (R122A-3): the rule would answer without them, so nothing is asked of it. A rule that
+// cannot judge costs one read a shape, whatever FoxLeague's first 14 days hold (R123A-1).
 
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
@@ -130,7 +131,7 @@ const READ_COUNT_FROM_MS = ORGANIZER_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES)
  * with room costs one read a shape. Any failed or malformed window makes the shape null with a warning (unknown, never
  * free): a partial list is never presented as the whole. With `judge`, only the starts the schedule rule accepts count
  * (WEAR-1): an agent whose other tournaments wear the squad down over the first 14 days reads on; a rule that cannot
- * judge stops the reads (no start is offered then).
+ * judge stops the reads after the first window, whatever it holds (no start is offered then, R123A-1).
  */
 export async function readCalendar(fox: Pick<FoxLeague, 'tournamentAvailability'>, warnings: string[], now: number, slots: SlotWindow[] = [], judge?: WearJudge): Promise<ShapeCalendar[]> {
   return Promise.all(
@@ -236,8 +237,15 @@ interface StartScan {
  * FoxLeague's free ranges, clear of every window the agent's own calendar sees taken (the executor's clash check reads
  * those) and, with `judge`, accepted by the schedule rule (WEAR-1). A start it refuses is skipped and the scan goes on
  * one spacing later, on the same grid as the starts without a judge. One it cannot judge ends the scan with no start.
+ * The rule is asked once at `from` before any range or taken slot is looked at (R123A-1): its "could not be read" does
+ * not depend on the start (wearJudge gives it at every start without the team, the settings or the roster, and
+ * scheduleRefusal before it looks at the start without the tournaments), so a rule that cannot judge ends the scan
+ * whatever FoxLeague's calendar holds (a window with no free start or only taken ones too); readCalendar then reads no
+ * further window for the shape.
  */
 function scanStarts(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge?: WearJudge): StartScan {
+  const blind = judge ? judge(shape, ceilMinute(from)) : null
+  if (blind !== null && wearUnread(blind)) return { starts: [], skipped: null, unread: blind }
   const out: number[] = []
   let skipped: StartScan['skipped'] = null
   // The last start judged was refused: the next refused one extends its run (a taken slot between them offers nothing).
@@ -299,7 +307,8 @@ export function createsClosed(s: AgentSnapshot): string | null {
 /**
  * The plan's lines: each shape's own start and the next free ones (after the slot lines of the digest). Each start
  * listed passes the create's schedule rule for this agent at `now` (WEAR-1, wearJudge); a shape whose starts it refused
- * says so in one line after the shapes, with the agent's other tournaments by id; one it could not judge offers none.
+ * says so in one line after the shapes, with the agent's other tournaments by id; one it could not judge offers none,
+ * whatever FoxLeague's calendar holds (R123A-1).
  * While creates are closed (WEAR-2) one line says so and no start is offered, whether or not a calendar was read. With
  * the team, the game settings or the roster unread (R122A-3) one line names them and no start is offered.
  */
