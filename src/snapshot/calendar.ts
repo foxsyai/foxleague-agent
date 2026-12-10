@@ -24,7 +24,8 @@
 // 11 Dec 2026: no start is offered either while a tournament the agent created runs (WEAR-7) or while no card of its
 // eleven and bench is in the wallet (WEAR-6), both in createsClosed; the free gaps line is judged as the own starts are
 // (WEAR-4, judgeGaps); the start a create's refusal names passes that create's schedule rule (WEAR-3,
-// firstJudgedStart). After the review of PR #125: a gap lists only its runs of starts the rule accepts (R125A-1).
+// firstJudgedStart). After the review of PR #125: a gap lists only its runs of starts the rule accepts (R125A-1), and
+// only the agent's own team is judged, an empty squad told only to its own registered team (R125A-2).
 
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
@@ -394,18 +395,38 @@ export function ownStartIndex(k: number, agentIndex: number | null | undefined):
  * team created still runs (WEAR-7, rules.ts runningOwnCreation: one created tournament at a time) or a League +
  * Knockout of this team has started (WEAR-2, rules.ts runningLeagueKnockout), each the same function the create rule
  * asks, so every create is refused until it is over. Or the squad the rules count (rules.ts matchSquad) holds no card
- * of the wallet while the team, the settings and the roster were read (WEAR-6): the schedule rule finds no condition to
- * spend and squadLegal the squad's cards missing. Null when creates are open, when the team's tournaments could not be
- * read (WEAR-1 says that) and when the squad could not be read (squadUnread, R122A-3). Ids only: a title is written by a
- * player.
+ * of the wallet while the agent's own registered team, its lineup, the settings and the roster were read (WEAR-6,
+ * ownSquadRead): the schedule rule finds no condition to spend and squadLegal the squad's cards missing. Null when
+ * creates are open, when the team's tournaments could not be read (WEAR-1 says that), when the squad could not be read
+ * (squadUnread, R122A-3) and for a watch snapshot or an agent not registered (R125A-2). Ids only: a title is written
+ * by a player.
  */
 export function createsClosed(s: AgentSnapshot): string | null {
   const created = runningOwnCreation(s)
   if (created) return `you already run T${created.id}, a tournament you created: one created tournament at a time, so no new one until it is over or cancelled (joins, 1v1s and ranked stay open)`
   const running = runningLeagueKnockout(s)
   if (running) return `your team is in T${running.id}, a League + Knockout that has started: no new tournament until it is over (1v1s and ranked stay open)`
-  if (!squadUnread(s).length && !matchSquad(s).length) return 'your wallet has no card of your saved eleven and bench to field (sold, sent away or in an auction; the squad check and the schedule rule need them)'
+  if (ownSquadRead(s) && !matchSquad(s).length) return 'your wallet has no card of your saved eleven and bench to field (sold, sent away or in an auction; the squad check and the schedule rule need them)'
   return null
+}
+
+/**
+ * Whether the snapshot's creates are judged (R125A-2): the agent's own team, registered or its registration unknown (a
+ * profile that could not be read is never "not registered", so unknown stays never free). A watch snapshot (a public
+ * read of a team, its lineup hidden) and an agent not registered yet (no team, nothing failed to read) create nothing:
+ * their gaps line is the calendar unjudged, as before WEAR-4.
+ */
+export function ownTeamJudged(s: AgentSnapshot): boolean {
+  return !s.watchOnly && (s.registration.registered || s.registration.profileUnreadable === true)
+}
+
+/**
+ * The agent's own registered team with its eleven, its bench, the game settings and its roster read (R125A-2): the only
+ * squad an empty wallet is told of (WEAR-6). A watch snapshot reads a lineup hidden, which is never an empty squad, and
+ * the roster is read only for a registered team: a profile that could not be read leaves it unread, never empty.
+ */
+export function ownSquadRead(s: AgentSnapshot): boolean {
+  return !s.watchOnly && s.registration.registered && !s.team?.hidden && !squadUnread(s).length
 }
 
 /**
