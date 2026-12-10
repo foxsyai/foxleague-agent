@@ -194,10 +194,13 @@ export function wearJudge(s: AgentSnapshot, now: number): WearJudge {
 /** The schedule rule could not judge (its "your current tournaments could not be read"): unknown, never free. */
 const wearUnread = (refusal: string) => /could not be read/.test(refusal)
 
-/** A scan of a shape's starts: those listed, the first and last the schedule rule refused and its words when it could not judge. */
+/**
+ * A scan of a shape's starts: those listed; the starts the schedule rule refused, as runs on the grid that a listed start
+ * ends (R122A-1: a range never holds a start offered), with its first refusal; its words when it could not judge.
+ */
 interface StartScan {
   starts: number[]
-  skipped: { first: number; last: number; refusal: string } | null
+  skipped: { runs: { first: number; last: number }[]; refusal: string } | null
   unread: string | null
 }
 
@@ -210,6 +213,8 @@ interface StartScan {
 function scanStarts(shape: { format: string; teams: number; home_and_away?: boolean }, free: { first: number; last: number }[], slots: SlotWindow[], from: number, to: number, judge?: WearJudge): StartScan {
   const out: number[] = []
   let skipped: StartScan['skipped'] = null
+  // The last start judged was refused: the next refused one extends its run (a taken slot between them offers nothing).
+  let inRun = false
   let steps = 0
   for (const r of free) {
     let t = ceilMinute(Math.max(r.first, from))
@@ -223,9 +228,16 @@ function scanStarts(shape: { format: string; teams: number; home_and_away?: bool
       }
       const worn = judge ? judge(shape, t) : null
       if (worn !== null && wearUnread(worn)) return { starts: [], skipped: null, unread: worn }
-      if (worn === null) out.push(t)
-      else if (skipped) skipped.last = t
-      else skipped = { first: t, last: t, refusal: worn }
+      if (worn === null) {
+        out.push(t)
+        inRun = false
+      } else {
+        skipped ??= { runs: [], refusal: worn }
+        const run = skipped.runs.at(-1)
+        if (run && inRun) run.last = t
+        else skipped.runs.push({ first: t, last: t })
+        inRun = true
+      }
       t += START_SPACING_MS
     }
     if (out.length >= OWN_START_CHOICES) break
@@ -291,7 +303,9 @@ export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: numb
       continue
     }
     if (scan.skipped) {
-      skips.push(`${c.format} of ${c.teams} from ${minute(scan.skipped.first)} to ${minute(scan.skipped.last)}`)
+      // Each run as it is, at most two a shape (every plan pays for these words).
+      const runs = scan.skipped.runs.map(r => `from ${minute(r.first)} to ${minute(r.last)}`)
+      skips.push(`${c.format} of ${c.teams} ${runs.length > 2 ? `${runs.slice(0, 2).join(', ')} and more` : runs.join(' and ')}`)
       refusal ??= scan.skipped.refusal
     }
     const starts = scan.starts
