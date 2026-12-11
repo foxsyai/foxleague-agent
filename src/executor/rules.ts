@@ -1257,14 +1257,18 @@ function lineupVerdict(s: AgentSnapshot, formation: string, lineup: number[], su
   return allow(0, {}, 'play', notes)
 }
 
-/** Why `lineup` does not fit `formation` (slot order GK, DEF, MID, FWD; FoxLeague refuses such a save since rc.78), or null. */
+/**
+ * Why `lineup` does not fit `formation` (slot order GK, DEF, MID, FWD; FoxLeague refuses such a save since rc.78), or
+ * null. A slot past the end of a short lineup (none saved or a short one) is told how many of the 11 it holds, never
+ * "#undefined" (R126A-1): the same return as before, only its words.
+ */
 export function lineupPositionsOk(s: AgentSnapshot, formation: string, lineup: number[]): string | null {
   const slots = FORMATION_SLOTS[formation]
   if (!slots) return `unknown formation ${formation}`
   const expected = ['GK', ...Array(slots.DEF).fill('DEF'), ...Array(slots.MID).fill('MID'), ...Array(slots.FWD).fill('FWD')]
   for (let i = 0; i < 11; i++) {
     const p = card(s, lineup[i]!)
-    if (!p) return `#${lineup[i]} is not in the wallet`
+    if (!p) return i < lineup.length ? `#${lineup[i]} is not in the wallet` : `the lineup holds ${lineup.length} of 11 starters`
     if (p.position !== expected[i]) return `slot ${i} of ${formation} wants a ${expected[i]}, #${p.nonce} is a ${p.position}`
   }
   return null

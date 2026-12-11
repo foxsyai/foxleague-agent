@@ -25,7 +25,8 @@
 // eleven and bench is in the wallet (WEAR-6), both in createsClosed; the free gaps line is judged as the own starts are
 // (WEAR-4, judgeGaps); the start a create's refusal names passes that create's schedule rule (WEAR-3,
 // firstJudgedStart). After the review of PR #125: a gap lists only its runs of starts the rule accepts (R125A-1), and
-// only the agent's own team is judged, an empty squad told only to its own registered team (R125A-2).
+// only the agent's own team is judged, an empty squad told only to its own registered team (R125A-2). After its review
+// of 11eaa8e an empty squad is told its cause: no eleven and bench saved or the saved cards gone (R125B-1).
 
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
@@ -396,17 +397,23 @@ export function ownStartIndex(k: number, agentIndex: number | null | undefined):
  * Knockout of this team has started (WEAR-2, rules.ts runningLeagueKnockout), each the same function the create rule
  * asks, so every create is refused until it is over. Or the squad the rules count (rules.ts matchSquad) holds no card
  * of the wallet while the agent's own registered team, its lineup, the settings and the roster were read (WEAR-6,
- * ownSquadRead): the schedule rule finds no condition to spend and squadLegal the squad's cards missing. Null when
- * creates are open, when the team's tournaments could not be read (WEAR-1 says that), when the squad could not be read
- * (squadUnread, R122A-3) and for a watch snapshot or an agent not registered (R125A-2). Ids only: a title is written
- * by a player.
+ * ownSquadRead): the schedule rule finds no condition to spend and squadLegal the squad's cards missing. The words name
+ * the cause (R125B-1): a team with no eleven and no bench saved is told so and what saves one; numbers saved (all of
+ * them or some) none of which is a card in the wallet are told the cards are gone (sold, sent away or in an auction).
+ * Null when creates are open, when the team's tournaments could not be read (WEAR-1 says that), when the squad could
+ * not be read (squadUnread, R122A-3) and for a watch snapshot or an agent not registered (R125A-2). Ids only: a title
+ * is written by a player.
  */
 export function createsClosed(s: AgentSnapshot): string | null {
   const created = runningOwnCreation(s)
   if (created) return `you already run T${created.id}, a tournament you created: one created tournament at a time, so no new one until it is over or cancelled (joins, 1v1s and ranked stay open)`
   const running = runningLeagueKnockout(s)
   if (running) return `your team is in T${running.id}, a League + Knockout that has started: no new tournament until it is over (1v1s and ranked stay open)`
-  if (ownSquadRead(s) && !matchSquad(s).length) return 'your wallet has no card of your saved eleven and bench to field (sold, sent away or in an auction; the squad check and the schedule rule need them)'
+  if (ownSquadRead(s) && !matchSquad(s).length) {
+    // R125B-1: nothing saved is no card gone; saved numbers (all 18 or some), none of them in the wallet, are.
+    if (!s.team?.lineup.length && !s.team?.substitutes.length) return 'your team has no saved eleven and bench (set_lineup or set_formation with lineup and substitutes saves an 18; the squad check and the schedule rule need them)'
+    return 'your wallet has no card of your saved eleven and bench to field (sold, sent away or in an auction; the squad check and the schedule rule need them)'
+  }
   return null
 }
 
