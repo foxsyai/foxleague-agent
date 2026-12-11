@@ -11,6 +11,10 @@
 // R122A3-1 to R122A3-4 failed on 5cd9a07; R122A3-5 guards the empty roster read.
 // R123A-2 (the agent review of PR #123, a note on the tests): the executor half of R122A3-1 to R122A3-3 held only that
 // the create is refused; it now holds the refusal named above as well. A guard: it passed on 1e2e4d7 too.
+// WEAR-5 (11 Dec 2026): with the roster unread the create rule now refuses before the schedule rule, in its own words;
+// R122A3-3's executor half holds those in place of the schedule rule's.
+// WEAR-6 (11 Dec 2026): a roster read whole and empty is offered no start in one line of its own (no card to field)
+// in place of every start skipped for wear; R122A3-5 holds that line.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -143,8 +147,9 @@ test('R122A3-3 a roster that could not be read is unknown, never worn: no start 
   unread.warnings.push('players: HTTP 502')
   const r = await createOn(unread)
   assert.equal(r.status, 'refused', r.summary)
-  // scheduleRefusal: no card read is no card above the floor.
-  assert.match(r.summary, /: the schedule would wear the squad down: .*the squad has ~0 above 30 /, r.summary)
+  // The create rule's own refusal before the schedule rule (WEAR-5, 11 Dec 2026): it was scheduleRefusal's "the squad
+  // has ~0 above 30", the words of wear for a roster that was never read.
+  assert.match(r.summary, /: your roster could not be read \(unknown, never empty\): nothing is judged blind, so no tournament is created until it is read$/, r.summary)
 })
 
 test('R122A3-4 the team, the game settings and the roster unread together are named in one line', async () => {
@@ -153,7 +158,7 @@ test('R122A3-4 the team, the game settings and the roster unread together are na
   assertUnknown(startLines(s), /: your team, FoxLeague's game settings and your roster could not be read \(/, 'they are')
 })
 
-test('R122A3-5 a roster read whole and empty is no unknown: the schedule rule judges it as before', async () => {
+test('R122A3-5 a roster read whole and empty is no unknown: no start; the line says there is no card to field', async () => {
   // FoxLeague answers the roster with no card (every card sold, sent away or in an auction): read, not unknown.
   const { s } = await planning({ players: async () => [] })
   assert.deepEqual(s.players, [])
@@ -161,5 +166,6 @@ test('R122A3-5 a roster read whole and empty is no unknown: the schedule rule ju
   const all = startLines(s).join('\n')
   assert.doesNotMatch(all, /could not be read/, all)
   assert.doesNotMatch(all, /starts_at/, all)
-  assert.match(all, /starts skipped for wear, the schedule rule refuses them \(the schedule would wear the squad down: .*the squad has ~0 above 30/, all)
+  // WEAR-6 (11 Dec 2026): one line in place of the schedule rule's "starts skipped for wear" at every start.
+  assert.match(all, /^Your own starts for a new tournament: none: your wallet has no card of your saved eleven and bench to field /, all)
 })

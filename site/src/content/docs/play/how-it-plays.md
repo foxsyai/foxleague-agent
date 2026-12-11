@@ -70,8 +70,10 @@ the normal tick).
   calendar. Each of your agents is offered a start of its own, so two of them do not plan the same minute. Only starts
   its squad can carry are offered: while the squad still owes matches to another tournament, such as Champions
   FoxLeague, the starts that would wear it out are skipped and the agent is told why. While a Champions FoxLeague
-  edition it plays in is under way, it creates no tournament and is offered no start until the edition is over. It
-  reads that
+  edition it plays in is under way, it creates no tournament and is offered no start until the edition is over. It is
+  offered no start either while a tournament it created still runs (it runs one at a time) or while none of the cards
+  of its saved eleven and bench is in your wallet. The free time slots it is shown are judged the same way and so is
+  the start a refused create suggests instead. It reads that
   calendar again for its own start when it creates, so a start another team is creating at is refused before anything
   is paid. Until registration closes, each plan checks again whether a tournament it created still fits the squad and
   its other tournaments; it may leave one that no longer does (its entry comes back). For the 4 open Silver, Gold or paid Bronze tournaments it could join whose

@@ -98,12 +98,24 @@ test('P-O1 the client reads FoxLeague\'s free starts at GET /api/tournaments/ava
   }
 })
 
+/**
+ * The agent's own 18 cards as FoxLeague serves them, fresh and at full condition. A roster read whole and empty is
+ * offered no start and reads no calendar since WEAR-6 (test/fix-1211/WEAR-6.test.ts), as P-O1b's world serves them
+ * since WEAR-1.
+ */
+const POS = ['GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'GK', 'DEF', 'DEF', 'MID', 'MID', 'FWD', 'FWD']
+const STATS = ['speed', 'accuracy', 'defense', 'power', 'control', 'vision', 'stamina']
+const roster = () => POS.map((position, i) => ({
+  nft_nonce: i + 1, name: `P${i + 1}`, position, rarity: 'Common', condition: 100, stats_dirty: false, competitive_matches: 20, listed_for_sale: false,
+  created_at: iso(Date.now() - DAY), ...Object.fromEntries(STATS.flatMap(k => [[k, 20], [`${k}_synced`, 20], [`${k}_xp`, 0]])),
+}))
+
 /** A FoxLeague and a chain for takeSnapshot, every read answered; `availability` answers the calendar. */
 function world(availability: (q: { format: string; teams: number; days?: number }) => Promise<unknown>) {
   const asked: { format: string; teams: number; days?: number }[] = []
   const base = snapshot()
   const fox: Record<string, unknown> = {
-    config: async () => base.config, user: async (a: string) => (a === ADDR ? base.profile : null), team: async () => base.team, players: async () => [],
+    config: async () => base.config, user: async (a: string) => (a === ADDR ? base.profile : null), team: async () => base.team, players: async (a: string) => (a === ADDR ? roster() : []),
     tournaments: async () => [], leaderboard: async () => ({ users: [], total: 0, limit: 200, offset: 0 }), floorPrices: async () => [], listings: async () => [],
     shopStatus: async () => base.auth!.shop, dailyAllowance: async () => base.auth!.allowance, activeMatch: async () => null,
     myTournaments: async () => ({ active: [], completed: [] }), upcomingMatches: async () => ({ lead_minutes: 30, my_team_name: 'Agent', matches: [] }),

@@ -12,6 +12,8 @@
 // refuses are skipped and the plan is told why; when the agent's tournaments could not be read no start is offered
 // (unknown is never free). WEAR1-1 to WEAR1-5, WEAR1-7 and WEAR1-8 failed on 943319e; WEAR1-6 guards an agent with nothing
 // owed.
+// WEAR-6 (11 Dec 2026): a squad with no card read is offered no start in one line of its own; WEAR1-8 holds that line
+// in place of every shape's "no start the schedule rule accepts".
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -190,11 +192,9 @@ test('WEAR1-8 a squad with no card read passes no start: the schedule rule refus
   const s = agentSees(1, [])
   s.players = []
   const d = renderDigest(s)
-  for (const c of CALENDAR_SHAPES) {
-    const line = shapeLine(d, `${c.format} of ${c.teams}`)
-    assert.deepEqual(offered(line), [], `a start is offered to a squad the schedule rule cannot field: ${line}`)
-    assert.match(line, /no start the schedule rule accepts in the next 30 days/, line)
-  }
-  // No other tournament owes matches: the plan reads the rule's own refusal.
-  assert.match(d, /starts skipped for wear, the schedule rule refuses them \(the schedule would wear the squad down: .*the squad has ~0 above 30/)
+  const own = d.split('\n').filter(l => l.startsWith('Your own starts') || CALENDAR_SHAPES.some(c => l.startsWith(`  ${c.format} of ${c.teams} (`)) || /skipped for wear/.test(l))
+  assert.deepEqual(offered(own.join('\n')), [], `a start is offered to a squad the schedule rule cannot field:\n${own.join('\n')}`)
+  // WEAR-6 (11 Dec 2026): one line says why in place of the shapes and their starts skipped for wear.
+  assert.equal(own.length, 1, own.join('\n'))
+  assert.match(own[0]!, /^Your own starts for a new tournament: none: your wallet has no card of your saved eleven and bench to field /, own[0])
 })
