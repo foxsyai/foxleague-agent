@@ -134,7 +134,7 @@ export class HostedApi {
     }
     const internal = u.protocol === 'http:' && !u.hostname.includes('.')
     if ((u.protocol !== 'https:' && !internal) || u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) {
-      throw new Error('the hosted API base must be an https origin, or http on a name of the internal network, with no path')
+      throw new Error('the hosted API base must be an https origin with no path (http only on a name of the internal network)')
     }
     this.origin = u.origin
     this.token = o.token

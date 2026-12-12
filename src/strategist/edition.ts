@@ -285,7 +285,7 @@ export function agentEdition(manual: string): string {
 export const PROMPT_LINES_HOSTED: { starts: string; put: string; why: string }[] = [
   {
     starts: '- The executor may run in dry run',
-    put: "- FoxLeague runs this team's manager for its owner, who signs every payment. A free action runs at the owner's tap, or by itself where the owner allowed that. An action that pays FOXSY becomes a proposal the owner signs in the app before it expires; one that is not signed in time never runs. Plan exactly as if each will run.",
+    put: "- FoxLeague runs this team's manager for its owner, who signs every payment. A free action runs when the owner taps it. Where the owner allowed it, a free action runs by itself. An action that pays FOXSY becomes a proposal the owner signs in the app before it expires; one that is not signed in time never runs. Plan exactly as if each will run.",
     why: 'a hosted team has no dry run: its owner approves free actions and signs every payment',
   },
   {
@@ -300,7 +300,7 @@ export const PROMPT_LINES_HOSTED: { starts: string; put: string; why: string }[]
   },
   {
     starts: 'Money: ',
-    put: "Money: the owner's wallet holds the FOXSY for everything in the game, and FoxLeague's relayer pays the network fees. There are no swaps: never plan one. When an action that pays needs more FOXSY than the wallet holds, leave it out and say in the summary what waits for FOXSY.",
+    put: "Money: the owner's wallet holds the FOXSY for everything in the game. FoxLeague's relayer pays the network fees. There are no swaps: never plan one. When an action that pays needs more FOXSY than the wallet holds, leave it out and say in the summary what waits for FOXSY.",
     why: 'a hosted team swaps nothing (no FOXSY trading advice) and pays no gas',
   },
   {
