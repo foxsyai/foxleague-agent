@@ -36,8 +36,6 @@ import {
   registerAndPayTx,
   shardOfPubkeyLastByte,
   shopPayTx,
-  swapEgldTx,
-  swapWegldTx,
   syncTx,
   toPlain,
   fusionTx,
@@ -49,6 +47,7 @@ import {
   fusionWaiverTx,
   type TxSpec,
 } from './tx.ts'
+import { swapEgldTx, swapWegldTx } from './swap-tx.ts'
 import { fusionCooldownQuote, fusionPoolCount, getAuction, RARITY_LEVEL } from '../chain/players.ts'
 
 export type ResultStatus = 'dry_run' | 'refused' | 'confirmed' | 'failed' | 'unconfirmed' | 'error'

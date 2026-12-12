@@ -3,9 +3,9 @@
 
 import { slotWindows, type SlotWindow } from '../executor/slots.ts'
 import { supportedFormat, type FieldSeat } from '../executor/rules.ts'
-import { MAINNET } from '../config.ts'
+import { MAINNET } from '../chain/mainnet.ts'
 import type { Chain } from '../chain/gateway.ts'
-import { PAIR_PAUSED, poolState } from '../chain/xexchange.ts'
+import { PAIR_PAUSED, poolState } from '../chain/pool.ts'
 import { b64ToBigInt } from '../util/encoding.ts'
 import { rivalStrength, type FoxLeague } from '../foxleague/api.ts'
 import { cardBansLive, eloPairCapLive } from '../foxleague/levels.ts'

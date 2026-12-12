@@ -2,13 +2,15 @@
 // Dashboard swap sign. Encoders and amount maths are ported from the web app's pure module
 // (next-foxleague frontend/src/lib/xexchangeSwap.ts, pinned there against mainnet transactions).
 
-import { MAINNET } from '../config.ts'
-import { b64ToBigInt, b64ToString, hexOfString, nestedHex, numberToHex } from '../util/encoding.ts'
+import { MAINNET } from './mainnet.ts'
+import { b64ToBigInt, hexOfString, nestedHex, numberToHex } from '../util/encoding.ts'
 import type { Chain } from './gateway.ts'
+import { PAIR_PAUSED, poolState } from './pool.ts'
+
+/** The pool reads, here as before for every module that reads them from here (src/chain/pool.ts). */
+export { PAIR_PAUSED, pairAmountOut, poolState } from './pool.ts'
 
 export const DEX_SLIPPAGE_BPS_DEFAULT = 100
-const PAIR_FEE_BASE = 100_000n
-const PAIR_FEE = 300n
 /** Refuse a quote more than 5 percent over the pool's spot price. */
 const PRICE_IMPACT_LIMIT_PERCENT = 105n
 /** EGLD kept back on the EGLD path for network fees (web app: 0.01 EGLD). */
@@ -57,9 +59,6 @@ export function swapWegldToFoxsyData(foxsyOut: bigint, maxIn: bigint): string {
   return `ESDTTransfer@${hexOfString(MAINNET.wegldToken)}@${numberToHex(maxIn)}@${hexOfString('swapTokensFixedOutput')}@${hexOfString(MAINNET.foxsyToken)}@${numberToHex(foxsyOut)}`
 }
 
-/** Said when xExchange has paused the pair: swaps fail on chain with "Swap is not enabled". */
-export const PAIR_PAUSED = 'xExchange has paused the FOXSY/WEGLD pair: no swap until it is active again (FOXSY is valued at the last pool price)'
-
 export interface SwapQuote {
   foxsyOut: bigint
   /** EGLD the pair wants for exactly `foxsyOut`. */
@@ -73,27 +72,6 @@ export interface SwapQuote {
   spotEgldPerFoxsy: number
 }
 
-/**
- * Reads the pool; throws when the pair is not the FOXSY/WEGLD pool or empty. `active` is false while xExchange has
- * paused the pair (on 2026-10-13 xExchange paused every pool at once): nobody can swap then, so its reserves hold
- * the price of the last trade and still value FOXSY, but no swap is quoted.
- */
-export async function poolState(chain: Chain): Promise<{ active: boolean; reserveFoxsy: bigint; reserveWegld: bigint; spotEgldPerFoxsy: number }> {
-  const pair = MAINNET.foxsyWegldPair
-  const [state] = await chain.query(pair, 'getState')
-  const active = b64ToBigInt(state) === 1n
-  const [first] = await chain.query(pair, 'getFirstTokenId')
-  const [second] = await chain.query(pair, 'getSecondTokenId')
-  if (b64ToString(first) !== MAINNET.foxsyToken || b64ToString(second) !== MAINNET.wegldToken) {
-    throw new Error(`unexpected pair tokens ${b64ToString(first)}/${b64ToString(second)}`)
-  }
-  const [rf, rw] = await chain.query(pair, 'getReservesAndTotalSupply')
-  const reserveFoxsy = b64ToBigInt(rf)
-  const reserveWegld = b64ToBigInt(rw)
-  if (reserveFoxsy <= 0n || reserveWegld <= 0n) throw new Error('empty pool')
-  return { active, reserveFoxsy, reserveWegld, spotEgldPerFoxsy: Number(reserveWegld) / Number(reserveFoxsy) }
-}
-
 export async function quoteEgldForFoxsy(chain: Chain, foxsyOut: bigint, slippageBps: number): Promise<SwapQuote> {
   const pool = await poolState(chain)
   if (!pool.active) throw new Error(PAIR_PAUSED)
@@ -104,11 +82,4 @@ export async function quoteEgldForFoxsy(chain: Chain, foxsyOut: bigint, slippage
     throw new Error('quote more than 5% over spot: pool drained or moving, refusing')
   }
   return { foxsyOut, amountIn, maxIn: applySlippage(amountIn, slippageBps), slippageBps: clampSlippageBps(slippageBps), ...pool }
-}
-
-/** Mirror of the pair's getAmountOut (estimates only). */
-export function pairAmountOut(p: { reserveIn: bigint; reserveOut: bigint; amountIn: bigint }): bigint {
-  const inWithFee = p.amountIn * (PAIR_FEE_BASE - PAIR_FEE)
-  const denominator = p.reserveIn * PAIR_FEE_BASE + inWithFee
-  return denominator === 0n ? 0n : (inWithFee * p.reserveOut) / denominator
 }

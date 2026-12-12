@@ -1,7 +1,7 @@
 // Reads of the players contract used before a fusion or an auction action (views, any shard).
 
 import { Address } from '@multiversx/sdk-core'
-import { MAINNET } from '../config.ts'
+import { MAINNET } from './mainnet.ts'
 import type { Chain } from './gateway.ts'
 import { numberToHex } from '../util/encoding.ts'
 

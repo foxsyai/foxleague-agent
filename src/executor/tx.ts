@@ -2,11 +2,10 @@
 // app signs them (docs/FOXLEAGUE-INTEGRATION.md 1.4, 1.7, 4.4, 5, 7.2, 10.4, 10.7, 12.1).
 
 import { Address, Transaction } from '@multiversx/sdk-core'
-import { GAS, MAINNET } from '../config.ts'
+import { GAS, MAINNET } from '../chain/mainnet.ts'
 import type { PlainTx } from '../chain/gateway.ts'
 import type { FusionPrepared } from '../foxleague/types.ts'
 import { hexOfString, numberToHex, u64Hex, wholeToAtomic } from '../util/encoding.ts'
-import { composeTasksEgldToFoxsyData, swapWegldToFoxsyData } from '../chain/xexchange.ts'
 
 export interface TxSpec {
   /** Short label for logs. */
@@ -118,30 +117,6 @@ export function registerAndPayTx(feeAtomic: bigint, relayer: string | undefined,
     gasLimit,
     version: 2,
     ...(relayer ? { relayer } : {}),
-  }
-}
-
-/** EGLD path swap: value = maxIn EGLD, at least `foxsyOut` FOXSY comes back (surplus included). */
-export function swapEgldTx(foxsyOut: bigint, maxInAtomic: bigint): TxSpec {
-  return {
-    label: 'composeTasks swap',
-    receiver: MAINNET.composableTasks,
-    value: maxInAtomic,
-    data: composeTasksEgldToFoxsyData(foxsyOut),
-    gasLimit: GAS.swapEgldPath,
-    version: 2,
-  }
-}
-
-/** WEGLD path swap: at most `maxIn` WEGLD goes to the pair, exactly `foxsyOut` FOXSY comes back with the unused WEGLD. */
-export function swapWegldTx(foxsyOut: bigint, maxInAtomic: bigint): TxSpec {
-  return {
-    label: 'pair swap (WEGLD)',
-    receiver: MAINNET.foxsyWegldPair,
-    value: 0n,
-    data: swapWegldToFoxsyData(foxsyOut, maxInAtomic),
-    gasLimit: GAS.swapWegldPath,
-    version: 2,
   }
 }
 

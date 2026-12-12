@@ -22,7 +22,7 @@
 // one whose detail cannot tell keeps counting.
 
 import { Address } from '@multiversx/sdk-core'
-import { MAINNET } from '../config.ts'
+import { MAINNET } from '../chain/mainnet.ts'
 import { getAuction } from '../chain/players.ts'
 import type { Chain } from '../chain/gateway.ts'
 import { ApiRefusal, type FoxLeague } from '../foxleague/api.ts'

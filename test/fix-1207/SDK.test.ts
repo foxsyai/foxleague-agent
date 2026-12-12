@@ -28,6 +28,7 @@ import { Address, Mnemonic, Transaction, TransactionComputer } from '@multiversx
 import { deriveWallet, shardOf } from '../../src/wallet/wallet.ts'
 import { loadImportedWallet, saveImportedKey, secretKeyFrom } from '../../src/wallet/imported.ts'
 import * as tx from '../../src/executor/tx.ts'
+import { swapEgldTx, swapWegldTx } from '../../src/executor/swap-tx.ts'
 import { MAINNET } from '../../src/config.ts'
 
 const REPO = resolve(import.meta.dirname, '..', '..')
@@ -206,8 +207,8 @@ function specs(): tx.TxSpec[] {
     tx.claimRefundTx(4122),
     tx.registerAndPayTx(10n * E18, bob.address, 20_000_000),
     tx.registerAndPayTx(10n * E18, undefined, undefined),
-    tx.swapEgldTx(1000n * E18, E18 / 10n),
-    tx.swapWegldTx(1000n * E18, E18 / 10n),
+    swapEgldTx(1000n * E18, E18 / 10n),
+    swapWegldTx(1000n * E18, E18 / 10n),
     tx.fusionTx(alice.address, 5n * E18, [11, 12, 13], 1),
     tx.fusionWaiverTx(alice.address, 11, 3n * E18, 'payFusionCooldownWaiver'),
     tx.auctionListTx(alice.address, 11, 500),
