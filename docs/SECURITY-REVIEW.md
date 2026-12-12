@@ -3402,14 +3402,15 @@ did not exist yet or the measure was over), named in its commit.
 | HOST-6 | medium (cost) | A huge snapshot, retries or a bug could run a team's AI cost past its $10 | `src/hosted/meter.ts`: from the slow band ($10) one plan every 6 hours and no chat, from the stop band ($15) none; an unread spend gives no plan (A2-5) |
 | HOST-7 | medium (privacy, cost) | The request named the team's wallet; changed manual pages could add 60,000 bytes and cross the card change | `src/hosted/request.ts`: every address scrubbed ("your team", "a wallet"), no swap or gas lines, the pages fill only what the 30,000-token share leaves, a prompt over 95,000 tokens is never sent (A2-6) |
 | HOST-8 | medium | A plan must not run for a team that lost its right, nor sign anything | `src/hosted/host.ts` `planTeam`: the right is read again at plan time, the guards run before the model is asked, the proposals and usage go to the backend; plans are spread by a hash of the team inside the window (A2-7) |
+| HOST-9 | medium | The hosted client took every answer for FoxLeague's envelope: `GET /api/config` has none, so a hosted snapshot would have had no game settings (the rules then refuse everything) | For that route a 2xx answer's object is the data, an error status is no answer (A2-3f) |
+| HOST-10 | high (keys) | The snapshot read FoxLeague with a wallet's signed login | The FoxLeague client takes an optional hosting: the agent token where a wallet's session would be, every call (the login too) checked against the hosted list before it is sent, no redirect followed. `src/hosted/fox.ts`: `hostedFoxLeague` and `teamWallet`, an address that throws when asked to sign (A2-8) |
 
 `test/console-1122/TEXT-3.test.ts` failed on c6ac220 and 3269aed for three sentences of the new code with a comma before
 "and" or "or"; fixed in 7365508.
 
 Stays open:
-- The snapshot of a hosted team: `takeSnapshot` still reads FoxLeague with a wallet's login. A reader over
-  `HostedApi` with the agent token (and public reads shared between teams) is the next step; until then `planTeam`
-  takes the snapshot from its caller.
+- `planTeam` takes the snapshot from its caller: wiring `takeSnapshot` with `hostedFoxLeague` and the observing
+  squad's chain reads into a running host, with public reads shared between teams, is the next step.
 - Free moves through the routes with auto-approve. The backend's routes, relay and tray (streams A-3 to A-5).
 - The request's bytes a token are not measured (2.97 is the system block's). One free `count_tokens` read on testnet
   confirms it; a request with many digits may hold more tokens than estimated.
