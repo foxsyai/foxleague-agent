@@ -1,0 +1,159 @@
+// One plan of a team FoxLeague hosts, end to end (plan of 2026-12-12, sections 4.5, 5.1 and 5.10). FoxLeague's backend
+// (stream A-3, coded against here as an interface) says whether the team has a right to the agent, its settings, its
+// AI spend in the paid period, its budget and its history; the right is read again at plan time. The runs-less guard
+// (meter.ts) and the size guard (request.ts) stop a plan before the model is asked. The plan's actions become
+// proposals (proposals.ts); the proposals, the refusals and the AI usage go to the backend. Nothing is signed here.
+//
+// Plans start by the clock only (the golden rule, section 5.8): nextPlanAt spreads the teams over their window by a
+// hash of the team, 120 minutes apart give or take 10.
+
+import { createHash } from 'node:crypto'
+import type { Action } from '../executor/actions.ts'
+import type { RulesContext } from '../executor/rules.ts'
+import type { BudgetView, Prices } from '../executor/budget.ts'
+import type { AgentSnapshot } from '../snapshot/snapshot.ts'
+import type { ActivityRow } from '../store/db.ts'
+import type { Plan, PlanOutcome } from '../strategist/strategist.ts'
+import { insideActiveHours } from '../store/settings.ts'
+import { HOSTED } from './constants.ts'
+import { planGate, type PeriodUsage } from './meter.ts'
+import { proposePlan, type Proposal } from './proposals.ts'
+import { HostedRequestTooLarge, renderHostedRequest } from './request.ts'
+import { hostedSettings } from './settings.ts'
+
+/** What FoxLeague's backend holds about a team, read at plan time. */
+export interface TeamState {
+  /** Tier 5 in a paid period, not banned, the agent on (or the allowlist while its switch is on). */
+  entitled: boolean
+  /** The player's settings body (limits and strategy only). */
+  settings: Record<string, unknown>
+  /** The Admin bands of the runs-less guard. */
+  bands: { slowAfterUsd?: unknown; stopAfterUsd?: unknown }
+  usage: PeriodUsage
+  view: BudgetView
+  history: ActivityRow[]
+}
+
+/** What one plan reports to the backend. */
+export interface PlanReport {
+  at: Date
+  outcome: PlanOutcome
+  summary: string
+  proposals: Proposal[]
+  refusals: { action: Action; reason: string; refusal: string }[]
+  /** The AI usage of the plan, metered per team per paid period. */
+  usage: { kind: 'plan'; model: string; effort: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; usd: number }
+  /** The request's size: estimated tokens of the whole prompt, and whether it went over its share. */
+  requestTokens: number
+  overShare: boolean
+}
+
+/** FoxLeague's backend as the host uses it (stream A-3's service routes). */
+export interface HostedBackend {
+  /** The team's state at plan time; null when it has no agent row. */
+  team(userId: number): Promise<TeamState | null>
+  report(userId: number, r: PlanReport): Promise<void>
+  /** A plan that did not run, and why (told to the player once and to the Admin card). */
+  held(userId: number, why: string): Promise<void>
+}
+
+export interface HostDeps {
+  backend: HostedBackend
+  planner: { planFromRequest(request: string): Promise<{ plan: Plan; outcome: PlanOutcome }> }
+  /** The team's snapshot, read through the hosted API with its agent token. */
+  snapshot(userId: number): Promise<AgentSnapshot>
+  /** The fresh details the rules need for an action (a tournament, an auction, a quote). */
+  rules(s: AgentSnapshot, a: Action): Promise<Omit<RulesContext, 'settings' | 'now'>>
+  now(): Date
+}
+
+export type TeamOutcome = 'planned' | 'not entitled' | 'held' | 'bad settings' | 'too large'
+
+/** The USD prices of a snapshot, null when unread. */
+function pricesOf(s: AgentSnapshot): Prices | null {
+  const p = s.prices
+  return p && p.foxsyUsd > 0 && p.egldUsd > 0 && Number.isFinite(p.foxsyUsd) && Number.isFinite(p.egldUsd) ? { foxsyUsd: p.foxsyUsd, egldUsd: p.egldUsd } : null
+}
+
+/** One plan of one team: what became of it. */
+export async function planTeam(deps: HostDeps, userId: number): Promise<TeamOutcome> {
+  const team = await deps.backend.team(userId)
+  if (!team || team.entitled !== true) return 'not entitled'
+  let settings
+  try {
+    settings = hostedSettings(team.settings)
+  } catch (err) {
+    await deps.backend.held(userId, `the team's settings were refused: ${err instanceof Error ? err.message : String(err)}`)
+    return 'bad settings'
+  }
+  const planAt = deps.now()
+  const gate = planGate(team.usage, team.bands, planAt.getTime())
+  if (!gate.plan) {
+    await deps.backend.held(userId, gate.why ?? 'held')
+    return 'held'
+  }
+  const snapshot = await deps.snapshot(userId)
+  let request
+  try {
+    request = renderHostedRequest({ snapshot, settings, budget: team.view, recent: team.history, dryRun: false })
+  } catch (err) {
+    if (!(err instanceof HostedRequestTooLarge)) throw err
+    await deps.backend.held(userId, err.message)
+    return 'too large'
+  }
+  const { plan, outcome } = await deps.planner.planFromRequest(request.text)
+  // The fresh details of each action, read before the rules run (the rules themselves read nothing).
+  const contexts = new Map<Action, Omit<RulesContext, 'settings' | 'now'>>()
+  for (const { action } of plan.actions) contexts.set(action, await deps.rules(snapshot, action))
+  const proposed = proposePlan(plan.actions, { snapshot, settings, view: team.view, prices: pricesOf(snapshot), planAt, now: deps.now(), rules: a => contexts.get(a) ?? {} })
+  await deps.backend.report(userId, {
+    at: planAt,
+    outcome,
+    summary: plan.summary,
+    proposals: proposed.flatMap(p => (p.ok ? [p.proposal] : [])),
+    refusals: proposed.flatMap(p => (p.ok ? [] : [{ action: p.action, reason: p.reason, refusal: p.refusal }])),
+    usage: { kind: 'plan', model: HOSTED.model, effort: HOSTED.effort, inputTokens: plan.usage.inputTokens, outputTokens: plan.usage.outputTokens, cacheReadTokens: plan.usage.cacheReadTokens, cacheWriteTokens: plan.usage.cacheWriteTokens, usd: plan.usage.usd },
+    requestTokens: request.totalTokens,
+    overShare: request.overShare,
+  })
+  return 'planned'
+}
+
+/** A number from 0 to 1 from the team and a salt: the same every time, different between teams. */
+function spread(userId: number, salt: string): number {
+  return createHash('sha256').update(`${userId}:${salt}`).digest().readUInt32BE(0) / 2 ** 32
+}
+
+/** The start of the window that holds `at`, or the next one when `at` is outside every window, in ms. */
+function windowStart(window: [number, number], at: number): number {
+  const day = Math.floor(at / 86_400_000) * 86_400_000
+  for (const d of [day - 86_400_000, day, day + 86_400_000]) {
+    const start = d + window[0] * 3600_000
+    const end = start + HOSTED.windowHours * 3600_000
+    if (at >= start && at < end) return start
+    if (at < start) return start
+  }
+  return day + 86_400_000 + window[0] * 3600_000
+}
+
+/**
+ * When a team's next plan is due: two ticks are 120 minutes apart, give or take 10 by a hash of the team and the last
+ * plan; the first of a window comes at its start plus up to 120 minutes by a hash of the team, so the teams spread
+ * over the tick. A plan that would fall outside the window waits for the next one.
+ */
+export function nextPlanAt(userId: number, lastPlanAt: number | null, window: [number, number], now: number): number {
+  const tick = HOSTED.tickMinutes * 60_000
+  const firstOf = (at: number): number => {
+    const start = windowStart(window, at)
+    return start + Math.floor(spread(userId, 'first') * HOSTED.tickMinutes) * 60_000
+  }
+  if (lastPlanAt === null) {
+    const first = firstOf(now)
+    return first >= now ? first : Math.max(now, first)
+  }
+  const jitter = Math.round((spread(userId, String(lastPlanAt)) * 2 - 1) * HOSTED.tickJitterMinutes) * 60_000
+  const next = lastPlanAt + tick + jitter
+  const end = windowStart(window, lastPlanAt) + HOSTED.windowHours * 3600_000
+  if (next < end && insideActiveHours(window, new Date(next))) return next
+  return firstOf(end)
+}
