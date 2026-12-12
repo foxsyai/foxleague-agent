@@ -1,0 +1,147 @@
+// Proposals instead of signing (plan of 2026-12-12, section 5.4). A hosted plan signs nothing: each planned action is
+// checked by the same rules and caps a self-hosted executor applies (rules.ts checkAction, budget.ts capRefusal), with
+// FoxLeague's fixed settings (settings.ts), and becomes a proposal with a price and an expiry, or a refusal in the
+// executor's own words. The expiry is the earliest of the action's deadline less 5 minutes (the executor's own margin),
+// the next game-day reset for an item counted per game day, and two ticks after its plan. A deadline the snapshot
+// cannot read gives no proposal (unknown is not none), nor does one within 5 minutes. A swap or a registration is
+// never a hosted team's. FoxLeague's backend checks each proposal again on fresh state before the player signs.
+
+import type { Action, ActionType, PlannedAction } from '../executor/actions.ts'
+import { checkAction, type RulesContext } from '../executor/rules.ts'
+import { actionDeadline } from '../executor/deadlines.ts'
+import { capRefusal, costUsd, type BudgetView, type Prices } from '../executor/budget.ts'
+import type { AgentSnapshot } from '../snapshot/snapshot.ts'
+import type { AgentSettings } from '../store/settings.ts'
+import type { SpendCategory } from '../store/db.ts'
+import { HOSTED } from './constants.ts'
+import { fixedHosted } from './settings.ts'
+
+/** A proposal expires at least this long before its action's deadline: the player's signature and the relay take time. */
+export const EXPIRY_MARGIN_MS = 5 * 60_000
+
+/** Actions a hosted team never makes: the player registers in the app, and a hosted plan never trades FOXSY. */
+export const NOT_HOSTED: ReadonlySet<ActionType> = new Set<ActionType>(['swap_egld_for_foxsy', 'register'])
+
+/** Actions that are a transaction the player signs, whatever they cost (the rest are free moves on the agent token). */
+const SIGNED: ReadonlySet<ActionType> = new Set<ActionType>(['sync', 'buy', 'claim_refund', 'fuse', 'bid', 'list_card', 'cancel_listing', 'fusion_cooldown_waiver', 'fusion_match_waiver', 'create_challenge', 'create_tournament'])
+
+/** Whether an action is counted per game day (FoxLeague's daily allowances): its proposal ends at the next reset. */
+function perGameDay(a: Action): boolean {
+  return a.type === 'play_match' || a.type === 'train' || (a.type === 'buy' && a.product === 'training_slot')
+}
+
+/** The next game-day reset after `now`, in ms. */
+export function nextResetMs(now: Date, resetHourUtc: number): number {
+  const at = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), resetHourUtc)
+  return at > now.getTime() ? at : at + 86_400_000
+}
+
+export interface Proposal {
+  action: Action
+  reason: string
+  /** A transaction the player signs; false for a free move (a tap, or auto-approve). */
+  signed: boolean
+  /** FOXSY (atomic) it pays out of the player's wallet; the network fee is FoxLeague's relayer's. */
+  priceFoxsy: bigint
+  usd: number
+  category: SpendCategory
+  createdAt: Date
+  expiresAt: Date
+  /** What set the expiry. */
+  expiry: 'deadline' | 'game day' | 'two ticks'
+  /** Any other team can make it pointless at any moment (taking an open 1v1, an invitation): told to the player at once. */
+  urgent: boolean
+}
+
+export type Proposed = { ok: true; proposal: Proposal } | { ok: false; action: Action; reason: string; refusal: string }
+
+export interface ProposeInput {
+  /** The snapshot the plan was made from. */
+  snapshot: AgentSnapshot
+  settings: AgentSettings
+  /** The team's budget as FoxLeague's ledger holds it. */
+  view: BudgetView
+  /** USD prices; null when unread (nothing paid is proposed then). */
+  prices: Prices | null
+  /** When the plan was made, and now. */
+  planAt: Date
+  now: Date
+  /** The fresh details the rules need for an action (a tournament, an auction, a quote), read by the host. */
+  rules: (a: Action) => Omit<RulesContext, 'settings' | 'now'>
+}
+
+const hm = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+/** The plan's actions as proposals or refusals, in its order. Each paid proposal counts against the caps of the next. */
+export function proposePlan(actions: PlannedAction[], input: ProposeInput): Proposed[] {
+  const settings = fixedHosted(input.settings)
+  const now = input.now.getTime()
+  let view = input.view
+  const out: Proposed[] = []
+  for (const { action, reason } of actions) {
+    const refuse = (refusal: string): void => {
+      out.push({ ok: false, action, reason, refusal })
+    }
+    if (NOT_HOSTED.has(action.type)) {
+      refuse(`${action.type} is not an action of a team FoxLeague hosts`)
+      continue
+    }
+    const verdict = checkAction(action, input.snapshot, { ...input.rules(action), settings, now: input.now } as RulesContext)
+    if (!verdict.ok) {
+      refuse(verdict.refusal ?? 'refused')
+      continue
+    }
+    // The expiry: the earliest of what bounds it.
+    const bounds: { at: number; why: Proposal['expiry'] }[] = []
+    const deadline = actionDeadline(action, input.snapshot)
+    if (deadline === 'unread') {
+      refuse('its deadline could not be read from the snapshot (unknown is not none): no proposal, the next plan reads it again')
+      continue
+    }
+    if (typeof deadline === 'number') {
+      if (deadline - EXPIRY_MARGIN_MS <= now) {
+        refuse(`its deadline ${hm(deadline)} is within 5 minutes: no proposal, it could not be signed in time`)
+        continue
+      }
+      bounds.push({ at: deadline - EXPIRY_MARGIN_MS, why: 'deadline' })
+    }
+    if (perGameDay(action)) bounds.push({ at: nextResetMs(input.now, input.snapshot.gameDay.resetHourUtc), why: 'game day' })
+    bounds.push({ at: input.planAt.getTime() + 2 * HOSTED.tickMinutes * 60_000, why: 'two ticks' })
+    const first = bounds.reduce((a, b) => (b.at < a.at ? b : a))
+    if (first.at <= now) {
+      refuse(`its plan is older than two ticks (${hm(input.planAt.getTime())}): no proposal`)
+      continue
+    }
+    // The caps, as the executor holds a payment to them: the USD value of the FOXSY at the valuation price.
+    let usd = 0
+    if (verdict.foxsy > 0n) {
+      if (!input.prices) {
+        refuse('prices unavailable, refusing to spend without a USD value')
+        continue
+      }
+      usd = costUsd(verdict.foxsy, 0n, input.prices)
+      const cap = capRefusal(view, verdict.category, usd)
+      if (cap) {
+        refuse(cap)
+        continue
+      }
+      view = { ...view, spentTodayUsd: view.spentTodayUsd + usd, remainingTodayUsd: Math.max(0, view.remainingTodayUsd - usd), spentMonthUsd: view.spentMonthUsd + usd, remainingMonthUsd: Math.max(0, view.remainingMonthUsd - usd) }
+    }
+    out.push({
+      ok: true,
+      proposal: {
+        action,
+        reason,
+        signed: SIGNED.has(action.type) || verdict.foxsy > 0n,
+        priceFoxsy: verdict.foxsy,
+        usd,
+        category: verdict.category,
+        createdAt: input.now,
+        expiresAt: new Date(first.at),
+        expiry: first.why,
+        urgent: deadline === 'now',
+      },
+    })
+  }
+  return out
+}

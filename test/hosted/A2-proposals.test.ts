@@ -1,0 +1,124 @@
+// A-2 of the Tier 5 plan (2026-12-12, section 5.4): a hosted plan signs nothing. Each action it plans becomes a
+// proposal: checked by the same rules and caps as a self-hosted executor's action (a refused one is refused with the
+// same words), priced, and given an expiry, the earliest of its deadline less 5 minutes, the next game-day reset for an
+// item counted per game day, and two ticks after its plan. A proposal past its expiry is never signed.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EXPIRY_MARGIN_MS, nextResetMs, proposePlan, type ProposeInput } from '../../src/hosted/proposals.ts'
+import { HOSTED } from '../../src/hosted/constants.ts'
+import { checkAction, type RulesContext } from '../../src/executor/rules.ts'
+import { actionDeadline } from '../../src/executor/deadlines.ts'
+import type { Action } from '../../src/executor/actions.ts'
+import type { BudgetView } from '../../src/executor/budget.ts'
+import { fixedHosted } from '../../src/hosted/settings.ts'
+import { OTHER, TEST_SETTINGS, snapshot } from '../fixtures.ts'
+import { wholeToAtomic } from '../../src/util/encoding.ts'
+
+/** 12 Dec 2026, 10:00 UTC: four hours before the game-day reset. */
+const NOW = new Date('2026-12-12T10:00:00Z')
+const H = 3600_000
+const TWO_TICKS = 2 * HOSTED.tickMinutes * 60_000
+
+function view(o: Partial<BudgetView> = {}): BudgetView {
+  return {
+    gameDay: '2026-12-11', month: '2026-12', dailyCapUsd: 10, spentTodayUsd: 0, remainingTodayUsd: 10, monthlyBudgetUsd: 300, spentMonthUsd: 0, remainingMonthUsd: 300,
+    setupBudgetUsd: 0, spentSetupUsd: 0, remainingSetupUsd: 0, dryRun: false, ...o,
+  } as BudgetView
+}
+
+/** A snapshot with one card at auction ending at `endsAt`, and the planning input around it. */
+function input(endsAt: Date | null, more: Partial<ProposeInput> = {}): ProposeInput {
+  const s = snapshot()
+  s.takenAt = NOW.toISOString()
+  if (endsAt) s.market.auctions = [{ nft_nonce: 4242, name: 'Card', position: 'MID', rarity: 'Uncommon', level: 1, condition: 100, highest_bid: null, min_price: 1000, ends_at: endsAt.toISOString() }] as never
+  const auction = { seller: OTHER, minPrice: wholeToAtomic(1000), highestBid: 0n, highestBidder: null, endsAt: endsAt ?? new Date(NOW.getTime() + H) }
+  return {
+    snapshot: s,
+    settings: { ...TEST_SETTINGS },
+    view: view(),
+    prices: { egldUsd: 4.5, foxsyUsd: 0.00225 },
+    planAt: NOW,
+    now: NOW,
+    rules: (a: Action) => (a.type === 'bid' ? { priorBids: 0, cardLock: { until: null }, cardRarity: 'Uncommon', auction } : {}) as Omit<RulesContext, 'settings' | 'now'>,
+    ...more,
+  }
+}
+
+/** For an assertion's message: a proposal holds bigints. */
+const show = (x: unknown) => JSON.stringify(x, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v))
+
+const bid = (foxsy = 1000): Action => ({ type: 'bid', nonce: 4242, foxsy })
+
+test('A2-4a a paid action becomes a signed proposal whose expiry is at most its deadline less 5 minutes', () => {
+  const ends = new Date(NOW.getTime() + H)
+  const [r] = proposePlan([{ action: bid(), reason: 'cheap Uncommon' }], input(ends))
+  assert.ok(r && r.ok, show(r))
+  const p = r.proposal
+  assert.equal(p.signed, true)
+  assert.equal(p.priceFoxsy, wholeToAtomic(1000))
+  assert.equal(EXPIRY_MARGIN_MS, 5 * 60_000)
+  assert.ok(p.expiresAt.getTime() <= ends.getTime() - EXPIRY_MARGIN_MS, 'never past the deadline less 5 minutes')
+  assert.equal(p.expiresAt.getTime(), ends.getTime() - EXPIRY_MARGIN_MS)
+  assert.equal(p.expiry, 'deadline')
+  assert.equal(actionDeadline(p.action, input(ends).snapshot), ends.getTime(), 'the deadline is the executor\'s own reading')
+})
+
+test('A2-4b a deadline within 5 minutes or one the snapshot cannot read gives no proposal', () => {
+  const [soon] = proposePlan([{ action: bid(), reason: 'r' }], input(new Date(NOW.getTime() + 4 * 60_000)))
+  assert.ok(soon && !soon.ok)
+  assert.match(soon.refusal, /deadline .*within 5 minutes/)
+  const [unread] = proposePlan([{ action: bid(), reason: 'r' }], input(null))
+  assert.ok(unread && !unread.ok)
+  assert.match(unread.refusal, /deadline could not be read/)
+})
+
+test('A2-4c a capped action is refused as a self-hosted executor refuses it, in the same words', () => {
+  const ends = new Date(NOW.getTime() + 3 * H)
+  const i = input(ends)
+  // Over the largest bid of the settings: the rules' own refusal.
+  const over = bid(TEST_SETTINGS.maxBidFoxsy + 500)
+  const [r] = proposePlan([{ action: over, reason: 'r' }], i)
+  const verdict = checkAction(over, i.snapshot, { ...i.rules(over), settings: fixedHosted(i.settings), now: NOW } as RulesContext)
+  assert.ok(!verdict.ok && r && !r.ok)
+  assert.equal(r.refusal, verdict.refusal)
+  // Over the daily cap: 1,000 FOXSY at $0.00225 is $2.25, with $2 left today.
+  const [capped] = proposePlan([{ action: bid(), reason: 'r' }], input(ends, { view: view({ spentTodayUsd: 8, remainingTodayUsd: 2 }) }))
+  assert.ok(capped && !capped.ok)
+  assert.equal(capped.refusal, 'daily cap: $2.25 needed, $2.00 of $10.00 left today')
+  // Two proposals of one plan count together: the second does not fit what the first leaves.
+  const two = proposePlan([{ action: bid(), reason: 'r' }, { action: { type: 'bid', nonce: 4242, foxsy: 1100 }, reason: 'r' }], input(ends, { view: view({ spentTodayUsd: 6, remainingTodayUsd: 4 }) }))
+  assert.ok(two[0]!.ok)
+  assert.ok(!two[1]!.ok && /daily cap/.test(two[1]!.refusal), show(two[1]))
+  // A price that cannot be read is no price: nothing paid is proposed.
+  const [blind] = proposePlan([{ action: bid(), reason: 'r' }], input(ends, { prices: null }))
+  assert.ok(blind && !blind.ok)
+  assert.match(blind.refusal, /prices unavailable/)
+})
+
+test('A2-4d a swap or a registration is never proposed for a hosted team', () => {
+  const r = proposePlan([{ action: { type: 'swap_egld_for_foxsy', foxsy: 1000 }, reason: 'r' }, { action: { type: 'register', team_name: 'Foxes' }, reason: 'r' }], input(null))
+  for (const x of r) {
+    assert.ok(!x.ok)
+    assert.match(x.refusal, /not an action of a team FoxLeague hosts/)
+  }
+})
+
+test('A2-4e an item counted per game day expires at the next reset; any other at two ticks after its plan', () => {
+  const i = input(null)
+  const reset = nextResetMs(NOW, 14)
+  assert.equal(reset, Date.parse('2026-12-12T14:00:00Z'))
+  assert.equal(nextResetMs(new Date('2026-12-12T15:00:00Z'), 14), Date.parse('2026-12-13T14:00:00Z'))
+  const [train] = proposePlan([{ action: { type: 'train', player_nonce: 2, attribute: 'defense' }, reason: 'r' }], i)
+  assert.ok(train && train.ok, show(train))
+  assert.equal(train.proposal.signed, false, 'a free move: no signature, a tap or auto-approve')
+  assert.equal(train.proposal.expiresAt.getTime(), reset)
+  assert.equal(train.proposal.expiry, 'game day')
+  const [formation] = proposePlan([{ action: { type: 'set_formation', formation: '4-4-2o' }, reason: 'r' }], i)
+  assert.ok(formation && formation.ok, show(formation))
+  assert.equal(formation.proposal.expiresAt.getTime(), NOW.getTime() + TWO_TICKS)
+  assert.equal(formation.proposal.expiry, 'two ticks')
+  // Planned at 10:00, made at 10:30: the two ticks count from the plan.
+  const [late] = proposePlan([{ action: { type: 'set_formation', formation: '4-4-2o' }, reason: 'r' }], { ...i, now: new Date(NOW.getTime() + 30 * 60_000) })
+  assert.ok(late && late.ok)
+  assert.equal(late.proposal.expiresAt.getTime(), NOW.getTime() + TWO_TICKS)
+})
