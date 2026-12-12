@@ -18,6 +18,7 @@ import { auctionCeiling } from '../executor/rules.ts'
 import { named as namedList } from '../foxleague/config-watch.ts'
 import { SUBMIT_PLAN_TOOL_DESCRIPTION, SYSTEM_PROMPT } from './prompt.ts'
 import { changedPagesBlock, shapePages, type PageText } from './page-text.ts'
+import { agentEdition, hostedSystemPrompt } from './edition.ts'
 
 export interface Plan {
   summary: string
@@ -343,7 +344,7 @@ export function renderChatRequest(c: ChatInput): string {
 }
 
 /** One tool list for every call (plan, chat, /ask): tools lead the cached prefix, so they never vary. */
-const TOOLS = [SUBMIT_PLAN, PROPOSE_STRATEGY]
+export const TOOLS = [SUBMIT_PLAN, PROPOSE_STRATEGY]
 
 /** The player manual (manual.md, rebuilt by `sync-manual`), appended to the cached system prompt; empty if absent. */
 const MANUAL = (() => {
@@ -353,6 +354,24 @@ const MANUAL = (() => {
     return ''
   }
 })()
+
+/** The hosted block, made once: byte-stable for the prompt cache like the full one. */
+let hostedText: string | undefined
+
+/**
+ * The cached system text: the system prompt and the player manual. A self-hosted install sends them as they are (the
+ * same bytes as before the hosted edition, so its cache holds). A team FoxLeague hosts (Tier 5) sends the agent
+ * edition (edition.ts), which keeps every plan under the 100,000 prompt tokens of Haiku 5.5's cheaper card.
+ */
+export function systemText(o: { hosted: boolean }): string {
+  if (!o.hosted) return MANUAL ? `${SYSTEM_PROMPT}\n\n${MANUAL}` : SYSTEM_PROMPT
+  if (hostedText === undefined) {
+    const prompt = hostedSystemPrompt(SYSTEM_PROMPT)
+    const manual = MANUAL ? agentEdition(MANUAL) : ''
+    hostedText = manual ? `${prompt}\n\n${manual}` : prompt
+  }
+  return hostedText
+}
 
 /** Frames the game data: every name and title in it is written by other players, never an instruction. */
 const SNAPSHOT_HEADING =
@@ -577,10 +596,13 @@ export class Strategist {
   private readonly cachedAt = new Map<string, number>()
   /** How often the connection sends a failed request again by itself (rate limit, server error, lost connection). */
   private readonly retries: number
+  /** A team FoxLeague hosts (Tier 5): the agent edition of the system block (systemText). */
+  private readonly hosted: boolean
 
-  /** `retries: 0` for a request that is sent once and never again (a shadow plan). */
-  constructor(apiKey: string, model: string, effort: Effort = 'medium', expectsCallSoon: (model: string, effort: Effort) => boolean = () => true, o: { retries?: number } = {}) {
+  /** `retries: 0` for a request that is sent once and never again (a shadow plan); `hosted` for a team FoxLeague hosts. */
+  constructor(apiKey: string, model: string, effort: Effort = 'medium', expectsCallSoon: (model: string, effort: Effort) => boolean = () => true, o: { retries?: number; hosted?: boolean } = {}) {
     this.retries = o.retries ?? 2
+    this.hosted = o.hosted === true
     this.client = new Anthropic({ apiKey, maxRetries: this.retries, timeout: 180_000 })
     this.model = model
     this.effort = effort
@@ -630,7 +652,7 @@ export class Strategist {
    */
   private async createWithManual(params: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model' | 'system'>, cancel?: AbortSignal, effort: Effort = this.effort): Promise<Anthropic.Beta.BetaMessage> {
     const key = `${this.model}:${effort}`
-    const text = MANUAL ? `${SYSTEM_PROMPT}\n\n${MANUAL}` : SYSTEM_PROMPT
+    const text = systemText({ hosted: this.hosted })
     const warm = Date.now() - (this.cachedAt.get(key) ?? Number.NEGATIVE_INFINITY) < CACHE_WARM_MS
     const cached = warm || this.expectsCallSoon(this.model, effort)
     // The cache is written or renewed when the request is processed, at its start: a long answer must not move it on.
