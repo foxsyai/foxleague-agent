@@ -4,7 +4,7 @@
 // go to the backend, never a transaction. The teams' plans are spread over the window by a hash of the team.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nextPlanAt, planTeam, type HostDeps, type HostedBackend, type TeamState, type PlanReport } from '../../src/hosted/host.ts'
+import { nextPlanAt, planTeam, runDue, type HostDeps, type HostedBackend, type TeamState, type PlanReport } from '../../src/hosted/host.ts'
 import { HOSTED } from '../../src/hosted/constants.ts'
 import type { Plan, PlanOutcome } from '../../src/strategist/strategist.ts'
 import type { BudgetView } from '../../src/executor/budget.ts'
@@ -136,4 +136,27 @@ test('A2-7e plans are spread by team over the window, about 120 minutes apart, n
       assert.ok(gap >= HOSTED.tickMinutes - HOSTED.tickJitterMinutes && gap <= HOSTED.tickMinutes + HOSTED.tickJitterMinutes, `${id}: ${gap} minutes`)
     }
   }
+})
+
+test('A2-9 a tick plans the teams that are due, one at a time; one team\'s failure stops no other', async () => {
+  const w = world()
+  let snapshots = 0
+  const deps: HostDeps = {
+    ...w.deps,
+    snapshot: async (userId: number) => {
+      snapshots++
+      if (userId === 3) throw new Error('FoxLeague did not answer')
+      return w.deps.snapshot(userId)
+    },
+  }
+  const window: [number, number] = [6, 22]
+  const teams = [
+    { userId: 1, window, lastPlanAt: NOW.getTime() - 3 * H },
+    { userId: 2, window, lastPlanAt: NOW.getTime() - 10 * 60_000 },
+    { userId: 3, window, lastPlanAt: NOW.getTime() - 3 * H },
+  ]
+  const out = await runDue(deps, teams)
+  assert.deepEqual(out, { 1: 'planned', 3: 'failed' })
+  assert.equal(snapshots, 2, 'team 2 is not due')
+  assert.match(w.held.find(h => h.userId === 3)!.why, /the plan failed: FoxLeague did not answer/)
 })

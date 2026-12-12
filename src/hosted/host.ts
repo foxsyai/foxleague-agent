@@ -157,3 +157,29 @@ export function nextPlanAt(userId: number, lastPlanAt: number | null, window: [n
   if (next < end && insideActiveHours(window, new Date(next))) return next
   return firstOf(end)
 }
+
+/** A team the backend lists for a tick: its window and its last plan. */
+export interface DueTeam {
+  userId: number
+  window: [number, number]
+  lastPlanAt: number | null
+}
+
+/**
+ * One tick of the host: every listed team whose next plan is due is planned, one at a time (plans start by the clock
+ * only). A plan that fails is told to the backend and stops no other team's. The outcome of each team planned.
+ */
+export async function runDue(deps: HostDeps, teams: DueTeam[]): Promise<Record<number, TeamOutcome | 'failed'>> {
+  const out: Record<number, TeamOutcome | 'failed'> = {}
+  for (const t of teams) {
+    const now = deps.now().getTime()
+    if (nextPlanAt(t.userId, t.lastPlanAt, t.window, now) > now) continue
+    try {
+      out[t.userId] = await planTeam(deps, t.userId)
+    } catch (err) {
+      out[t.userId] = 'failed'
+      await deps.backend.held(t.userId, `the plan failed: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`).catch(() => undefined)
+    }
+  }
+  return out
+}
