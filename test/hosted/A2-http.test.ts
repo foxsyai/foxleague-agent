@@ -69,12 +69,12 @@ test('A2-3b every /api/admin path and every path off the list is refused before 
 
 test('A2-3c a listed route goes to FoxLeague with the agent token, and a redirect is never followed', async () => {
   const { api, sent } = client()
-  assert.deepEqual(await api.request('GET', '/api/config'), { ok: 1 })
+  assert.deepEqual(await api.request('GET', '/api/shop/status'), { ok: 1 })
   await api.request('GET', `/api/teams/${ADDRESS}`)
   await api.request('GET', '/api/tournaments?status=open&limit=50')
   await api.request('POST', '/api/teams/lineup', { lineup: [1, 2, 3], substitutes: [] })
   await api.request('POST', '/api/tournaments/4122/leave')
-  assert.deepEqual(sent.map(s => s.url), ['https://foxleague.test/api/config', `https://foxleague.test/api/teams/${ADDRESS}`, 'https://foxleague.test/api/tournaments?status=open&limit=50', 'https://foxleague.test/api/teams/lineup', 'https://foxleague.test/api/tournaments/4122/leave'])
+  assert.deepEqual(sent.map(s => s.url), ['https://foxleague.test/api/shop/status', `https://foxleague.test/api/teams/${ADDRESS}`, 'https://foxleague.test/api/tournaments?status=open&limit=50', 'https://foxleague.test/api/teams/lineup', 'https://foxleague.test/api/tournaments/4122/leave'])
   for (const s of sent) {
     assert.equal((s.init.headers as Record<string, string>).authorization, 'Bearer agent-token')
     assert.equal(s.init.redirect, 'error', 'a redirect could lead off the list')
@@ -98,4 +98,15 @@ test('A2-3e the base must be FoxLeague over https, or http on a name of the inte
   assert.throws(() => new HostedApi({ baseUrl: 'https://user:pw@foxleague.test', token: () => 't' }), /base/)
   assert.ok(new HostedApi({ baseUrl: 'http://backend:8080', token: () => 't' }))
   assert.ok(new HostedApi({ baseUrl: 'https://foxleague.ai', token: () => 't' }))
+})
+
+test('A2-3f GET /api/config, the one route FoxLeague answers without its envelope, gives its body; a failed status is no answer', async () => {
+  const settings = { registration_fee_wei: '5000000000000000000000', sync_cost_foxsy: 10 }
+  const ok = client(() => Response.json(settings))
+  assert.deepEqual(await ok.api.request('GET', '/api/config'), settings)
+  const failed = client(() => Response.json({ error: 'down' }, { status: 503 }))
+  await assert.rejects(failed.api.request('GET', '/api/config'), /unexpected answer/)
+  // Every other route keeps the envelope.
+  const bare = client(() => Response.json(settings))
+  await assert.rejects(bare.api.request('GET', '/api/shop/status'), /unexpected answer/)
 })

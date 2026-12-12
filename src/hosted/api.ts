@@ -80,6 +80,9 @@ const MATCHERS = HOSTED_ROUTES.map(r => {
   return { method, segments: path.split('/') }
 })
 
+/** Routes FoxLeague answers without its envelope (only GET /api/config): a 2xx answer's body is the data. */
+const RAW = new Set<string>(['GET /api/config'])
+
 /** A query: `key=value` pairs of letters, digits, `_`, `-` and `.`, at most 8 of them. */
 const QUERY = /^[A-Za-z0-9_]{1,40}=[A-Za-z0-9_.-]{0,80}(?:&[A-Za-z0-9_]{1,40}=[A-Za-z0-9_.-]{0,80}){0,7}$/
 
@@ -169,6 +172,11 @@ export class HostedApi {
       json = text ? JSON.parse(text) : null
     } catch {
       throw new HostedApiError(`unexpected answer from ${method} ${path} (HTTP ${res.status})`, res.status)
+    }
+    // A route without the envelope has only its status to say it failed: an error status is no answer of the route.
+    if (RAW.has(`${method} ${url.pathname}`)) {
+      if (res.status < 200 || res.status > 299 || json === null || typeof json !== 'object') throw new HostedApiError(`unexpected answer from ${method} ${path} (HTTP ${res.status})`, res.status)
+      return json as T
     }
     const env = json as { success?: unknown; data?: unknown; error?: unknown; code?: unknown } | null
     if (!env || typeof env !== 'object' || typeof env.success !== 'boolean') throw new HostedApiError(`unexpected answer from ${method} ${path} (HTTP ${res.status})`, res.status)
