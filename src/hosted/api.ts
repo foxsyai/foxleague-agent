@@ -83,8 +83,35 @@ const MATCHERS = HOSTED_ROUTES.map(r => {
 /** Routes FoxLeague answers without its envelope (only GET /api/config): a 2xx answer's body is the data. */
 const RAW = new Set<string>(['GET /api/config'])
 
-/** A query: `key=value` pairs of letters, digits, `_`, `-` and `.`, at most 8 of them. */
-const QUERY = /^[A-Za-z0-9_]{1,40}=[A-Za-z0-9_.-]{0,80}(?:&[A-Za-z0-9_]{1,40}=[A-Za-z0-9_.-]{0,80}){0,7}$/
+/**
+ * A query: at most 12 `key=value` pairs. A key is letters, digits and `_`. A value as sent is letters, digits, `_`,
+ * `.`, `,`, `-`, `+` and `%` with two hex digits; decoded it is letters, digits, `_`, `.`, `,`, `:`, `-` and spaces
+ * (an encoded time, a list of nonces), never a path.
+ */
+function queryOk(query: string): boolean {
+  const pairs = query.split('&')
+  if (pairs.length > 12) return false
+  return pairs.every(pair => {
+    const m = /^([A-Za-z0-9_]{1,40})=((?:[A-Za-z0-9_.,+-]|%[0-9A-Fa-f]{2}){0,200})$/.exec(pair)
+    if (!m) return false
+    let value: string
+    try {
+      value = decodeURIComponent(m[2]!.replace(/\+/g, ' '))
+    } catch {
+      return false
+    }
+    return /^[A-Za-z0-9_.,: -]*$/.test(value)
+  })
+}
+
+/** A query decoded, for the admin check; '' when it cannot be decoded (then queryOk refuses it). */
+function decodedQuery(query: string): string {
+  try {
+    return decodeURIComponent(query.replace(/\+/g, ' '))
+  } catch {
+    return ''
+  }
+}
 
 /** Throws HostedRouteRefused unless `method path` is a listed route with well-formed parameters. */
 export function checkRoute(method: string, path: string): void {
@@ -92,12 +119,12 @@ export function checkRoute(method: string, path: string): void {
     throw new HostedRouteRefused(`${method} ${path.slice(0, 120)}: ${why}`)
   }
   if (typeof path !== 'string' || !path.startsWith('/api/')) refuse('not a path of FoxLeague\'s API')
-  if (/admin/i.test(path)) refuse('an admin path is never the hosted agent\'s')
-  // Only plain characters: no encoding, no backslash, no fragment, no spaces, nothing a server could read another way.
-  if (!/^[A-Za-z0-9/_.?=&-]+$/.test(path)) refuse('characters a listed route never has')
   const [route, query, ...more] = path.split('?')
+  if (/admin/i.test(path) || (query !== undefined && /admin/i.test(decodedQuery(query)))) refuse('an admin path is never the hosted agent\'s')
   if (more.length) refuse('two queries')
-  if (query !== undefined && (method !== 'GET' || !QUERY.test(query))) refuse('a query of a shape the list does not take')
+  // Only plain characters in the route: no encoding, no backslash, no fragment, no spaces, nothing read another way.
+  if (!/^[A-Za-z0-9/_.-]+$/.test(route!)) refuse('characters a listed route never has')
+  if (query !== undefined && (method !== 'GET' || !queryOk(query))) refuse('a query of a shape the list does not take')
   const segments = route!.split('/')
   if (segments.some((s, i) => i > 0 && (s === '' || s === '.' || s === '..'))) refuse('an empty or dotted segment')
   const ok = MATCHERS.some(m => {

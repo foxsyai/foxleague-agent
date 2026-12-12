@@ -74,22 +74,37 @@ const PLAY_MATCH_TIMEOUT_MS = 95_000
 export const UPCOMING_LIMIT = 200
 export const UPCOMING_MAX_PAGES = 5
 
+/**
+ * A team FoxLeague hosts (Tier 5, src/hosted/fox.ts): its agent token instead of a wallet's login, a check of every
+ * call against its route list before it is sent, and no redirect followed. A self-hosted install passes none.
+ */
+export interface FoxLeagueHosting {
+  /** The team's agent token from FoxLeague's backend: sent where a wallet's session would be; nothing is signed. */
+  token: () => string | Promise<string>
+  /** Throws for a call the team may not make (method, then the path from /api with its query). */
+  guard: (method: string, path: string) => void
+}
+
 export class FoxLeague {
   private readonly base: string
   private readonly limiter: RateLimiter
   private readonly sessions = new Map<string, { token: string; at: number }>()
+  private readonly hosting: FoxLeagueHosting | undefined
 
-  constructor(baseUrl: string, rps: number) {
+  constructor(baseUrl: string, rps: number, hosting?: FoxLeagueHosting) {
     this.base = `${baseUrl}/api`
     this.limiter = new RateLimiter(rps, Math.max(2, Math.floor(rps)))
+    this.hosting = hosting
   }
 
   // ---- plumbing ----
 
   private async call<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; wallet?: AgentWallet; timeoutMs?: number; raw?: boolean; headers?: Record<string, string>; seen?: (headers: Headers) => void } = {}): Promise<T> {
+    // A hosted team's call is checked against its route list before anything is sent.
+    this.hosting?.guard(opts.method ?? 'GET', `/api${path}`)
     const doCall = async (): Promise<{ status: number; json: unknown }> => {
       const headers: Record<string, string> = { ...opts.headers }
-      if (opts.wallet) headers.authorization = `Bearer ${await this.token(opts.wallet)}`
+      if (opts.wallet) headers.authorization = `Bearer ${this.hosting ? await this.hosting.token() : await this.token(opts.wallet)}`
       try {
         return await requestJson<unknown>(this.limiter, `${this.base}${path}`, {
           method: opts.method,
@@ -98,6 +113,7 @@ export class FoxLeague {
           timeoutMs: opts.timeoutMs,
           // The headers of the answer read last: a 401 asked again gives those of the second answer.
           onHeaders: opts.seen,
+          ...(this.hosting ? { redirect: 'error' as const } : {}),
         })
       } catch (err) {
         // The auth extractor's 401 has a plain-text body, which requestJson reports as HttpError.
@@ -146,6 +162,8 @@ export class FoxLeague {
   private readonly lastLoginSecond = new Map<string, number>()
 
   private async login(wallet: AgentWallet): Promise<string> {
+    // A hosted team never signs in with its wallet: its route list has no login.
+    this.hosting?.guard('POST', '/api/auth/verify')
     let timestamp = Math.floor(Date.now() / 1000)
     const last = this.lastLoginSecond.get(wallet.address) ?? 0
     if (timestamp <= last) {

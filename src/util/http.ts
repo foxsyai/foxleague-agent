@@ -88,6 +88,8 @@ export interface RequestOptions {
   retries?: number
   /** Given the headers of the answer returned (FoxLeague's X-Total-Count of a paged list, R2M-3). */
   onHeaders?: (headers: Headers) => void
+  /** fetch's redirect mode; a hosted team's client sets 'error' (a redirect could lead off its route list). */
+  redirect?: 'follow' | 'error' | 'manual'
 }
 
 export async function requestJson<T>(limiter: RateLimiter, url: string, opts: RequestOptions = {}): Promise<{ status: number; json: T }> {
@@ -108,6 +110,7 @@ export async function requestJson<T>(limiter: RateLimiter, url: string, opts: Re
         },
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
         signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
+        ...(opts.redirect ? { redirect: opts.redirect } : {}),
       })
     } catch (err) {
       if (attempt < retries) {
