@@ -369,14 +369,15 @@ function levelLines(s: AgentSnapshot): string[] {
  * gap gives leaves room for that plan's actions to run (R74A-2). Without it (the CLI, the owner's chat) the longest
  * tick the settings allow is taken, the safe side.
  */
-export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {}): string {
+export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number; hosted?: boolean } = {}): string {
   const scout = (id: number) => {
     const r = (s.market.scouted ?? []).find(x => x.id === id)
     return r ? ` [rival ELO ${r.elo ?? 'unknown'}, lineup ${r.strength === null ? 'unknown' : r.strength} at full condition${r.formations === undefined ? '' : `, ${formationsText(r.formations)}`}]` : ''
   }
   const out: string[] = []
   const who = s.agent.index !== null ? agentName(s.agent.index) : 'watch'
-  out.push(`# ${who} ${s.agent.address} (shard ${s.agent.shard ?? '?'}) at ${s.takenAt}`)
+  // A team FoxLeague hosts is never named by its wallet in what goes to the model (plan of 2026-12-12, section 5.11).
+  out.push(o.hosted ? `# your team (shard ${s.agent.shard ?? '?'}) at ${s.takenAt}` : `# ${who} ${s.agent.address} (shard ${s.agent.shard ?? '?'}) at ${s.takenAt}`)
   out.push(`Game day resets ${s.gameDay.nextResetAt} (in ${s.gameDay.hoursToReset} h)`)
   if (s.chain) {
     const usd = s.prices ? ` (~$${(atomicToFloat(s.chain.egld) * s.prices.egldUsd).toFixed(2)} + ~$${(atomicToFloat(s.chain.foxsy) * s.prices.foxsyUsd).toFixed(2)})` : ''

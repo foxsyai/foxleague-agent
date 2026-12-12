@@ -1,0 +1,99 @@
+// The plan request of a team FoxLeague hosts (plan of 2026-12-12, sections 5.2 and 5.11, stream A-1). What goes to
+// Anthropic names no wallet: the team's own address is "your team" and any other address a rival wrote into a name or
+// a title is "a wallet". It holds no swap, no gas reserve and no setup budget (renderPlanRequest's hosted form), and
+// FoxLeague's fixed settings (settings.ts).
+//
+// Its size keeps every plan on Haiku 5.5's cheaper card (a prompt of 100,000 tokens or fewer). The request's share is
+// 30,000 tokens (edition.ts): the text of the manual pages that changed since the agents' copy fills only what the
+// share leaves (the last page kept is cut on whole characters, a page that would keep under 500 characters is left
+// out). A request over its share without any page is still sent while the whole prompt stays under 95,000 tokens; one
+// above that is never sent (HostedRequestTooLarge): no plan this tick, and the host says why.
+
+import { TOOLS, renderPlanRequest, systemText, type PlanInput } from '../strategist/strategist.ts'
+import { BYTES_PER_TOKEN, REQUEST_TOKENS_MAX } from '../strategist/edition.ts'
+import { shapePages, type PageText } from '../strategist/page-text.ts'
+import { cut } from '../util/text.ts'
+import { fixedHosted } from './settings.ts'
+
+/** The most tokens the whole prompt (system block, tools and request) may take: 5,000 under the card change. */
+export const HARD_TOTAL_TOKENS = 95_000
+/** The request's share, in bytes at 2.97 bytes a token. */
+const SHARE_BYTES = Math.floor(REQUEST_TOKENS_MAX * BYTES_PER_TOKEN)
+/** The shortest start of a changed page worth keeping. */
+const MIN_PAGE_CHARS = 500
+/** What the strategist adds after the request. */
+const CALL = '\n\nCall submit_plan now.'
+
+const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
+const tokensOf = (n: number) => Math.ceil(n / BYTES_PER_TOKEN)
+
+let system: number | undefined
+/** The tokens of the hosted system block and the tools, as the strategist sends them. */
+export function systemTokens(): number {
+  system ??= tokensOf(bytes(systemText({ hosted: true })) + bytes(JSON.stringify(TOOLS)))
+  return system
+}
+
+/** A request that would take the prompt over HARD_TOTAL_TOKENS: never sent. */
+export class HostedRequestTooLarge extends Error {}
+
+export interface HostedRequest {
+  text: string
+  bytes: number
+  /** Tokens of the whole prompt, estimated at 2.97 bytes a token. */
+  totalTokens: number
+  /** The changed pages whose text the request holds (the last one possibly cut). */
+  pagesKept: number
+  /** Over the request's share without any page: sent, and said to the Admin card. */
+  overShare: boolean
+}
+
+/** Any MultiversX address, also a part of one a rival wrote (erd1 and at least 6 of its characters). */
+const ANY_ADDRESS = /erd1[02-9ac-hj-np-z]{6,}/g
+
+/** The text with the team's own address as "your team" and any other address as "a wallet". */
+function scrub(text: string, own: string): string {
+  const named = own ? text.split(own).join('your team') : text
+  return named.replace(ANY_ADDRESS, 'a wallet')
+}
+
+/** The hosted request of a plan input. Throws HostedRequestTooLarge when it may not be sent. */
+export function renderHostedRequest(p: PlanInput): HostedRequest {
+  const input: PlanInput = { ...p, settings: fixedHosted(p.settings), dryRun: false }
+  const own = p.snapshot.agent.address
+  const render = (pages: PageText[]): string => scrub(renderPlanRequest({ ...input, watchPages: pages }, { hosted: true }), own)
+  let pages = shapePages(p.watchPages)
+  let text = render(pages)
+  while (bytes(text) > SHARE_BYTES && pages.length) {
+    const without = pages.slice(0, -1)
+    const textWithout = render(without)
+    if (bytes(textWithout) > SHARE_BYTES) {
+      pages = without
+      text = textWithout
+      continue
+    }
+    // The last page fits in part: the longest start of it that keeps the request within its share.
+    const last = pages[pages.length - 1]!
+    let lo = 0
+    let hi = last.text.length
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >>> 1
+      if (bytes(render([...without, { ...last, text: cut(last.text, mid) }])) <= SHARE_BYTES) lo = mid
+      else hi = mid
+    }
+    if (lo < MIN_PAGE_CHARS) {
+      pages = without
+      text = textWithout
+    } else {
+      pages = [...without, { ...last, text: cut(last.text, lo) }]
+      text = render(pages)
+    }
+    break
+  }
+  const size = bytes(text)
+  const totalTokens = systemTokens() + tokensOf(size + bytes(CALL))
+  if (totalTokens > HARD_TOTAL_TOKENS) {
+    throw new HostedRequestTooLarge(`the plan request is ${size} bytes, about ${totalTokens} tokens with the system block, more than ${HARD_TOTAL_TOKENS}: not sent, no plan this tick`)
+  }
+  return { text, bytes: size, totalTokens, pagesKept: shapePages(pages).length, overShare: size > SHARE_BYTES }
+}

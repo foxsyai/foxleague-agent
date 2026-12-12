@@ -478,6 +478,19 @@ function buyingPower(p: PlanInput): string {
 }
 
 /**
+ * What a team FoxLeague hosts can spend (Tier 5, plan of 2026-12-12): the FOXSY in the owner's wallet and nothing more.
+ * It never swaps and FoxLeague's relayer pays the network fees, so its EGLD buys nothing in a plan.
+ */
+function hostedFunds(p: PlanInput): string {
+  const s = p.snapshot
+  if (!s.chain) return 'FOXSY held: unknown (the wallet could not be read)'
+  const n = (x: number) => Math.round(x).toLocaleString('en-US')
+  const today = p.budget.remainingTodayUsd
+  const spends = s.prices && s.prices.foxsyUsd > 0 ? ` Today's $${today.toFixed(2)} left in the daily cap spends about ${n(today / s.prices.foxsyUsd)} FOXSY.` : ''
+  return `FOXSY held: ${n(atomicToFloat(s.chain.foxsy))} FOXSY in the owner's wallet. There are no swaps: an action that needs more FOXSY than this waits. The summary says what waits for FOXSY.${spends}`
+}
+
+/**
  * The owner's active hours (HOURS-2, 2026-11-27). A routine plan runs only inside them, but no plan was told which they
  * are: agent 5 guessed they began at the game day's reset (14:00 UTC), planned nothing from 06:00 to 14:00 UTC and
  * carried the guess from each plan to the next. Said in the request (the cached instructions stay byte-stable), with
@@ -506,7 +519,11 @@ export function activeHoursNote(p: PlanInput): string {
   return `## Active hours\nThe owner's active hours for this agent: ${window}.${state} Plans and their actions run only inside these hours; they end at ${hh(to)} UTC and an action that has not run by then waits for the next day's plans. ${reset}`
 }
 
-export function renderPlanRequest(p: PlanInput): string {
+/**
+ * The plan request. `hosted` (a team FoxLeague hosts, src/hosted/request.ts): no setup budget, no buying power through
+ * swaps, no gas reserve and the snapshot without the wallet's address; a self-hosted request is the same as before.
+ */
+export function renderPlanRequest(p: PlanInput, o: { hosted?: boolean } = {}): string {
   const b = p.budget
   // A shadow plan (kind "shadow": another model's proposal, never carried out) is no part of this agent's past. The
   // store's planHistory already leaves it out; here once more, so no caller can put one into a request.
@@ -517,11 +534,11 @@ export function renderPlanRequest(p: PlanInput): string {
     p.ownerRequest ? `## One-off request from the owner (do this if the rules and caps allow, nothing else)\n${p.ownerRequest}` : '',
     activeHoursNote(p),
     `## Budget (${p.dryRun ? 'dry-run ledger' : 'live ledger'}, game day ${b.gameDay})`,
-    `Today: $${b.spentTodayUsd.toFixed(2)} spent of $${b.dailyCapUsd.toFixed(2)}, $${b.remainingTodayUsd.toFixed(2)} left. Month ${b.month}: $${b.remainingMonthUsd.toFixed(2)} of $${b.monthlyBudgetUsd.toFixed(2)} left. Setup budget left: $${b.remainingSetupUsd.toFixed(2)} of $${b.setupBudgetUsd.toFixed(2)}.`,
+    `Today: $${b.spentTodayUsd.toFixed(2)} spent of $${b.dailyCapUsd.toFixed(2)}, $${b.remainingTodayUsd.toFixed(2)} left. Month ${b.month}: $${b.remainingMonthUsd.toFixed(2)} of $${b.monthlyBudgetUsd.toFixed(2)} left.${o.hosted ? '' : ` Setup budget left: $${b.remainingSetupUsd.toFixed(2)} of $${b.setupBudgetUsd.toFixed(2)}.`}`,
     `Per action: entry fee or stake at most ${p.settings.maxEntryFeeFoxsy} FOXSY, shop payment at most ${p.settings.maxShopPaymentFoxsy} FOXSY, bid at most ${p.settings.maxBidFoxsy} FOXSY, by rarity at most Common ${p.settings.maxBidCommonFoxsy}, Uncommon ${p.settings.maxBidUncommonFoxsy}, Rare ${p.settings.maxBidRareFoxsy}, Epic ${p.settings.maxBidEpicFoxsy}, Legendary ${p.settings.maxBidLegendaryFoxsy} (the owner's limits)${bidCeilings(p.snapshot)}, swap at most ${p.settings.maxSwapFoxsy} FOXSY. Round amounts for creating: Bronze ${p.settings.entryFeesBronze.length ? p.settings.entryFeesBronze.join('/') : 'off (this agent creates no Bronze tournaments)'}, Silver ${p.settings.entryFeesSilver.join('/')}, Gold ${p.settings.entryFeesGold.length ? p.settings.entryFeesGold.join('/') : 'off (this agent never creates or joins Gold tournaments or 1v1s)'}.`,
     `Counts at this level: paid training sessions at most ${p.settings.paidTrainingPerDay} a day, XP boosters ${p.settings.boostersPerWeek ? `at most ${p.settings.boostersPerWeek} a week` : 'none'}, Common packs ${p.settings.packsPerWeek ? `at most ${p.settings.packsPerWeek} a week` : 'none'}, medicine ${p.settings.medicineDaysPerWeek ? `at most ${p.settings.medicineDaysPerWeek} day${p.settings.medicineDaysPerWeek === 1 ? '' : 's'} a week over all cards` : 'none'} (the executor counts your own purchases of the last 7 days).`,
-    buyingPower(p),
-    `Gas reserve: ${p.settings.egldGasReserve} EGLD stays in the wallet for transaction fees; a swap may only spend the EGLD above it (plus its fee). WEGLD in the wallet is spent first, all of it if needed and with no reserve, whenever it covers the whole swap.`,
+    o.hosted ? hostedFunds(p) : buyingPower(p),
+    o.hosted ? '' : `Gas reserve: ${p.settings.egldGasReserve} EGLD stays in the wallet for transaction fees; a swap may only spend the EGLD above it (plus its fee). WEGLD in the wallet is spent first, all of it if needed and with no reserve, whenever it covers the whole swap.`,
     recent.some(r => OLD_SIBLING_RULE.test(r.summary))
       ? "## Earlier entries\nSome recent entries below cite a rule that kept this agent out of tournaments, 1v1s and auctions with the owner's other teams. The owner removed those rules (the first on 2026-09-30, the last on 2026-10-27): this agent plays as if it were alone, and the fair play section of your instructions says what holds now. Do not carry that reasoning forward: judge every tournament, 1v1 and auction on its merits."
       : '',
@@ -534,7 +551,7 @@ export function renderPlanRequest(p: PlanInput): string {
     SNAPSHOT_HEADING,
     '<<<SNAPSHOT',
     // The agent's tick: the first start of each free gap leaves room for this plan's actions to run (R74A-2).
-    renderDigest(p.snapshot, { tickMinutes: p.settings.tickMinutes }),
+    renderDigest(p.snapshot, { tickMinutes: p.settings.tickMinutes, hosted: o.hosted }),
     // FoxLeague's current text of the changed pages (MID-1): data inside the fence, after the snapshot; '' when none.
     changedPagesBlock(p.watchPages),
     'SNAPSHOT>>>',
