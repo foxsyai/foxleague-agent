@@ -3383,6 +3383,43 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Hosted mode for Tier 5, first steps (2026-12-12)
+
+The owner's plan of 12 Dec 2026 (Tier 5 of FoxLeague's subscriptions): FoxLeague runs this agent for a team and the
+player signs every payment in the browser (option B). Built overnight by Claude Opus 5.5 at extra-high effort on the
+branch `feat/hosted-tier5`, local commits only; not reviewed yet. Nothing runs it yet: no install path, service or
+command constructs anything under `src/hosted/`. A self-hosted install sends the same prompt and request as before
+(A1-3, A1-4, A2-6a, A2-6b). Every finding below has a test under `test/hosted/` that failed before its fix (the module
+did not exist yet or the measure was over), named in its commit.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| HOST-1 | design (cost) | Every plan was above 100,000 prompt tokens, so Claude Haiku 5.5 priced it on its dear card (five times the cheaper one): the cached block alone is 328,205 bytes, about 110,500 tokens at the measured 2.97 bytes a token | An agent edition of the block for hosted teams (`src/strategist/edition.ts`), made from `manual.md` and `prompt.ts` by lists with a reason for each entry: 162,227 bytes with the tools, about 54,600 tokens. A listed section that no longer exists fails A1-5b; 85 rule numbers stay pinned (A1-5, A1-6). The busiest fixture request is about 28,500 tokens (A1-7) |
+| HOST-2 | high (keys) | The modules a hosted plan needs loaded the key-reading `config.ts` and `store/secrets.ts`: `rules.ts` > `tx.ts` > `xexchange.ts` > `config.ts`. The snapshot loaded the swap module for the pool price | The contract addresses and gas limits moved to `src/chain/mainnet.ts`, the pool reads to `src/chain/pool.ts`, the swap transactions to `src/executor/swap-tx.ts` (re-exported where they were). A2-1 walks the run-time import graph of `src/hosted` and the shared modules and refuses every wallet, key, signing and swap module |
+| HOST-3 | design (cost) | A player's setting could change the model, the effort or the tick, the three things that set the AI cost | `src/hosted/constants.ts` (frozen) and `src/hosted/settings.ts`: a body naming a fixed value is refused; a level sets only money limits and counts; stored values are put back. `HostedPlanner` has no picker and refuses to ask when its model or effort changed (A2-2) |
+| HOST-4 | high (golden rule) | A hosted agent must never read an Admin route or anything off FoxLeague's documented list | `src/hosted/api.ts`: 30 documented reads and the 8 free moves of the agent token; every other path, any path naming admin, encoded or dotted segments, another host and odd queries are refused before anything is sent; a redirect is never followed (A2-3) |
+| HOST-5 | high (money) | A paid action proposed to a player could be signed after its deadline | `src/hosted/proposals.ts`: the executor's own rules and caps (same refusals), each paid proposal counted against the next, an expiry at most the deadline less 5 minutes, the next game-day reset or two ticks; an unread deadline or one within 5 minutes gives no proposal; never a swap or a registration (A2-4) |
+| HOST-6 | medium (cost) | A huge snapshot, retries or a bug could run a team's AI cost past its $10 | `src/hosted/meter.ts`: from the slow band ($10) one plan every 6 hours and no chat, from the stop band ($15) none; an unread spend gives no plan (A2-5) |
+| HOST-7 | medium (privacy, cost) | The request named the team's wallet; changed manual pages could add 60,000 bytes and cross the card change | `src/hosted/request.ts`: every address scrubbed ("your team", "a wallet"), no swap or gas lines, the pages fill only what the 30,000-token share leaves, a prompt over 95,000 tokens is never sent (A2-6) |
+| HOST-8 | medium | A plan must not run for a team that lost its right, nor sign anything | `src/hosted/host.ts` `planTeam`: the right is read again at plan time, the guards run before the model is asked, the proposals and usage go to the backend; plans are spread by a hash of the team inside the window (A2-7) |
+
+`test/console-1122/TEXT-3.test.ts` failed on c6ac220 and 3269aed for three sentences of the new code with a comma before
+"and" or "or"; fixed in 7365508.
+
+Stays open:
+- The snapshot of a hosted team: `takeSnapshot` still reads FoxLeague with a wallet's login. A reader over
+  `HostedApi` with the agent token (and public reads shared between teams) is the next step; until then `planTeam`
+  takes the snapshot from its caller.
+- Free moves through the routes with auto-approve. The backend's routes, relay and tray (streams A-3 to A-5).
+- The request's bytes a token are not measured (2.97 is the system block's). One free `count_tokens` read on testnet
+  confirms it; a request with many digits may hold more tokens than estimated.
+- The squad list has no cap: a wallet with many cards goes over the request's share (sent while under 95,000 tokens,
+  never above).
+- `cancel_listing` is never proposed: the snapshot holds no end of the team's own auctions, so its deadline is unread.
+- The pooled formation record and casual results across one owner's agents must become per team (plan section 5.9).
+- Hosted chat (10 a game day) and its metering are not built.
+- The adversarial audit before Tier 5 goes on sale.
+
 ## Starts offered that the create rule refuses (2026-12-10)
 
 The week of 2 to 9 Dec on the owner's 10 agents: about 50 creates of a tournament, all refused by the create's schedule
