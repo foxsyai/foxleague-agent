@@ -88,6 +88,11 @@ export interface ProposeInput {
   now: Date
   /** The fresh details the rules need for an action (a tournament, an auction, a quote), read by the host. */
   rules: (a: Action) => Omit<RulesContext, 'settings' | 'now'>
+  /**
+   * Set while the team's spend this game day and month cannot be read: why nothing that pays FOXSY is proposed (unknown
+   * is not zero; the caps cannot be applied to an unread spend). Free moves are proposed as usual.
+   */
+  paidRefusal?: string
 }
 
 const hm = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`
@@ -120,6 +125,11 @@ export function proposePlan(actions: PlannedAction[], input: ProposeInput): Prop
       refuse(`${action.type} is not an action of a team FoxLeague hosts`)
       continue
     }
+    // A kind that is always a transaction needs no fresh read to be refused while the spend is unread.
+    if (input.paidRefusal && SIGNED.has(action.type)) {
+      refuse(input.paidRefusal)
+      continue
+    }
     const snapshot = action.type === 'train' ? afterTraining(input.snapshot, sessions, slots) : input.snapshot
     const ctx = input.rules(action)
     const ticket = action.type === 'play_match' && ctx.rankedTicket && tickets ? { ...ctx.rankedTicket, tickets: Math.max(0, ctx.rankedTicket.tickets - tickets) } : ctx.rankedTicket
@@ -134,6 +144,10 @@ export function proposePlan(actions: PlannedAction[], input: ProposeInput): Prop
       continue
     }
     const signed = SIGNED.has(action.type) || verdict.foxsy > 0n
+    if (signed && input.paidRefusal) {
+      refuse(input.paidRefusal)
+      continue
+    }
     if (signed && !BACKEND_PAID_KINDS.has(action.type)) {
       refuse(`${action.type} would pay ${formatAtomic(verdict.foxsy, 2)} FOXSY: never a paid proposal of a team FoxLeague hosts`)
       continue

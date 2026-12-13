@@ -3454,6 +3454,27 @@ Stays open:
   alone, `uses` taken and never auto-approved, the token using a bought ticket or slot only for such an approved
   proposal, the shared strategy cases in its own tests.
 
+## The host process of hosted mode (2026-12-13)
+
+The pieces of the plan of 12 Dec 2026 that run hosted mode: the host process, the free moves with auto-approve, the
+hosted chat and the per-team records. Built by Claude Opus 5.5 at extra-high effort on `feat/hosted-tier5`, local
+commits only; not reviewed yet. Each row has a test under `test/hosted/` that failed before its fix, named in its
+commit. The backend's routes are FoxLeague's (next-foxleague `feat/subscriptions`, `agent_host.rs`).
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| HOST-11 | high (keys) | The host holds the Anthropic key and the service token: no log line, error or child process may carry them | `src/hosted/main.ts` and `process.ts` `readHostEnv`: both read from the environment only and checked before anything is built. A variable that is missing or of the wrong shape stops the process with exit code 1 and a message that names the variable, never a value. Both are taken out of `process.env` once read (A2-11a, A2-11b) |
+| HOST-12 | high | The service token opens every hosted team's settings and token mint: it must reach the backend's host routes only | `src/hosted/backend.ts`: the five host routes only (checked before anything is sent), the backend's origin only (https or http on a dotless name of the internal network, no path), no redirect followed, answers read with a size cap, a minted token of the expected shape only. AGENT_NOT_ACTING keeps the team out of the tick (A2-11c) |
+| HOST-13 | medium (privacy) | One tick reads many teams: one team's token or answer must never reach another; a public read made for each team multiplies the load on FoxLeague | A token is minted for each team at plan time (the mint is the backend's own check of the right) and its reads carry that token only. A GET without a token is made once a tick and each team gets its own copy; a read that fails is not kept. Every hosted team has the same route list, so a shared answer was checked for the same path (A2-11d) |
+| HOST-14 | high (money) | The backend serves no spend of the team's game day or month yet: a plan that took it for zero would pass every cap | Unknown is not zero: the plan sees a budget of nothing and every action that pays FOXSY is refused, with the reason in the team's own history; free moves still go (A2-11g) |
+| HOST-15 | medium | A failure of one team (a refused token, an unread snapshot, a backend error) could stop the tick; a plan could run on a blind snapshot | Each team is planned alone and its failure logged. A snapshot whose reads met a refused token, or with no team or lineup, asks nothing of the model. The fleet's day cap (or an unread one) stops new plans. When the host last asked for each team and the usage not yet recorded are kept in its store, so a restart keeps the schedule and the meter (A2-11e, A2-11f) |
+
+Stays open:
+- The backend serves no spend of the team (HOST-14) and no last-plan time (the host keeps its own); "held" has no
+  route, so it goes to the host's log, once for each new reason.
+- `widen_range` is refused for a hosted team: the host does not learn which of its creations went through, so none is
+  its own (`src/hosted/context.ts`). The player widens a range in the app.
+
 ## Starts offered that the create rule refuses (2026-12-10)
 
 The week of 2 to 9 Dec on the owner's 10 agents: about 50 creates of a tournament, all refused by the create's schedule

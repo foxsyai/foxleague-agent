@@ -66,7 +66,7 @@ function strategyOf(v: unknown): string {
 }
 
 /** The window of a start hour: 16 hours from it, ending at 24 rather than 0. */
-function windowFrom(start: number): [number, number] {
+export function windowFrom(start: number): [number, number] {
   return [start, (start + HOSTED.windowHours) % 24 || 24]
 }
 

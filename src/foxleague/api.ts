@@ -83,6 +83,11 @@ export interface FoxLeagueHosting {
   token: () => string | Promise<string>
   /** Throws for a call the team may not make (method, then the path from /api with its query). */
   guard: (method: string, path: string) => void
+  /**
+   * The public reads of one host tick, shared by every team of it (plan of 2026-12-12, section 5.2): a GET sent without
+   * the team's token is made once a tick and its answer given to each team that asks. A read that fails is not kept.
+   */
+  shared?: Map<string, Promise<unknown>>
 }
 
 export class FoxLeague {
@@ -99,7 +104,23 @@ export class FoxLeague {
 
   // ---- plumbing ----
 
-  private async call<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; wallet?: AgentWallet; timeoutMs?: number; raw?: boolean; headers?: Record<string, string>; seen?: (headers: Headers) => void } = {}): Promise<T> {
+  private call<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; wallet?: AgentWallet; timeoutMs?: number; raw?: boolean; headers?: Record<string, string>; seen?: (headers: Headers) => void } = {}): Promise<T> {
+    const shared = this.hosting?.shared
+    // A hosted tick's public read (no token, no headers of its own): once for every team of the tick.
+    if (!shared || opts.wallet || (opts.method ?? 'GET') !== 'GET' || opts.headers || opts.seen) return this.callOnce<T>(path, opts)
+    const key = `${opts.raw ? 'raw ' : ''}${path}`
+    // Each team gets its own copy: nothing one team's reading changes in an answer reaches another team.
+    const hit = shared.get(key)
+    if (hit) return hit.then(v => structuredClone(v) as T)
+    const read = this.callOnce<T>(path, opts)
+    shared.set(key, read)
+    read.catch(() => {
+      if (shared.get(key) === read) shared.delete(key)
+    })
+    return read.then(v => structuredClone(v))
+  }
+
+  private async callOnce<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; wallet?: AgentWallet; timeoutMs?: number; raw?: boolean; headers?: Record<string, string>; seen?: (headers: Headers) => void } = {}): Promise<T> {
     // A hosted team's call is checked against its route list before anything is sent.
     this.hosting?.guard(opts.method ?? 'GET', `/api${path}`)
     const doCall = async (): Promise<{ status: number; json: unknown }> => {

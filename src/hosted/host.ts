@@ -34,6 +34,8 @@ export interface TeamState {
   usage: PeriodUsage
   view: BudgetView
   history: ActivityRow[]
+  /** Set while the team's spend this game day and month cannot be read: nothing that pays FOXSY is proposed, and why. */
+  paidRefusal?: string
 }
 
 /** One AI call of a team, metered per team per paid period (the backend's POST /api/agent/host/usage). */
@@ -163,7 +165,7 @@ export async function planTeam(deps: HostDeps, userId: number): Promise<TeamOutc
   // The fresh details of each action, read before the rules run (the rules themselves read nothing).
   const contexts = new Map<Action, Omit<RulesContext, 'settings' | 'now'>>()
   for (const { action } of plan.actions) contexts.set(action, await deps.rules(snapshot, action))
-  const proposed = proposePlan(plan.actions, { snapshot, settings, view: team.view, prices: pricesOf(snapshot), planAt, now: deps.now(), rules: a => contexts.get(a) ?? {} })
+  const proposed = proposePlan(plan.actions, { snapshot, settings, view: team.view, prices: pricesOf(snapshot), planAt, now: deps.now(), rules: a => contexts.get(a) ?? {}, ...(team.paidRefusal ? { paidRefusal: team.paidRefusal } : {}) })
   await deps.backend.report(userId, {
     at: planAt,
     outcome,

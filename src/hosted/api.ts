@@ -137,6 +137,24 @@ export function checkRoute(method: string, path: string): void {
   if (!ok) refuse('not on the hosted agent\'s list of routes')
 }
 
+/**
+ * FoxLeague's origin from a base URL: https, or http on a name of the internal network (no dot), with no user, path,
+ * query or fragment. Throws otherwise, without repeating the URL (a base may carry a secret in its user part).
+ */
+export function hostedOrigin(baseUrl: string): string {
+  let u: URL
+  try {
+    u = new URL(baseUrl)
+  } catch {
+    throw new Error('the hosted API base is not a URL')
+  }
+  const internal = u.protocol === 'http:' && !u.hostname.includes('.')
+  if ((u.protocol !== 'https:' && !internal) || u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) {
+    throw new Error('the hosted API base must be an https origin with no path (http only on a name of the internal network)')
+  }
+  return u.origin
+}
+
 export interface HostedApiOptions {
   /** FoxLeague's origin: https, or http on a name of the internal network (no dot). No path, no user. */
   baseUrl: string
@@ -156,17 +174,7 @@ export class HostedApi {
   private readonly timeoutMs: number
 
   constructor(o: HostedApiOptions) {
-    let u: URL
-    try {
-      u = new URL(o.baseUrl)
-    } catch {
-      throw new Error('the hosted API base is not a URL')
-    }
-    const internal = u.protocol === 'http:' && !u.hostname.includes('.')
-    if ((u.protocol !== 'https:' && !internal) || u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) {
-      throw new Error('the hosted API base must be an https origin with no path (http only on a name of the internal network)')
-    }
-    this.origin = u.origin
+    this.origin = hostedOrigin(o.baseUrl)
     this.token = o.token
     this.limiter = new RateLimiter(o.rps ?? 5, Math.max(2, Math.floor(o.rps ?? 5)))
     this.fetcher = o.fetch ?? ((url, init) => fetch(url, init))
