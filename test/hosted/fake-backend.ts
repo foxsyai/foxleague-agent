@@ -33,11 +33,24 @@ export interface FakeTeam {
   shop?: unknown
 }
 
+/** A player's message to the manager as the backend's chat route (A-8, not built yet) would hand it to the host. */
+export interface FakeChat {
+  id: number
+  user_id: number
+  at: string
+  text: string
+  recent?: { from: 'player' | 'manager'; text: string }[]
+  /** The host's reply, once posted. */
+  reply?: unknown
+}
+
 export interface FakeWorld {
   sent: Sent[]
   teams: FakeTeam[]
   fleetCapReached: boolean
   chatEnabled: boolean
+  /** The players' messages; the route lists those without a reply. */
+  chat: FakeChat[]
   /** Answers of routes a test sets itself, by `METHOD path` (the path without the query). */
   routes: Map<string, (s: Sent) => { status?: number; body: unknown }>
   fetch: typeof fetch
@@ -119,6 +132,7 @@ export function fakeBackend(teams: FakeTeam[] = [{ user_id: 1, wallet: ADDR }]):
     teams,
     fleetCapReached: false,
     chatEnabled: false,
+    chat: [],
     routes: new Map(),
     calls: route => sent.filter(s => `${s.method} ${s.url.pathname}` === route),
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
@@ -185,6 +199,15 @@ export function fakeBackend(teams: FakeTeam[] = [{ user_id: 1, wallet: ADDR }]):
         if (s.method === 'POST' && url.pathname === '/api/agent/host/plans') {
           const n = (body as { proposals?: unknown[] })?.proposals?.length ?? 0
           return json({ success: true, data: { plan_id: 800 + world.calls('POST /api/agent/host/plans').length, proposal_ids: Array.from({ length: n }, (_, i) => 900 + i), auto_approved: 0, withdrawn: 0 } })
+        }
+        if (s.method === 'GET' && url.pathname === '/api/agent/host/chat') return json({ success: true, data: { messages: world.chat.filter(m => m.reply === undefined).map(({ reply: _, ...m }) => m) } })
+        const reply = /^\/api\/agent\/host\/chat\/(\d+)\/reply$/.exec(url.pathname)
+        if (s.method === 'POST' && reply) {
+          const m = world.chat.find(x => x.id === Number(reply[1]))
+          if (!m) return json({ success: false, error: 'No such message.' }, 404)
+          if (m.reply !== undefined) return json({ success: false, error: 'This message has its reply.', code: 'AGENT_CHAT_ANSWERED' }, 409)
+          m.reply = body
+          return json({ success: true, data: { id: m.id } })
         }
         if (s.method === 'POST' && /^\/api\/agent\/host\/proposals\/\d+\/outcome$/.test(url.pathname)) return json({ success: true, data: { id: Number(url.pathname.split('/')[5]), state: (body as { outcome?: string })?.outcome } })
         return json({ success: false, error: 'not found' }, 404)

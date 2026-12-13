@@ -43,7 +43,7 @@ export interface PlanBody {
 
 export interface UsageBody {
   user_id: number
-  kind: 'plan'
+  kind: 'plan' | 'chat'
   model: string
   effort: string
   input_tokens: number

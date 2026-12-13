@@ -3471,6 +3471,7 @@ commit. The backend's routes are FoxLeague's (next-foxleague `feat/subscriptions
 | HOST-16 | high (money) | A free move must never run without the player's approval (or auto-approve), never twice, never as a payment | `src/hosted/runner.ts`: only an approved free proposal the backend lists is run; every move of it carries `x-agent-proposal-id` (audit finding tier5-agent-10). The client of the team's reads names no proposal and refuses any move before it is sent (`fox.ts`). The action is parsed again; its kind must be a free move that has not expired; the same rules check it on a fresh snapshot: a move that would pay FOXSY or use up a good the player bought is reported refused (the backend does not say yet who approved it). The run is written down before the first move is sent; a run cut off is reported as unknown and never run again. One move a team a tick (A2-12a to A2-12e, A2-12i) |
 | HOST-17 | medium | A start answered "servers busy" or a lost answer could be pressed again blindly; a start that may have happened could be forgotten | Busy: no match started, the proposal stays approved and is pressed again on the next tick, three presses at most. A lost answer is read back (the active match, the team); a start whose read-back fails too counts as a start for the cooldowns and is reported, never pressed again. A casual test puts the team's own eleven back; a test that could not be put back is never pressed again (A2-12f to A2-12h) |
 | HOST-18 | design (keys) | The runner needs the executor's free-move plumbing; `executor.ts` signs | The busy check, the casual test's save and put-back and the read-backs after a lost answer moved unchanged to `src/executor/free-moves.ts`, which the executor imports: its tests stay green; hosted mode never loads `executor.ts` (A2-1) |
+| HOST-19 | medium (cost, privacy) | The hosted chat is an AI call a player starts: it must stay within 10 a game day, the bands and the fleet's cap; its request must name no wallet; an answer must change nothing by itself | `src/hosted/chat.ts`: at most 10 answers a 14:00 UTC game day for each team (fewer when the Admin band says fewer), counted before each call. Past the slow band, at the stop band and at the fleet's cap the player gets a fixed answer and no model is asked; with FoxLeague's chat switch off nothing is read. One call a message, metered as `chat`; usage the backend could not record holds the team's next message. Only `propose_strategy` is read, offered with Apply; a strategy over 1,500 characters by the backend's rule is not offered. No plan, proposal or move comes of a chat. The request is scrubbed like a plan's, with the team's data and the earlier lines framed as data. A reply is written down before it is sent; the model is never asked twice for one message (A2-13a to A2-13e) |
 
 Stays open:
 - The backend serves no spend of the team (HOST-14) and no last-plan time (the host keeps its own); "held" has no
@@ -3482,6 +3483,10 @@ Stays open:
   before the start, the team's own after it), the cancel also for leaving an own challenge.
 - The backend does not say who approved a proposal (the player's tap or auto-approve), so a move that would use up a
   held ranked ticket or a banked paid training slot is refused by the runner even after a tap.
+- The backend's chat route is stream A-8 and not built: the host is written against `GET /api/agent/host/chat` (the
+  messages without a reply, each with the team's recent lines) and `POST /api/agent/host/chat/{id}/reply` (the text,
+  the strategy offered or null, its changes, the usage row). The backend's own count must refuse the 11th message of a
+  game day when the player sends it; the host's count is the second gate.
 
 ## Starts offered that the create rule refuses (2026-12-10)
 

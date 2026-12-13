@@ -40,7 +40,7 @@ export interface TeamState {
 
 /** One AI call of a team, metered per team per paid period (the backend's POST /api/agent/host/usage). */
 export interface UsageReport {
-  kind: 'plan'
+  kind: 'plan' | 'chat'
   model: string
   effort: string
   inputTokens: number

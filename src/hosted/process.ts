@@ -22,6 +22,7 @@ import { gameDayKey } from '../executor/budget.ts'
 import { lastMatchStarts } from '../executor/match-starts.ts'
 import type { Chain } from '../chain/gateway.ts'
 import type { MatchFormations } from '../foxleague/types.ts'
+import type { HostedChatAnswer } from '../strategist/strategist.ts'
 import { takeSnapshot, type AgentSnapshot } from '../snapshot/snapshot.ts'
 import type { MarketSale } from '../snapshot/market.ts'
 import type { Store } from '../store/db.ts'
@@ -33,6 +34,8 @@ import { hostedRulesContext } from './context.ts'
 import { hostedFoxLeague, teamWallet } from './fox.ts'
 import { hostMemory, runDue, type HostDeps, type HostMemory, type HostedBackend, type PlanReport, type TeamOutcome, type TeamState, type UsageReport } from './host.ts'
 import { runApproved, type RunState } from './runner.ts'
+import { answerChats, type ChatOutcome } from './chat.ts'
+import { bandsOf, planGate } from './meter.ts'
 import { hostedSettings, windowFrom } from './settings.ts'
 
 /** How often the host looks for teams that are due (the schedule decides when each one plans). */
@@ -161,7 +164,8 @@ export interface HostWorld {
   /** FoxLeague's origin for the documented routes (the backend's own, on the internal network). */
   foxleagueUrl: string
   chain: Pick<Chain, 'account' | 'esdts' | 'egldUsd' | 'query'>
-  planner: HostDeps['planner']
+  /** The model: plans, and the chat when FoxLeague's chat switch is on (a planner without it answers no chat). */
+  planner: HostDeps['planner'] & { chatFromRequest?(request: string): Promise<HostedChatAnswer> }
   store: Store
   memory: HostMemory
   now(): Date
@@ -249,6 +253,8 @@ export interface TickReport {
   planned: Record<number, TeamOutcome | 'failed'>
   /** What became of each team's approved free proposals this tick, by proposal id; 'failed' when its run could not start. */
   moves?: Record<number, Record<number, RunState> | 'failed'>
+  /** What became of each player's message this tick, by message id. */
+  chats?: Record<number, ChatOutcome>
   /** Why no team was planned this tick, when none could be. */
   skipped?: string
 }
@@ -352,10 +358,38 @@ export async function hostTick(w: HostWorld): Promise<TickReport> {
       w.log(`team ${t.user_id}: its approved moves wait for the next tick (${err instanceof Error ? cut(err.message, 300) : String(err)})`)
     }
   }
+  // The players' messages next (with FoxLeague's chat switch on): they wait for an answer, the plans for the schedule.
+  let chats: TickReport['chats']
+  const chatter = w.planner.chatFromRequest ? { chatFromRequest: (r: string) => w.planner.chatFromRequest!(r) } : null
+  if (ents.chat_enabled && chatter) {
+    try {
+      chats = await answerChats({
+        backend: w.backend,
+        ents,
+        chatter,
+        snapshot: userId => snapshotOf(userId, false),
+        meter: t => {
+          const s = teamStateOf(t, ents, w)
+          const usd = s.usage.usd
+          if (t.stopped || !(typeof usd === 'number' && Number.isFinite(usd)) || usd >= bandsOf(s.bands).stopAfterUsd) return 'stopped'
+          return planGate(s.usage, s.bands, w.now().getTime()).chat && !t.slowed ? 'open' : 'slowed'
+        },
+        strategy: t => hostedSettings(teamStateOf(t, ents, w).settings).strategy,
+        memory: w.memory,
+        store: w.store,
+        now: () => w.now(),
+        log: line => w.log(line),
+      })
+    } catch (err) {
+      w.log(`the chat waits for the next tick (${err instanceof Error ? cut(err.message, 300) : String(err)})`)
+    } finally {
+      saveMemory(w.store, w.memory)
+    }
+  }
   if (ents.fleet_cap_reached) {
     w.log("the fleet reached its day's AI cap: no new plan until the day ends")
     saveMemory(w.store, w.memory)
-    return { planned: {}, moves, skipped: 'fleet cap' }
+    return { planned: {}, moves, ...(chats ? { chats } : {}), skipped: 'fleet cap' }
   }
   let planned: TickReport['planned'] = {}
   try {
@@ -364,7 +398,7 @@ export async function hostTick(w: HostWorld): Promise<TickReport> {
     saveMemory(w.store, w.memory)
   }
   for (const [id, outcome] of Object.entries(planned)) if (outcome === 'failed') tokens.drop(Number(id))
-  return { planned, moves }
+  return { planned, moves, ...(chats ? { chats } : {}) }
 }
 
 /** Ticks until `signal` ends it; a tick that throws is logged and the next one comes on time. */

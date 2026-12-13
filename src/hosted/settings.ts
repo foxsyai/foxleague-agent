@@ -59,7 +59,7 @@ const TRIM = new RegExp(`^${SPACE}+|${SPACE}+$`, 'g')
  * units, so a text with emoji the website took was refused on every tick and the team never got a plan). The shared
  * cases are test/hosted/strategy-cases.json. Throws otherwise.
  */
-function strategyOf(v: unknown): string {
+export function strategyOf(v: unknown): string {
   const text = typeof v === 'string' ? v.replace(TRIM, '') : ''
   if (typeof v !== 'string' || !text || [...v].length > HOSTED.strategyMaxChars) throw new Error(`strategy must be 1 to ${HOSTED.strategyMaxChars} characters`)
   return text

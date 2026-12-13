@@ -3,7 +3,7 @@
 // bytes). It offers no picker: nothing a player sets reaches the model, the effort or the room
 // (test/hosted/A2-fixed.test.ts).
 
-import { Strategist, roomFor, type PlanOutcome, type Plan } from '../strategist/strategist.ts'
+import { Strategist, roomFor, type HostedChatAnswer, type PlanOutcome, type Plan } from '../strategist/strategist.ts'
 import { HOSTED } from './constants.ts'
 
 /** The strategist's plan room at the fixed effort, checked against the constant when the module loads. */
@@ -23,5 +23,13 @@ export class HostedPlanner {
       throw new Error(`the hosted model or effort changed (${this.strategist.model} at ${this.strategist.effort}): nothing asked`)
     }
     return this.strategist.planFromRequest(request, cancel, HOSTED.effort)
+  }
+
+  /** One chat answer from a rendered request (src/hosted/chat.ts), with the same fixed model and effort as a plan. */
+  async chatFromRequest(request: string, cancel?: AbortSignal): Promise<HostedChatAnswer> {
+    if (this.strategist.model !== HOSTED.model || this.strategist.effort !== HOSTED.effort) {
+      throw new Error(`the hosted model or effort changed (${this.strategist.model} at ${this.strategist.effort}): nothing asked`)
+    }
+    return this.strategist.chatFromRequest(request, cancel)
   }
 }

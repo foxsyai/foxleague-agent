@@ -24,6 +24,9 @@ export const HOST_ROUTES = [
   'POST /api/agent/host/plans',
   'POST /api/agent/host/usage',
   'POST /api/agent/host/proposals/{id}/outcome',
+  // The hosted chat (stream A-8, not built yet in the backend): the shape the host is written against.
+  'GET /api/agent/host/chat',
+  'POST /api/agent/host/chat/{id}/reply',
 ] as const
 
 /** A refusal or an answer the backend's routes do not give: the call failed, nothing of it is data. */
@@ -78,6 +81,35 @@ export interface HostTeams {
   /** Teams of the answer left out for their shape, by position (never data of the team itself). */
   leftOut: number
 }
+
+/**
+ * A player's message to the team's manager that has no reply yet (GET /api/agent/host/chat, stream A-8). `recent`: the
+ * team's last lines of chat before it, oldest first. Its texts are the player's: data for the request, cut to size.
+ */
+export interface HostChatMessage {
+  id: number
+  user_id: number
+  at: string
+  text: string
+  recent: { from: 'player' | 'manager'; text: string }[]
+}
+
+/** The reply to one message (POST /api/agent/host/chat/{id}/reply): the strategy offered with Apply, or none. */
+export interface ChatReplyBody {
+  user_id: number
+  text: string
+  strategy: string | null
+  changes: string | null
+  /** The metered call it came from; null for a fixed answer (no model asked) or usage not recorded yet. */
+  usage_id: number | null
+}
+
+/** The most characters of a player's message the host reads, of each recent line, and of the recent lines. */
+export const CHAT_TEXT_MAX = 2_000
+const RECENT_TEXT_MAX = 1_000
+const RECENT_MAX = 6
+/** The most messages one read hands the host. */
+const INBOX_MAX = 200
 
 const ADDRESS = /^erd1[02-9ac-hj-np-z]{58}$/
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
@@ -215,10 +247,31 @@ export class HostBackendClient {
   }
 
   /** One metered AI call: the backend's row id. */
-  async postUsage(body: UsageBody | (Omit<UsageBody, 'kind'> & { kind: 'chat' })): Promise<{ usage_id: number }> {
+  async postUsage(body: UsageBody): Promise<{ usage_id: number }> {
     const d = await this.call<{ usage_id?: unknown }>('POST', '/api/agent/host/usage', body)
     if (!isId(d?.usage_id)) throw new HostBackendError('unexpected answer from POST /api/agent/host/usage', 200)
     return { usage_id: d.usage_id }
+  }
+
+  /** The players' messages without a reply yet, oldest first; a message of another shape is left out. */
+  async chatInbox(): Promise<HostChatMessage[]> {
+    const d = await this.call<{ messages?: unknown }>('GET', '/api/agent/host/chat')
+    if (!isObject(d) || !Array.isArray(d.messages)) throw new HostBackendError('unexpected answer from GET /api/agent/host/chat', 200)
+    const out: HostChatMessage[] = []
+    for (const m of d.messages.slice(0, INBOX_MAX)) {
+      if (!isObject(m) || !isId(m.id) || !isId(m.user_id) || typeof m.text !== 'string' || !m.text.trim()) continue
+      const recent = (Array.isArray(m.recent) ? m.recent : [])
+        .filter((r): r is { from: 'player' | 'manager'; text: string } => isObject(r) && (r.from === 'player' || r.from === 'manager') && typeof r.text === 'string')
+        .slice(-RECENT_MAX)
+        .map(r => ({ from: r.from, text: cut(r.text, RECENT_TEXT_MAX) }))
+      out.push({ id: m.id, user_id: m.user_id, at: typeof m.at === 'string' ? m.at : '', text: cut(m.text, CHAT_TEXT_MAX), recent })
+    }
+    return out
+  }
+
+  /** The manager's reply to one message. AGENT_CHAT_ANSWERED: it has its reply already. */
+  async postChatReply(id: number, body: ChatReplyBody): Promise<void> {
+    await this.call('POST', `/api/agent/host/chat/${id}/reply`, body)
   }
 
   /** An approved proposal carried out (`done`) or not (`refused`, with why, at most 500 characters). */

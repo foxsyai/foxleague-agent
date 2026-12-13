@@ -64,7 +64,7 @@ const ANY_ADDRESS = /erd1[02-9ac-hj-np-z]{6,}/gi
  * The text with the team's own address and its own user id as "your team", and any other address as "a wallet". The
  * user id leads to the wallet through FoxLeague's public data; the plan needs only to know a line is the team's.
  */
-function scrub(text: string, own: { address: string; userId: number | null }): string {
+export function scrub(text: string, own: { address: string; userId: number | null }): string {
   // An address is letters and digits only; anything else would be read as a pattern.
   const address = own.address.replace(/[^0-9a-z]/gi, '')
   const named = address ? text.replace(new RegExp(address, 'gi'), 'your team') : text
