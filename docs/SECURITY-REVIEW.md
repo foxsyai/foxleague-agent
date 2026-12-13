@@ -3415,11 +3415,44 @@ Stays open:
 - The request's bytes a token are not measured (2.97 is the system block's). One free `count_tokens` read on testnet
   confirms it; a request with many digits may hold more tokens than estimated.
 - The squad list has no cap: a wallet with many cards goes over the request's share (sent while under 95,000 tokens,
-  never above).
+  never above). Closed on 2026-12-13 (tier5-agent-11 below).
 - `cancel_listing` is never proposed: the snapshot holds no end of the team's own auctions, so its deadline is unread.
 - The pooled formation record and casual results across one owner's agents must become per team (plan section 5.9).
 - Hosted chat (10 a game day) and its metering are not built.
 - The adversarial audit before Tier 5 goes on sale.
+
+## FoxLeague's grand audit, the hosted half (2026-12-13)
+
+FoxLeague's grand audit of 13 Dec 2026 (Claude Fable 5.2 at high effort, read-only auditors with a verifier for each
+finding) read `feat/hosted-tier5` at 39143f9 together with the backend's half (next-foxleague `feat/subscriptions` at
+5fc7288fd). The findings below live in this repository; fixed by Claude Opus 5.5 on the same branch, local commits
+only, one finding a commit with a test that failed before its fix. Nothing runs `src/hosted/` yet.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| tier5-agent-2 | medium | A last plan just after the window closed (a late host tick at 22:01), a night catch-up or a moved window pointed at the window after the next one: 13 Dec had no plan at all. A due time of a window already over planned a team at 23:30, outside its window | `nextPlanAt` reads the window at the next time, never at the last plan; a due time of an ended window is not carried into a later one; `runDue` plans only inside the window (A2-7f) |
+| tier5-agent-3 | medium | An AI call that failed after the model answered (a fresh read, the rules, the report) was never metered; the team was due again on every host tick | The usage goes to the backend in its own call right after the model answered and the plan names its row. The host remembers when it asked, so a failed plan waits for the schedule. Usage the backend could not record is kept and recorded on a later tick, with no new plan for the team until it is (A2-7g, A2-7h) |
+| tier5-agent-11 | low | A team with a large collection was over the hard size on every tick and never got a plan | Over 95,000 tokens the squad list keeps the most reserves that fit, strongest first; one line says how many are left out; the eleven and the bench always stay (A2-6g) |
+| tier5-agent-4 | medium | With the levels live and no ticket held, a ranked start became a signed payment of a ticket; the backend has no paid `play_match` and refused the whole plan for it | A ranked start that needs a ticket bought is refused alone (decision D29: a hosted team buys none). A signed proposal is only ever of a kind the backend takes as paid, pinned against its `spend_of` (A2-4f, A2-4g) |
+| crafted-6 | low | Play and Train used goods the player bought (a held ranked ticket, a banked paid training slot) as free moves, auto-approved when the player turned auto-approve on | Such a proposal names the good (`uses`) and waits for the player's own tap, never auto-approve. The plan's own sessions and ranked starts count against the free sessions, the slots and the tickets of the next (A2-4h) |
+| tier5-agent-8 | low | The website counts the strategy in characters and trims it as Rust does; the host counted UTF-16 units. A text with emoji the website took was refused on every tick | `hostedSettings` applies the backend's rule: code points before the trim, Rust's trim. The shared cases are `test/hosted/strategy-cases.json` (A2-2f) |
+| privacy-9 | info | The request left the wallet address out but carried the team's name and user id, the account nonce, the shard and the exact balances; an address in capitals passed the scrub | The hosted digest says "Your team", drops the nonce, the shard and the EGLD and WEGLD balances and gives the FOXSY in whole tokens. A line with the team's own user id says "your team". Every address is scrubbed in any case (A2-6h) |
+| tier5-agent-14 | info | The host's units (atomic FOXSY, an expiry time, USD) are not the backend's (whole FOXSY, minutes, micro-USD). One proposal the backend would not write refuses the whole plan there | `src/hosted/backend-body.ts` makes both bodies in the backend's units; a proposal it would refuse stays out with its reason; an unknown cost is never zero. `test/hosted/backend-bodies.json` pins them for the backend's tests (A2-10a, A2-10b) |
+
+Stays open:
+- The HTTP adapter of `HostedBackend` is not written. The backend serves no last-plan time, budget view, history or
+  `held` route yet (tier5-agent-14, point 1); its last-plan time must be the last time a plan was asked (its newest
+  plan usage row), so a host restart keeps the schedule.
+- No proposal carries a transaction: every paid proposal is refused at prepare until the host builds the unsigned
+  transactions (point 2).
+- The backend's plan body has no field for the plan's refused actions: the player does not see them.
+- Free moves are not carried out yet. The runner that does must check again at run time whether a session or a start
+  would use a bought good. It runs a `uses` proposal only after the player's own tap.
+- Per-team formation records and casual results, hosted chat, "Plan now" and the digest hours (point 5).
+- The policy text says "no wallet address, email or IP", never anonymity: the ELO and the record stay (privacy-9).
+- The backend's half of tier5-agent-4, crafted-6 and tier5-agent-8 is FoxLeague's: one invalid proposal refused
+  alone, `uses` taken and never auto-approved, the token using a bought ticket or slot only for such an approved
+  proposal, the shared strategy cases in its own tests.
 
 ## Starts offered that the create rule refuses (2026-12-10)
 
