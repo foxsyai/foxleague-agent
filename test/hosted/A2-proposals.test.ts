@@ -181,3 +181,28 @@ test('A2-4h a free move that uses a good the player bought (a held ranked ticket
   assert.ok(sessions.slice(0, 3).every(s => s.ok && !s.proposal.signed && s.proposal.priceFoxsy === 0n))
   assert.match((sessions[3] as { refusal: string }).refusal, /daily training exhausted/)
 })
+
+test('A2-4i medicine is never proposed for a hosted team until Tier 5\'s allowances exist, even where the rules would pay it (D29); other Shop buys stay paid proposals', () => {
+  // An injured card, a medicine count left this week and FoxLeague's own quote for exactly 2 days: the self-hosted
+  // executor's rules pay it. The backend's tray takes any `buy` as a paid kind (limits.rs spend_of), so the host itself
+  // must leave medicine out: D29 keeps it in the Shop of the app until the allowances make it free there.
+  const i = input(null)
+  i.snapshot.players = i.snapshot.players.map(p => (p.nonce === 12 ? { ...p, injuredUntil: new Date(NOW.getTime() + 3 * 24 * H).toISOString() } : p))
+  const quote = { player_nonce: 12, injured_until: new Date(NOW.getTime() + 3 * 24 * H).toISOString(), served_until: NOW.toISOString(), price_per_day: 100, max_days: 2, days_paid: 2, cost_foxsy: 200, full_cost_foxsy: 200, discount_bp: 0 }
+  const medicine: Action = { type: 'buy', product: 'medicine', player_nonces: [12], quantity: 2 }
+  const ctx = { medicineDaysThisWeek: 0, medicineQuote: quote } as Omit<RulesContext, 'settings' | 'now'>
+  const verdict = checkAction(medicine, i.snapshot, { ...ctx, settings: fixedHosted(i.settings), now: NOW } as RulesContext)
+  assert.ok(verdict.ok, `the rules alone would pay it: ${show(verdict)}`)
+  const withQuote: ProposeInput = { ...i, rules: (a: Action) => (a.type === 'buy' && a.product === 'medicine' ? ctx : i.rules(a)) }
+  const [r] = proposePlan([{ action: medicine, reason: 'a starter out for the final' }], withQuote)
+  assert.ok(r && !r.ok, show(r))
+  assert.match(r.refusal, /medicine is not proposed for a team FoxLeague hosts .*D29/)
+  // Refused before anything is read for it: no quote, no count, the same refusal.
+  const [blind] = proposePlan([{ action: medicine, reason: 'r' }], input(null))
+  assert.ok(blind && !blind.ok && /D29/.test(blind.refusal), show(blind))
+  // A condition recovery for a tired card is still a paid proposal the player signs.
+  const tired = input(null)
+  tired.snapshot.players = tired.snapshot.players.map(p => (p.nonce === 12 ? { ...p, condition: 60 } : p))
+  const [recovery] = proposePlan([{ action: { type: 'buy', product: 'condition_recovery', player_nonces: [12] }, reason: 'r' }], tired)
+  assert.ok(recovery && recovery.ok && recovery.proposal.signed, show(recovery))
+})

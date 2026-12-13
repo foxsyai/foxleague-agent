@@ -37,6 +37,13 @@ export const SIGNED: ReadonlySet<ActionType> = new Set<ActionType>(['sync', 'buy
  */
 export const BACKEND_PAID_KINDS: ReadonlySet<ActionType> = new Set<ActionType>([...SIGNED, 'join_tournament'])
 
+/**
+ * Medicine stays out of a hosted team's plans until Tier 5's allowances exist (decision D29, the open point of A-2's D9):
+ * the backend's tray takes any `buy` as a paid kind, so the host itself leaves it out. The player buys medicine in the
+ * Shop of the app. A ranked ticket is never bought either (the ranked start that would buy one is refused below).
+ */
+export const MEDICINE_REFUSAL = 'medicine is not proposed for a team FoxLeague hosts until Tier 5\'s allowances exist (decision D29): the owner buys it in the Shop of the app'
+
 /** Whether an action is counted per game day (FoxLeague's daily allowances): its proposal ends at the next reset. */
 function perGameDay(a: Action): boolean {
   return a.type === 'play_match' || a.type === 'train' || (a.type === 'buy' && a.product === 'training_slot')
@@ -123,6 +130,10 @@ export function proposePlan(actions: PlannedAction[], input: ProposeInput): Prop
     }
     if (NOT_HOSTED.has(action.type)) {
       refuse(`${action.type} is not an action of a team FoxLeague hosts`)
+      continue
+    }
+    if (action.type === 'buy' && action.product === 'medicine') {
+      refuse(MEDICINE_REFUSAL)
       continue
     }
     // A kind that is always a transaction needs no fresh read to be refused while the spend is unread.
