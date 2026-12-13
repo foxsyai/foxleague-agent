@@ -376,10 +376,14 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number; hosted
   }
   const out: string[] = []
   const who = s.agent.index !== null ? agentName(s.agent.index) : 'watch'
-  // A team FoxLeague hosts is never named by its wallet in what goes to the model (plan of 2026-12-12, section 5.11).
-  out.push(o.hosted ? `# your team (shard ${s.agent.shard ?? '?'}) at ${s.takenAt}` : `# ${who} ${s.agent.address} (shard ${s.agent.shard ?? '?'}) at ${s.takenAt}`)
+  // A team FoxLeague hosts is never named by its wallet in what goes to the model (plan of 2026-12-12, section 5.11),
+  // nor by what leads to it (privacy-9): no shard, account nonce, EGLD or WEGLD balance (it pays no gas and swaps
+  // nothing), team name or user id. What the plan needs stays: the whole FOXSY it can spend, its cards, its ELO.
+  out.push(o.hosted ? `# your team at ${s.takenAt}` : `# ${who} ${s.agent.address} (shard ${s.agent.shard ?? '?'}) at ${s.takenAt}`)
   out.push(`Game day resets ${s.gameDay.nextResetAt} (in ${s.gameDay.hoursToReset} h)`)
-  if (s.chain) {
+  if (s.chain && o.hosted) {
+    out.push(`Wallet: ${formatAtomic(s.chain.foxsy, 0)} FOXSY, ${s.chain.nftCount} cards`)
+  } else if (s.chain) {
     const usd = s.prices ? ` (~$${(atomicToFloat(s.chain.egld) * s.prices.egldUsd).toFixed(2)} + ~$${(atomicToFloat(s.chain.foxsy) * s.prices.foxsyUsd).toFixed(2)})` : ''
     out.push(`Wallet: ${formatAtomic(s.chain.egld, 4)} EGLD, ${formatAtomic(s.chain.foxsy, 2)} FOXSY, ${formatAtomic(s.chain.wegld, 4)} WEGLD, ${s.chain.nftCount} cards, nonce ${s.chain.nonce}${usd}`)
   }
@@ -392,7 +396,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number; hosted
     )
   } else if (s.profile) {
     const p = s.profile
-    out.push(`Team "${txt(p.team_name, 20)}" (user ${p.id}): ELO ${p.elo_rating} ${word(p.league)}, W/D/L ${p.matches_won}/${p.matches_drawn}/${p.matches_lost}, tournament wins ${p.tournament_wins}, ${p.player_count} cards`)
+    out.push(`${o.hosted ? 'Your team' : `Team "${txt(p.team_name, 20)}" (user ${p.id})`}: ELO ${p.elo_rating} ${word(p.league)}, W/D/L ${p.matches_won}/${p.matches_drawn}/${p.matches_lost}, tournament wins ${p.tournament_wins}, ${p.player_count} cards`)
   }
   if (s.team) out.push(s.team.hidden ? 'Formation and lineup: not public (FoxLeague shows them to the team itself only)' : `Formation ${word(s.team.formation)}; XI ${s.team.lineup.join(',')}; bench ${s.team.substitutes.join(',')}`)
   const misfit = s.team && !s.team.hidden && s.players.length ? lineupPositionsOk(s, s.team.formation, s.team.lineup) : null

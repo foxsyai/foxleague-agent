@@ -54,19 +54,28 @@ export interface HostedRequest {
   cardsLeftOut: number
 }
 
-/** Any MultiversX address, also a part of one a rival wrote (erd1 and at least 6 of its characters). */
-const ANY_ADDRESS = /erd1[02-9ac-hj-np-z]{6,}/g
+/**
+ * Any MultiversX address, also a part of one a rival wrote (erd1 and at least 6 of its characters), in any case: an
+ * address in capitals is valid bech32 too (privacy-9).
+ */
+const ANY_ADDRESS = /erd1[02-9ac-hj-np-z]{6,}/gi
 
-/** The text with the team's own address as "your team" and any other address as "a wallet". */
-function scrub(text: string, own: string): string {
-  const named = own ? text.split(own).join('your team') : text
-  return named.replace(ANY_ADDRESS, 'a wallet')
+/**
+ * The text with the team's own address and its own user id as "your team", and any other address as "a wallet". The
+ * user id leads to the wallet through FoxLeague's public data; the plan needs only to know a line is the team's.
+ */
+function scrub(text: string, own: { address: string; userId: number | null }): string {
+  // An address is letters and digits only; anything else would be read as a pattern.
+  const address = own.address.replace(/[^0-9a-z]/gi, '')
+  const named = address ? text.replace(new RegExp(address, 'gi'), 'your team') : text
+  const unnamed = Number.isSafeInteger(own.userId) ? named.replace(new RegExp(`\\buser ${own.userId}\\b`, 'g'), 'your team') : named
+  return unnamed.replace(ANY_ADDRESS, 'a wallet')
 }
 
 /** The hosted request of a plan input. Throws HostedRequestTooLarge when it may not be sent. */
 export function renderHostedRequest(p: PlanInput): HostedRequest {
   const input: PlanInput = { ...p, settings: fixedHosted(p.settings), dryRun: false }
-  const own = p.snapshot.agent.address
+  const own = { address: p.snapshot.agent.address, userId: p.snapshot.profile?.id ?? null }
   const render = (pages: PageText[]): string => scrub(renderPlanRequest({ ...input, watchPages: pages }, { hosted: true }), own)
   let pages = shapePages(p.watchPages)
   let text = render(pages)

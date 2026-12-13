@@ -8,7 +8,7 @@ import { renderPlanRequest } from '../../src/strategist/strategist.ts'
 import { BYTES_PER_TOKEN, REQUEST_TOKENS_MAX } from '../../src/strategist/edition.ts'
 import { HARD_TOTAL_TOKENS, HostedRequestTooLarge, renderHostedRequest, systemTokens } from '../../src/hosted/request.ts'
 import { busyPlanInput } from './busy-team.ts'
-import { card } from '../fixtures.ts'
+import { OTHER, card } from '../fixtures.ts'
 
 const ADDRESS = /erd1[02-9ac-hj-np-z]{58}/
 const SHARE = Math.floor(REQUEST_TOKENS_MAX * BYTES_PER_TOKEN)
@@ -24,7 +24,7 @@ test('A2-6a no wallet address in a hosted request: the team is "your team"', () 
   const r = renderHostedRequest(p)
   assert.doesNotMatch(r.text, ADDRESS)
   assert.ok(!r.text.includes(own.slice(0, 12)), 'not even a part of it')
-  assert.match(r.text, /^# your team \(shard \d\) at /m)
+  assert.match(r.text, /^# your team at /m)
 })
 
 test('A2-6b a hosted request has no swap, no gas reserve and no setup budget: what it holds is what it can spend', () => {
@@ -91,4 +91,31 @@ test('A2-6g a collector\'s squad is shortened, weakest reserves first, and still
   assert.match(r.text, new RegExp(`^Squad \\(${p.snapshot.players.length - r.cardsLeftOut} listed of ${p.snapshot.players.length};`, 'm'))
   // The wallet's and the team's card counts stay the real ones.
   assert.match(r.text, new RegExp(`${p.snapshot.profile!.player_count} cards`))
+})
+
+test('A2-6h a hosted request names neither the team nor its account, and an address in any case is scrubbed (privacy-9)', () => {
+  const p = busyPlanInput()
+  const own = p.snapshot.agent.address
+  const id = p.snapshot.profile!.id
+  const name = p.snapshot.profile!.team_name!
+  // The owner wrote addresses in capitals into the strategy (valid bech32 too).
+  p.settings = { ...p.settings, strategy: `Never challenge ${own.toUpperCase()} or ${OTHER.toUpperCase()}.` }
+  // The team's own open challenge in the list, and a rival's challenge aimed at the team.
+  p.snapshot.market.openChallenges[0]!.creator_user_id = id
+  p.snapshot.market.openChallenges[1]!.target_user_id = id
+  const r = renderHostedRequest(p)
+  assert.doesNotMatch(r.text, /erd1[02-9ac-hj-np-z]{6,}/i, 'no address, in any case')
+  assert.doesNotMatch(r.text, new RegExp(`\\buser ${id}\\b`), 'not the team\'s own user id')
+  assert.ok(!r.text.includes(name), 'not the team\'s name')
+  assert.doesNotMatch(r.text, /\bnonce \d/, 'not the account nonce')
+  assert.doesNotMatch(r.text, /\bshard\b/i, 'not the shard')
+  assert.doesNotMatch(r.text, /\d EGLD,|WEGLD/, 'not the EGLD and WEGLD balances (no gas, no swap)')
+  // What the plan needs stays: the ELO, the FOXSY it can spend, its cards, which challenge is its own.
+  assert.match(r.text, /^Your team: ELO \d+/m)
+  assert.match(r.text, /FOXSY held: [\d,]+ FOXSY/)
+  assert.match(r.text, /creator your team/)
+  assert.match(r.text, /targets your team/)
+  // A self-hosted request is as before.
+  const plain = renderPlanRequest(busyPlanInput())
+  assert.ok(plain.includes(`(user ${id})`) && plain.includes(name))
 })
