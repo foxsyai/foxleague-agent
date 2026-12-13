@@ -4,7 +4,10 @@
 // executor's own words. The expiry is the earliest of the action's deadline less 5 minutes (the executor's own margin),
 // the next game-day reset for an item counted per game day, and two ticks after its plan. A deadline the snapshot
 // cannot read gives no proposal (unknown is not none), nor does one within 5 minutes. A swap or a registration is
-// never a hosted team's. FoxLeague's backend checks each proposal again on fresh state before the player signs.
+// never a hosted team's, nor is buying a ranked ticket (decision D29: the Shop is off the agent token and a ticket is
+// no paid kind of the tray). A signed proposal is only ever of a kind the backend takes as paid (BACKEND_PAID_KINDS):
+// one other refused proposal made the backend refuse the whole plan (tier5-agent-4). FoxLeague's backend checks each
+// proposal again on fresh state before the player signs.
 
 import type { Action, ActionType, PlannedAction } from '../executor/actions.ts'
 import { checkAction, type RulesContext } from '../executor/rules.ts'
@@ -13,6 +16,7 @@ import { capRefusal, costUsd, type BudgetView, type Prices } from '../executor/b
 import type { AgentSnapshot } from '../snapshot/snapshot.ts'
 import type { AgentSettings } from '../store/settings.ts'
 import type { SpendCategory } from '../store/db.ts'
+import { formatAtomic } from '../util/encoding.ts'
 import { HOSTED } from './constants.ts'
 import { fixedHosted } from './settings.ts'
 
@@ -23,7 +27,13 @@ export const EXPIRY_MARGIN_MS = 5 * 60_000
 export const NOT_HOSTED: ReadonlySet<ActionType> = new Set<ActionType>(['swap_egld_for_foxsy', 'register'])
 
 /** Actions that are a transaction the player signs, whatever they cost (the rest are free moves on the agent token). */
-const SIGNED: ReadonlySet<ActionType> = new Set<ActionType>(['sync', 'buy', 'claim_refund', 'fuse', 'bid', 'list_card', 'cancel_listing', 'fusion_cooldown_waiver', 'fusion_match_waiver', 'create_challenge', 'create_tournament'])
+export const SIGNED: ReadonlySet<ActionType> = new Set<ActionType>(['sync', 'buy', 'claim_refund', 'fuse', 'bid', 'list_card', 'cancel_listing', 'fusion_cooldown_waiver', 'fusion_match_waiver', 'create_challenge', 'create_tournament'])
+
+/**
+ * The kinds FoxLeague's backend takes as a paid proposal (next-foxleague, backend/src/agent/limits.rs `spend_of`):
+ * every other paid kind is refused by POST /api/agent/host/plans. A paid join is the one kind signed only with a fee.
+ */
+export const BACKEND_PAID_KINDS: ReadonlySet<ActionType> = new Set<ActionType>([...SIGNED, 'join_tournament'])
 
 /** Whether an action is counted per game day (FoxLeague's daily allowances): its proposal ends at the next reset. */
 function perGameDay(a: Action): boolean {
@@ -91,6 +101,16 @@ export function proposePlan(actions: PlannedAction[], input: ProposeInput): Prop
       refuse(verdict.refusal ?? 'refused')
       continue
     }
+    // A ranked game whose ticket would be bought first: the self-hosted executor pays it, a hosted team never does.
+    if (action.type === 'play_match' && verdict.facts.ticket === 'buy') {
+      refuse('no ranked ticket held: a team FoxLeague hosts buys none (the owner buys tickets in the Shop of the app; the next plan can use one)')
+      continue
+    }
+    const signed = SIGNED.has(action.type) || verdict.foxsy > 0n
+    if (signed && !BACKEND_PAID_KINDS.has(action.type)) {
+      refuse(`${action.type} would pay ${formatAtomic(verdict.foxsy, 2)} FOXSY: never a paid proposal of a team FoxLeague hosts`)
+      continue
+    }
     // The expiry: the earliest of what bounds it.
     const bounds: { at: number; why: Proposal['expiry'] }[] = []
     const deadline = actionDeadline(action, input.snapshot)
@@ -132,7 +152,7 @@ export function proposePlan(actions: PlannedAction[], input: ProposeInput): Prop
       proposal: {
         action,
         reason,
-        signed: SIGNED.has(action.type) || verdict.foxsy > 0n,
+        signed,
         priceFoxsy: verdict.foxsy,
         usd,
         category: verdict.category,

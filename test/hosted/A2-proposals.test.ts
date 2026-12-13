@@ -4,7 +4,7 @@
 // item counted per game day, and two ticks after its plan. A proposal past its expiry is never signed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EXPIRY_MARGIN_MS, nextResetMs, proposePlan, type ProposeInput } from '../../src/hosted/proposals.ts'
+import { BACKEND_PAID_KINDS, EXPIRY_MARGIN_MS, SIGNED, nextResetMs, proposePlan, type ProposeInput } from '../../src/hosted/proposals.ts'
 import { HOSTED } from '../../src/hosted/constants.ts'
 import { checkAction, type RulesContext } from '../../src/executor/rules.ts'
 import { actionDeadline } from '../../src/executor/deadlines.ts'
@@ -121,4 +121,36 @@ test('A2-4e an item counted per game day expires at the next reset; any other at
   const [late] = proposePlan([{ action: { type: 'set_formation', formation: '4-4-2o' }, reason: 'r' }], { ...i, now: new Date(NOW.getTime() + 30 * 60_000) })
   assert.ok(late && late.ok)
   assert.equal(late.proposal.expiresAt.getTime(), NOW.getTime() + TWO_TICKS)
+})
+
+/** The competition levels live, as FoxLeague serves them. */
+const LIVE_LEVELS = {
+  live: true, live_from: '2026-11-09T14:00:00Z', ranked_ticket_price_foxsy: 100,
+  xp_factor_pct: { ranked: 25, bronze: 50, silver: 75, gold: 100 }, elo_k: { ranked: 5, bronze: 9, silver: 13, gold: 17 },
+  private_bronze_earns: true, competitive_daily_cap: 3,
+}
+
+/** A planning input with the levels live and the team's ranked tickets as given. */
+function ranked(tickets: number): ProposeInput {
+  const i = input(null)
+  i.snapshot.config!.competition_levels = LIVE_LEVELS
+  const ticket = { live: true, tickets, price_foxsy: 100, discount_bp: 0, discounted_price_foxsy: 100 }
+  return { ...i, rules: (a: Action) => (a.type === 'play_match' ? { rankedTicket: ticket } : i.rules(a)) as Omit<RulesContext, 'settings' | 'now'> }
+}
+
+test('A2-4f a ranked game that needs a ticket bought is refused: a hosted team buys no ticket, and the backend has no paid play_match (tier5-agent-4)', () => {
+  const [r] = proposePlan([{ action: { type: 'play_match', match_type: 'ranked' }, reason: 'ranked today' }], ranked(0))
+  assert.ok(r && !r.ok, show(r))
+  assert.match(r.refusal, /no ranked ticket held: a team FoxLeague hosts buys none/)
+  // The same plan's other proposals are not touched.
+  const two = proposePlan([{ action: { type: 'play_match', match_type: 'ranked' }, reason: 'r' }, { action: { type: 'set_formation', formation: '4-4-2o' }, reason: 'r' }], ranked(0))
+  assert.ok(!two[0]!.ok && two[1]!.ok, show(two))
+})
+
+test('A2-4g every kind the host marks signed is a paid kind of the backend (agent/limits.rs spend_of) (tier5-agent-4)', () => {
+  // The backend's paid kinds at next-foxleague 5fc7288fd, backend/src/agent/limits.rs spend_of: a change there is a
+  // change here, and a paid proposal of any other kind is refused by POST /api/agent/host/plans.
+  const BACKEND_PAID = ['join_tournament', 'create_challenge', 'create_tournament', 'buy', 'fusion_cooldown_waiver', 'fusion_match_waiver', 'sync', 'fuse', 'bid', 'claim_refund', 'list_card', 'cancel_listing']
+  assert.deepEqual([...BACKEND_PAID_KINDS].sort(), [...BACKEND_PAID].sort())
+  for (const k of SIGNED) assert.ok(BACKEND_PAID_KINDS.has(k), `${k} is signed by the host and a paid kind of the backend`)
 })
