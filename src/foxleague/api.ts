@@ -88,6 +88,8 @@ export interface FoxLeagueHosting {
    * the team's token is made once a tick and its answer given to each team that asks. A read that fails is not kept.
    */
   shared?: Map<string, Promise<unknown>>
+  /** Headers every call other than a GET carries: the approved proposal a hosted team's move is made for. */
+  writeHeaders?: Record<string, string>
 }
 
 export class FoxLeague {
@@ -124,7 +126,7 @@ export class FoxLeague {
     // A hosted team's call is checked against its route list before anything is sent.
     this.hosting?.guard(opts.method ?? 'GET', `/api${path}`)
     const doCall = async (): Promise<{ status: number; json: unknown }> => {
-      const headers: Record<string, string> = { ...opts.headers }
+      const headers: Record<string, string> = { ...opts.headers, ...((opts.method ?? 'GET') !== 'GET' ? this.hosting?.writeHeaders : undefined) }
       if (opts.wallet) headers.authorization = `Bearer ${this.hosting ? await this.hosting.token() : await this.token(opts.wallet)}`
       try {
         return await requestJson<unknown>(this.limiter, `${this.base}${path}`, {

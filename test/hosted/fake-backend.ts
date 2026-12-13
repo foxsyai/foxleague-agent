@@ -29,6 +29,8 @@ export interface FakeTeam {
   notActing?: boolean
   /** Every FoxLeague call made with this team's token answers 401. */
   tokenRefused?: boolean
+  /** The team's shop status (GET /api/shop/status) in place of the fixture's. */
+  shop?: unknown
 }
 
 export interface FakeWorld {
@@ -43,6 +45,40 @@ export interface FakeWorld {
   calls(route: string): Sent[]
 }
 
+/**
+ * The kinds of approved proposal each move of the agent token may name in `x-agent-proposal-id`, as the backend checks
+ * it (audit finding tier5-agent-10): the route's own kind; the lineup save also for a formation with its eleven and for
+ * a casual test (its eleven saved before the start, the team's own put back after); the cancel for leaving an own
+ * challenge. Written here by hand, not imported: the runner must meet the contract, not its own copy of it.
+ */
+const MOVE_KINDS: [RegExp, string[]][] = [
+  [/^\/api\/training\/train$/, ['train']],
+  [/^\/api\/teams\/formation$/, ['set_formation']],
+  [/^\/api\/teams\/lineup$/, ['set_formation', 'set_lineup', 'play_match']],
+  [/^\/api\/matches\/play$/, ['play_match']],
+  [/^\/api\/tournaments\/\d+\/join$/, ['join_tournament']],
+  [/^\/api\/tournaments\/\d+\/leave$/, ['leave_tournament']],
+  [/^\/api\/tournaments\/\d+\/cancel$/, ['leave_tournament']],
+  [/^\/api\/tournaments\/\d+\/ovr-range$/, ['widen_range']],
+]
+
+/** FoxLeague's answer of a move of the agent token that the backend let through. */
+function moveAnswer(path: string, body: unknown): unknown {
+  const ok = (data: unknown) => ({ success: true, data })
+  const s = snapshot()
+  if (path === '/api/training/train') return ok({ ok: true })
+  if (path === '/api/teams/formation') return ok({ ...s.team, formation: (body as { formation?: string })?.formation })
+  if (path === '/api/teams/lineup') {
+    const b = body as { lineup?: number[]; substitutes?: number[]; formation?: string }
+    return ok({ ...s.team, ...(b.formation ? { formation: b.formation } : {}), lineup: b.lineup, substitutes: b.substitutes })
+  }
+  if (path === '/api/matches/play') return ok({ match_id: 5001 })
+  if (/\/join$/.test(path)) return ok({ participant_id: 1 })
+  if (/\/leave$/.test(path)) return ok({ message: 'Left the tournament.' })
+  if (/\/cancel$/.test(path)) return ok({ message: 'Cancelled.' })
+  return ok({})
+}
+
 /** A card of the fixture squad as FoxLeague serves it (GET /api/players/{wallet}). */
 function rawCard(p: PlayerView, wallet: string): PlayerCard {
   const stats = Object.fromEntries(Object.entries(p.live).flatMap(([k, v]) => [[k, v], [`${k}_synced`, p.synced[k] ?? v], [`${k}_xp`, 0]]))
@@ -55,7 +91,7 @@ function rawCard(p: PlayerView, wallet: string): PlayerCard {
 }
 
 /** FoxLeague's answer of a documented read, in its envelope (GET /api/config without it). */
-function foxAnswer(url: URL, wallet: string, userId: number): unknown {
+function foxAnswer(url: URL, wallet: string, userId: number, team?: FakeTeam): unknown {
   const s = snapshot()
   const path = url.pathname
   if (path === '/api/config') return s.config
@@ -71,7 +107,7 @@ function foxAnswer(url: URL, wallet: string, userId: number): unknown {
   if (path === '/api/notifications/challenges-for-me' || path === '/api/tournaments/invitations') return ok([])
   if (path === '/api/matches/active') return ok(null)
   if (path === '/api/matches/daily-allowance') return ok({ today_count: 0, daily_limit: 5, reset_hour_utc: 14 })
-  if (path === '/api/shop/status') return ok((s.auth as { shop: unknown }).shop)
+  if (path === '/api/shop/status') return ok(team?.shop ?? (s.auth as { shop: unknown }).shop)
   if (path === '/api/teams/best-xi-ovr') return ok({ best_xi_ovr: 40 })
   return ok(null)
 }
@@ -99,6 +135,16 @@ export function fakeBackend(teams: FakeTeam[] = [{ user_id: 1, wallet: ADDR }]):
       const s: Sent = { method: init?.method ?? 'GET', url, headers, redirect: init?.redirect, body }
       sent.push(s)
       const json = (data: unknown, status = 200) => Response.json(data, { status })
+      // A move of the agent token: the backend lets it through only for the team's own approved free proposal of a kind
+      // that matches the route (tier5-agent-10), and answers 403 otherwise.
+      if (s.method !== 'GET' && !url.pathname.startsWith('/api/agent/host/')) {
+        const team = world.teams.find(t => headers.authorization === `Bearer fla_team${t.user_id}`)
+        if (!team) return new Response('unknown token', { status: 401 })
+        const id = Number(headers['x-agent-proposal-id'])
+        const kinds = MOVE_KINDS.find(([re]) => re.test(url.pathname))?.[1] ?? []
+        const p = (team.approved ?? []).find(x => (x as { id?: number }).id === id) as { action?: { type?: string }; paid?: boolean; expires_at?: string } | undefined
+        if (!p || p.paid || !kinds.includes(p.action?.type ?? '') || !(Date.parse(p.expires_at ?? '') > Date.now())) return json({ success: false, error: 'This move needs the team\'s own approved free proposal of its kind.', code: 'AGENT_PROPOSAL_REQUIRED' }, 403)
+      }
       const own = world.routes.get(`${s.method} ${url.pathname}`)
       if (own) {
         const r = own(s)
@@ -149,7 +195,10 @@ export function fakeBackend(teams: FakeTeam[] = [{ user_id: 1, wallet: ADDR }]):
       if (auth && !team) return new Response('unknown token', { status: 401 })
       if (team?.tokenRefused) return new Response('token refused', { status: 401 })
       const me = team ?? world.teams[0]!
-      return json(foxAnswer(url, me.wallet, me.user_id))
+      if (s.method !== 'GET') return json(moveAnswer(url.pathname, body))
+      // The upcoming matches come with FoxLeague's count of them (X-Total-Count): none here.
+      if (url.pathname === '/api/tournaments/upcoming-matches') return Response.json(foxAnswer(url, me.wallet, me.user_id, team), { headers: { 'x-total-count': '0' } })
+      return json(foxAnswer(url, me.wallet, me.user_id, team))
     }) as typeof fetch,
   }
   return world

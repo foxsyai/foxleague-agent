@@ -8,12 +8,23 @@ import type { AgentWallet } from '../wallet/wallet.ts'
 import { FoxLeague } from '../foxleague/api.ts'
 import { checkRoute } from './api.ts'
 
+/** The header that names the approved proposal a move of the agent token is made for (audit finding tier5-agent-10). */
+export const PROPOSAL_HEADER = 'x-agent-proposal-id'
+
 /**
  * A FoxLeague client for hosted teams: the token comes from FoxLeague's backend, per team or for the call. `shared`:
- * the public reads of one host tick, made once for every team of it.
+ * the public reads of one host tick, made once for every team of it. `proposalId`: the team's approved free proposal
+ * the client's moves are made for, sent with each of them; a client without one moves nothing (it refuses before
+ * anything is sent), so the reads of a snapshot or a plan can never become a move.
  */
-export function hostedFoxLeague(o: { baseUrl: string; token: () => string | Promise<string>; rps?: number; shared?: Map<string, Promise<unknown>> }): FoxLeague {
-  return new FoxLeague(o.baseUrl, o.rps ?? 5, { token: o.token, guard: checkRoute, ...(o.shared ? { shared: o.shared } : {}) })
+export function hostedFoxLeague(o: { baseUrl: string; token: () => string | Promise<string>; rps?: number; shared?: Map<string, Promise<unknown>>; proposalId?: number }): FoxLeague {
+  const id = o.proposalId
+  const proposal = typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null
+  const guard = (method: string, path: string): void => {
+    checkRoute(method, path)
+    if (method !== 'GET' && proposal === null) throw new Error(`a move of a hosted team is made only for its approved proposal; this client names none: ${method} ${path.split('?')[0]} not sent`)
+  }
+  return new FoxLeague(o.baseUrl, o.rps ?? 5, { token: o.token, guard, ...(o.shared ? { shared: o.shared } : {}), ...(proposal !== null ? { writeHeaders: { [PROPOSAL_HEADER]: String(proposal) } } : {}) })
 }
 
 const addresses = new AddressComputer()

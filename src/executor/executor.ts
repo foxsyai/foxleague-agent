@@ -48,6 +48,9 @@ import {
   type TxSpec,
 } from './tx.ts'
 import { swapEgldTx, swapWegldTx } from './swap-tx.ts'
+import { BUSY_PAUSE_MS, BUSY_RETRIES, ServersBusy, ordinal, putBack, saveEleven, saveFormation, serversBusy, startReadBack } from './free-moves.ts'
+
+export { BUSY_PAUSE_MS, BUSY_RETRIES } from './free-moves.ts'
 import { fusionCooldownQuote, fusionPoolCount, getAuction, RARITY_LEVEL } from '../chain/players.ts'
 
 export type ResultStatus = 'dry_run' | 'refused' | 'confirmed' | 'failed' | 'unconfirmed' | 'error'
@@ -73,21 +76,8 @@ export function urgentResult(r?: ExecutionResult): boolean {
   return Boolean(r && !r.busy && (r.txHash || r.sent) && (r.status === 'error' || r.status === 'unconfirmed'))
 }
 
-/**
- * FoxLeague runs at most 3 match simulations at once for the whole game (`match.sim_max_concurrent`): a start that finds
- * every slot busy waits up to 30 s there, then is refused with this text (its API description, POST /api/matches/play).
- * The start is pressed again after BUSY_PAUSE_MS, at most BUSY_RETRIES times (BUSY-1): a minute lets a running
- * simulation end. Nothing is paid again: a ticket bought before the first press stays for the next one.
- */
-export const BUSY_RETRIES = 2
-export const BUSY_PAUSE_MS = 60_000
-const serversBusy = (err: unknown): boolean => err instanceof ApiRefusal && /^Servers are busy\b/.test(err.message)
-const ordinal = (n: number): string => `${n}${n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`
-
-/** FoxLeague's match servers stayed busy or a stop came while the start waited for them: no match started (BUSY-2). */
-class ServersBusy extends Error {
-  readonly busy = true
-}
+// FoxLeague's match servers busy (BUSY-1, BUSY-2), the casual test's save and put-back and the read-backs after a lost
+// answer live in ./free-moves.ts, shared with the hosted runner.
 
 export interface ExecutorDeps {
   cfg: Config
@@ -745,40 +735,6 @@ export class Executor {
     }
   }
 
-  /**
-   * Saves a formation with its eleven and bench in one call (FoxLeague rc.78). Only FoxLeague's own refusal says nothing
-   * was saved; after any other failure the team read back decides, and a team that cannot be read back is no save. The
-   * bench counts too, as a test may change only the bench: every card named must be on it (FoxLeague completes a bench
-   * of fewer than 7 itself) (audit of PR #51, R52A-M1).
-   */
-  private async saveEleven(wallet: AgentWallet, formation: string, lineup: number[], substitutes: number[]): Promise<void> {
-    try {
-      await this.d.fox.setLineup(wallet, lineup, substitutes, formation)
-    } catch (err) {
-      if (err instanceof ApiRefusal && !/^unexpected answer/.test(err.message)) throw err
-      const team = await this.d.fox.team(wallet.address, wallet).then(t => (t && !t.hidden ? t : null), () => null)
-      if (!team || team.formation !== formation || team.lineup.join(',') !== lineup.join(',')) throw err
-      if (!Array.isArray(team.substitutes) || substitutes.some(n => !team.substitutes.includes(n))) throw err
-    }
-  }
-
-  /**
-   * Puts the team's own formation, eleven and bench back after a casual test: tried twice, then read back. Null when it
-   * is back; otherwise what the next plan must do (the test formation would play every match until then).
-   */
-  private async putBack(wallet: AgentWallet, back: { formation: string; lineup: number[]; substitutes: number[] }, test: string): Promise<string | null> {
-    let why = ''
-    for (let i = 0; i < 2; i++) {
-      try {
-        await this.saveEleven(wallet, back.formation, back.lineup, back.substitutes)
-        return null
-      } catch (err) {
-        why = err instanceof Error ? err.message : String(err)
-      }
-    }
-    return `the test formation ${test} may still be saved: ${back.formation} could not be put back (${why}); put back ${back.formation} with set_formation, lineup ${back.lineup.join(',')} | bench ${back.substitutes.join(',')}`
-  }
-
   /** Why a team name cannot be registered (FoxLeague's check before the fee), or null when it is free. */
   private async nameRefusal(wallet: AgentWallet, name: string): Promise<string | null> {
     try {
@@ -1125,21 +1081,10 @@ export class Executor {
           return finish('confirmed', `${desc}: saved`)
         }
         // One save (FoxLeague rc.78): the formation and its eleven are written together or not at all.
-        try {
-          await fox.setLineup(wallet, a.lineup, a.substitutes ?? [], a.formation)
-        } catch (err) {
-          // Only FoxLeague's own refusal says nothing was saved. A timeout, a 502 or an answer that is not its envelope
-          // may come after the save: the team read back says.
-          if (err instanceof ApiRefusal && !/^unexpected answer/.test(err.message)) throw err
-          const why = err instanceof Error ? err.message : String(err)
-          const team = await fox.team(wallet.address, wallet).then(t => (t && !t.hidden ? t : null), () => null)
-          if (!team) return finish('error', `${desc}: save unknown (${why}) and the team could not be read back: nothing is changed blind`)
-          if (team.formation !== a.formation || team.lineup.join(',') !== a.lineup.join(',')) throw err
-          applyEffect(a, v, snap, built)
-          return finish('confirmed', `${desc}: saved (the call answered ${why}, the team read back shows it saved)`)
-        }
+        const saved = await saveFormation(fox, wallet, a.formation, a.lineup, a.substitutes ?? [])
+        if (!saved.saved) return finish('error', `${desc}: save unknown (${saved.unknown}) and the team could not be read back: nothing is changed blind`)
         applyEffect(a, v, snap, built)
-        return finish('confirmed', `${desc}: saved`)
+        return finish('confirmed', saved.readBack !== undefined ? `${desc}: saved (the call answered ${saved.readBack}, the team read back shows it saved)` : `${desc}: saved`)
       }
       case 'set_lineup':
         await fox.setLineup(wallet, a.lineup, a.substitutes)
@@ -1182,21 +1127,11 @@ export class Executor {
             }
           } catch (err) {
             if (err instanceof ServersBusy) throw err
-            // Only FoxLeague's own refusal says no match started. An answer lost on the way (a timeout after its wait
-            // for a match slot, a 502) may come after the start: the active match read back says (audit C2).
-            if (err instanceof ApiRefusal && !/^unexpected answer/.test(err.message)) throw err
-            // A read-back that fails too leaves the start unknown, which counts as a start (audit 2026-11-04, MONEY-2).
-            const active = await fox.activeMatch(wallet).catch(() => {
-              throw Object.assign(err instanceof Error ? err : new Error(String(err)), { startUnknown: true })
-            })
-            if (typeof active?.match_id !== 'number') throw err
-            // The previous match still airs is no start (FoxLeague's #638: the active match read returns it, 'finished',
-            // for its whole broadcast; a start is refused until then). Ours was created after the press (a minute for the
-            // two clocks), or without a readable time is still being played (R85-2).
-            const created = Date.parse(active.created_at)
-            if (Number.isFinite(created) ? created < pressed - 60_000 : active.status !== 'pending' && active.status !== 'simulating') throw err
-            matchId = active.match_id
-            readBack = ` (the answer was lost: ${err instanceof Error ? err.message : String(err)}; the active match read back shows it)`
+            // Only FoxLeague's own refusal says no match started; after a lost answer the active match read back says, and
+            // a read-back that fails too leaves the start unknown, which counts as a start (free-moves.ts).
+            const found = await startReadBack(fox, wallet, err, pressed)
+            matchId = found.matchId
+            readBack = found.readBack
           }
           applyEffect(a, v, snap, built)
           const after = tries > 1 ? ` after FoxLeague's match servers were busy (${ordinal(tries)} try)` : ''
@@ -1210,12 +1145,12 @@ export class Executor {
           const same = (x: number[], y: number[]) => x.join(',') === y.join(',')
           if (back.formation === t.formation && same(back.lineup, t.lineup) && same(back.substitutes, t.substitutes)) return finish('confirmed', await start())
           try {
-            await this.saveEleven(wallet, t.formation, t.lineup, t.substitutes)
+            await saveEleven(fox, wallet, t.formation, t.lineup, t.substitutes)
           } catch (err) {
             // Only FoxLeague's own refusal says nothing was saved; after any other failure the team's own goes back, and a
             // put-back that fails too says what the next plan must do (agent review of PR #49).
             if (!(err instanceof ApiRefusal && !/^unexpected answer/.test(err.message))) {
-              const restored = await this.putBack(wallet, back, t.formation)
+              const restored = await putBack(fox, wallet, back, t.formation)
               if (restored) throw new Error(`${err instanceof Error ? err.message : String(err)}; ${restored}`)
             }
             throw err
@@ -1228,11 +1163,11 @@ export class Executor {
             if (this.d.stopping?.()) throw new Error('the service is stopping during the test: no game started')
             text = await start()
           } catch (err) {
-            const restored = await this.putBack(wallet, back, t.formation)
+            const restored = await putBack(fox, wallet, back, t.formation)
             if (restored) throw Object.assign(new Error(`${err instanceof Error ? err.message : String(err)}; ${restored}`), { startUnknown: (err as { startUnknown?: boolean }).startUnknown })
             throw err
           }
-          const restored = await this.putBack(wallet, back, t.formation)
+          const restored = await putBack(fox, wallet, back, t.formation)
           return restored ? finish('error', `${text}; ${restored}`) : finish('confirmed', `${text}; ${back.formation} put back`)
         }
         if (v.facts.ticket !== 'buy') return finish('confirmed', await start())

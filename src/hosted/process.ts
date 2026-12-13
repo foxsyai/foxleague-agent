@@ -10,6 +10,9 @@
 // team's failure stops no other team. What the host remembers (when it last asked the model for each team, usage the
 // backend could not record yet) is kept in its own store, so a restart keeps the schedule and the meter.
 //
+// The free proposals the player approved (or auto-approve did) are carried out first on every tick, one move a team a
+// tick (runner.ts): they cost no AI, so neither the schedule nor the fleet's cap holds them.
+//
 // What the backend does not serve yet is never made up: the team's spend of the game day and the month is unread, so
 // nothing that pays FOXSY is proposed (unknown is not zero); "held" has no route, so it goes to the host's log only.
 
@@ -29,7 +32,8 @@ import { planBody, usageBody } from './backend-body.ts'
 import { hostedRulesContext } from './context.ts'
 import { hostedFoxLeague, teamWallet } from './fox.ts'
 import { hostMemory, runDue, type HostDeps, type HostMemory, type HostedBackend, type PlanReport, type TeamOutcome, type TeamState, type UsageReport } from './host.ts'
-import { windowFrom } from './settings.ts'
+import { runApproved, type RunState } from './runner.ts'
+import { hostedSettings, windowFrom } from './settings.ts'
 
 /** How often the host looks for teams that are due (the schedule decides when each one plans). */
 export const HOST_TICK_MS = 5 * 60_000
@@ -243,6 +247,8 @@ const TOKEN_REFUSED = /session rejected \(401\)|the session was not recognised|m
 
 export interface TickReport {
   planned: Record<number, TeamOutcome | 'failed'>
+  /** What became of each team's approved free proposals this tick, by proposal id; 'failed' when its run could not start. */
+  moves?: Record<number, Record<number, RunState> | 'failed'>
   /** Why no team was planned this tick, when none could be. */
   skipped?: string
 }
@@ -288,33 +294,68 @@ export async function hostTick(w: HostWorld): Promise<TickReport> {
       w.log(`team ${userId}: no plan: ${cut(why, 300)}`)
     },
   }
+  /** A fresh snapshot of a team, read with its token; a read the token was refused for, or no team, is no snapshot. */
+  const snapshotOf = async (userId: number, research: boolean): Promise<AgentSnapshot> => {
+    const t = teams.get(userId)
+    if (!t) throw new Error('the team left the entitlements during the tick')
+    const snap = await takeSnapshot({ chain, fox: foxOf(t) }, { wallet: teamWallet(t.wallet) }, w.now(), { research, ...caches(w.store) })
+    const refused = snap.warnings.find(x => TOKEN_REFUSED.test(x))
+    if (refused) {
+      tokens.drop(userId)
+      throw new Error("the team's agent token was refused while its snapshot was read: nothing done")
+    }
+    if (!snap.profile || !snap.team) throw new Error('the team or its lineup could not be read: nothing done (every action would be refused)')
+    return snap
+  }
+  const rulesOf = (t: HostTeamView) => (s: AgentSnapshot, a: Action) => hostedRulesContext(foxOf(t), teamWallet(t.wallet), s, a, w.now(), lastMatchStarts(w.store, t.user_id, w.now()))
   const deps: HostDeps = {
     backend,
     planner: w.planner,
-    snapshot: async userId => {
-      const t = teams.get(userId)
-      if (!t) throw new Error('the team left the entitlements during the tick')
-      const snap = await takeSnapshot({ chain, fox: foxOf(t) }, { wallet: teamWallet(t.wallet) }, w.now(), { research: true, ...caches(w.store) })
-      const refused = snap.warnings.find(x => TOKEN_REFUSED.test(x))
-      if (refused) {
-        tokens.drop(userId)
-        throw new Error("the team's agent token was refused while its snapshot was read: nothing asked")
-      }
-      if (!snap.profile || !snap.team) throw new Error('the team or its lineup could not be read: nothing asked (every action would be refused)')
-      return snap
-    },
+    snapshot: userId => snapshotOf(userId, true),
     rules: async (s: AgentSnapshot, a: Action) => {
       const t = [...teams.values()].find(x => x.wallet === s.agent.address)
       if (!t) return {}
-      return hostedRulesContext(foxOf(t), teamWallet(t.wallet), s, a, w.now(), lastMatchStarts(w.store, t.user_id, w.now()))
+      return rulesOf(t)(s, a)
     },
     now: () => w.now(),
     memory: w.memory,
   }
+  // The approved free moves first: one team's failure stops no other, and its proposals wait for the next tick.
+  const moves: NonNullable<TickReport['moves']> = {}
+  for (const t of ents.teams) {
+    if (!t.approved.length) continue
+    try {
+      const settings = hostedSettings(teamStateOf(t, ents, w).settings)
+      try {
+        await tokens.get(t.user_id)
+      } catch (err) {
+        if (notActing(err)) continue
+        throw err
+      }
+      const done = await runApproved(t.approved, {
+        backend: w.backend,
+        userId: t.user_id,
+        mover: proposalId => hostedFoxLeague({ baseUrl: w.foxleagueUrl, token: () => tokens.get(t.user_id), proposalId }),
+        wallet: teamWallet(t.wallet),
+        snapshot: () => snapshotOf(t.user_id, false),
+        rules: rulesOf(t),
+        settings,
+        view: unreadView(w.now()),
+        paidRefusal: SPEND_UNREAD,
+        store: w.store,
+        now: () => w.now(),
+        log: line => w.log(line),
+      })
+      moves[t.user_id] = Object.fromEntries(done)
+    } catch (err) {
+      moves[t.user_id] = 'failed'
+      w.log(`team ${t.user_id}: its approved moves wait for the next tick (${err instanceof Error ? cut(err.message, 300) : String(err)})`)
+    }
+  }
   if (ents.fleet_cap_reached) {
     w.log("the fleet reached its day's AI cap: no new plan until the day ends")
     saveMemory(w.store, w.memory)
-    return { planned: {}, skipped: 'fleet cap' }
+    return { planned: {}, moves, skipped: 'fleet cap' }
   }
   let planned: TickReport['planned'] = {}
   try {
@@ -323,7 +364,7 @@ export async function hostTick(w: HostWorld): Promise<TickReport> {
     saveMemory(w.store, w.memory)
   }
   for (const [id, outcome] of Object.entries(planned)) if (outcome === 'failed') tokens.drop(Number(id))
-  return { planned }
+  return { planned, moves }
 }
 
 /** Ticks until `signal` ends it; a tick that throws is logged and the next one comes on time. */
