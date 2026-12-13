@@ -1,0 +1,25 @@
+{
+  "about": "The bodies the host sends to FoxLeague's backend for the plan of test/hosted/A2-backend-body.test.ts (tier5-agent-14): POST /api/agent/host/plans (PlanBody with NewProposal) and POST /api/agent/host/usage (UsageBody) of next-foxleague backend/src/routes/agent_host.rs. FOXSY in whole tokens, an expiry in minutes from the post, USD in micro-USD. uses (null, ranked_ticket or training_slot) is new: a proposal with it waits for the player's own tap and is never auto-approved. The backend's tests parse this file with its own types.",
+  "plan": {
+    "user_id": 77,
+    "summary": "Bid on #4242, train, a new shape.",
+    "usage_id": 501,
+    "proposals": [
+      { "action": { "type": "bid", "nonce": 4242, "foxsy": 1000 }, "reason": "cheap Uncommon", "paid": true, "price_foxsy": 1000, "urgent": false, "expires_in_minutes": 55, "uses": null },
+      { "action": { "type": "train", "player_nonce": 12, "attribute": "defense" }, "reason": "bench GK needs defense", "paid": false, "price_foxsy": 0, "urgent": false, "expires_in_minutes": 240, "uses": "training_slot" },
+      { "action": { "type": "set_formation", "formation": "4-4-2o" }, "reason": "set_formation (the plan gave no reason)", "paid": false, "price_foxsy": 0, "urgent": false, "expires_in_minutes": 240, "uses": null }
+    ],
+    "withdraw": []
+  },
+  "usage": {
+    "user_id": 77,
+    "kind": "plan",
+    "model": "claude-haiku-5-5",
+    "effort": "high",
+    "input_tokens": 30000,
+    "output_tokens": 9000,
+    "cache_read_tokens": 55000,
+    "cache_write_tokens": 0,
+    "usd_micro": 12301
+  }
+}
