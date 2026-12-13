@@ -496,12 +496,14 @@ export class Store {
 
   /**
    * The casual test bench: the casual games of every team the install runs in the last 40 days, by formation against the AI,
-   * none from before the AI played at its full strength (CASUAL_AI_FULL_FROM, R85-3).
+   * none from before the AI played at its full strength (CASUAL_AI_FULL_FROM, R85-3). With `index`, that team's alone:
+   * a team FoxLeague hosts plays as if it were alone (plan of 2026-12-12, section 5.9).
    */
-  casualBench(): FormationRecord {
-    const rows = this.db
-      .prepare('SELECT match_key, at, mine, gf, ga, edge FROM casual_results WHERE at >= ?')
-      .all(new Date(Math.max(Date.now() - CASUAL_DAYS * 86_400_000, Date.parse(CASUAL_AI_FULL_FROM))).toISOString()) as { match_key: string; at: string; mine: string; gf: number; ga: number; edge: number | null }[]
+  casualBench(index?: number): FormationRecord {
+    const since = new Date(Math.max(Date.now() - CASUAL_DAYS * 86_400_000, Date.parse(CASUAL_AI_FULL_FROM))).toISOString()
+    const rows = (index === undefined
+      ? this.db.prepare('SELECT match_key, at, mine, gf, ga, edge FROM casual_results WHERE at >= ?').all(since)
+      : this.db.prepare('SELECT match_key, at, mine, gf, ga, edge FROM casual_results WHERE at >= ? AND agent_idx = ?').all(since, index)) as { match_key: string; at: string; mine: string; gf: number; ga: number; edge: number | null }[]
     return summariseFormations(rows.map(r => ({ key: r.match_key, at: r.at, mine: r.mine, theirs: 'AI', gf: r.gf, ga: r.ga, edge: r.edge, rivalUserId: null })))
   }
 
@@ -536,20 +538,26 @@ export class Store {
     this.setKv('league_cursor', String(n))
   }
 
-  /** What a planning snapshot reads and writes the league matches through. */
-  leagueCache(): LeagueCache {
-    return { has: k => this.hasLeagueMatch(k), put: m => this.putLeagueMatch(m), cursor: () => this.leagueCursor, setCursor: n => this.setLeagueCursor(n), own: () => this.ownUserIds() }
+  /**
+   * What a planning snapshot reads and writes the league matches through. `own`: the teams whose matches are their own
+   * record, not the league's (the install's own teams; for a team FoxLeague hosts, that team alone).
+   */
+  leagueCache(own: () => Set<number> = () => this.ownUserIds()): LeagueCache {
+    return { has: k => this.hasLeagueMatch(k), put: m => this.putLeagueMatch(m), cursor: () => this.leagueCursor, setCursor: n => this.setLeagueCursor(n), own }
   }
 
-  /** The league formation table of the last 14 days, the owner's teams left out (also one learned after its matches were kept). */
-  leagueFormations(): LeagueTable {
+  /**
+   * The league formation table of the last 14 days, the owner's teams left out (also one learned after its matches were
+   * kept). With `own`, those teams are left out instead (a hosted team: itself alone, so no other team is marked).
+   */
+  leagueFormations(own?: Set<number>): LeagueTable {
     const rows = this.db
       .prepare('SELECT key, at, kind, home_user_id, away_user_id, home, away, home_score, away_score, home_strength, away_strength, home_elo, away_elo FROM league_matches WHERE at >= ?')
       .all(new Date(Date.now() - LEAGUE_DAYS * 86_400_000).toISOString()) as Record<string, unknown>[]
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
     return leagueTable(
       rows.map(r => ({ key: String(r.key), at: String(r.at), kind: String(r.kind), homeUserId: Number(r.home_user_id), awayUserId: Number(r.away_user_id), home: String(r.home), away: String(r.away), homeScore: Number(r.home_score), awayScore: Number(r.away_score), homeStrength: num(r.home_strength), awayStrength: num(r.away_strength), homeElo: num(r.home_elo), awayElo: num(r.away_elo) })),
-      this.ownUserIds(),
+      own ?? this.ownUserIds(),
     )
   }
 

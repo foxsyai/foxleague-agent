@@ -499,13 +499,13 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number; hosted
   }
   const league = s.leagueFormations
   if (league?.matches) {
-    out.push(`League formation table (the public matches of the top ${LEAGUE_TEAMS} teams by ELO in the last ${LEAGUE_DAYS} days, your owner's teams left out, names not shown: ${league.matches} matches between ${league.teams} teams, ${league.withStrength} with both strengths known; each match counted from both sides, same-formation matches left out, pairings of fewer than ${LEAGUE_MIN_PLAYED} matches not shown; underdog = rated more than ${ELO_BAND} ELO below the rival at kickoff):`)
+    out.push(`League formation table (the public matches of the top ${LEAGUE_TEAMS} teams by ELO in the last ${LEAGUE_DAYS} days, ${o.hosted ? 'your team' : "your owner's teams"} left out, names not shown: ${league.matches} matches between ${league.teams} teams, ${league.withStrength} with both strengths known; each match counted from both sides, same-formation matches left out, pairings of fewer than ${LEAGUE_MIN_PLAYED} matches not shown; underdog = rated more than ${ELO_BAND} ELO below the rival at kickoff):`)
     for (const r of league.rows.filter(x => x.played >= LEAGUE_MIN_PLAYED).slice(0, 30)) out.push(`  ${formationRow(r)}`)
     if (league.field.length) out.push(`Formations the league played (each side of each match once): ${league.field.map(f => `${txt(f.formation, 12)} ${f.matches}`).join(', ')}`)
   }
   const bench = s.casualBench
   if (bench) {
-    out.push(bench.matches ? `Casual test bench (the casual games of every team your owner runs here in the last ${CASUAL_DAYS} days, against FoxLeague's AI built at the team's own OVR with a random formation; no ELO, XP or FOXSY):` : 'Casual test bench: no casual test played yet')
+    out.push(bench.matches ? `Casual test bench (${o.hosted ? 'your casual games' : 'the casual games of every team your owner runs here'} in the last ${CASUAL_DAYS} days, against FoxLeague's AI built at the team's own OVR with a random formation; no ELO, XP or FOXSY):` : 'Casual test bench: no casual test played yet')
     for (const r of bench.rows) out.push(`  ${formationRow(r)}`)
     const next = formationsToTest(s.players, bench)
     if (next.length) out.push(`Next formations to test (fewest casual tests first, ones your squad can field): ${next.map(f => `${f.formation} ${f.tests}`).join(', ')}`)

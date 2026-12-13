@@ -19,7 +19,7 @@
 import { describeAction, type Action } from '../executor/actions.ts'
 import type { BudgetView } from '../executor/budget.ts'
 import { gameDayKey } from '../executor/budget.ts'
-import { lastMatchStarts } from '../executor/match-starts.ts'
+import { casualStartsSince, gameDayStart, lastMatchStarts } from '../executor/match-starts.ts'
 import type { Chain } from '../chain/gateway.ts'
 import type { MatchFormations } from '../foxleague/types.ts'
 import type { HostedChatAnswer } from '../strategist/strategist.ts'
@@ -300,17 +300,29 @@ export async function hostTick(w: HostWorld): Promise<TickReport> {
       w.log(`team ${userId}: no plan: ${cut(why, 300)}`)
     },
   }
-  /** A fresh snapshot of a team, read with its token; a read the token was refused for, or no team, is no snapshot. */
-  const snapshotOf = async (userId: number, research: boolean): Promise<AgentSnapshot> => {
+  /**
+   * A fresh snapshot of a team, read with its token; a read the token was refused for, or no team, is no snapshot. A
+   * plan's snapshot also reads the records, each the team's own (plan section 5.9: each team plays as if it were
+   * alone): its casual test bench and casual games today, and the league table without the team itself (built from
+   * public matches only, so no other team is left out or marked).
+   */
+  const snapshotOf = async (userId: number, plan: boolean): Promise<AgentSnapshot> => {
     const t = teams.get(userId)
     if (!t) throw new Error('the team left the entitlements during the tick')
-    const snap = await takeSnapshot({ chain, fox: foxOf(t) }, { wallet: teamWallet(t.wallet) }, w.now(), { research, ...caches(w.store) })
+    const itself = () => new Set([userId])
+    const snap = await takeSnapshot({ chain, fox: foxOf(t) }, { wallet: teamWallet(t.wallet) }, w.now(), { research: plan, ...caches(w.store), ...(plan ? { league: w.store.leagueCache(itself) } : {}) })
     const refused = snap.warnings.find(x => TOKEN_REFUSED.test(x))
     if (refused) {
       tokens.drop(userId)
       throw new Error("the team's agent token was refused while its snapshot was read: nothing done")
     }
     if (!snap.profile || !snap.team) throw new Error('the team or its lineup could not be read: nothing done (every action would be refused)')
+    if (plan) {
+      if (snap.formationRecord?.casual) w.store.putCasualResults(userId, snap.formationRecord.casual)
+      snap.casualBench = w.store.casualBench(userId)
+      snap.casualToday = casualStartsSince(w.store, userId, gameDayStart(w.now(), snap.gameDay.resetHourUtc))
+      snap.leagueFormations = w.store.leagueFormations(itself())
+    }
     return snap
   }
   const rulesOf = (t: HostTeamView) => (s: AgentSnapshot, a: Action) => hostedRulesContext(foxOf(t), teamWallet(t.wallet), s, a, w.now(), lastMatchStarts(w.store, t.user_id, w.now()))
