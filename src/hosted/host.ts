@@ -1,11 +1,13 @@
 // One plan of a team FoxLeague hosts, end to end (plan of 2026-12-12, sections 4.5, 5.1 and 5.10). FoxLeague's backend
 // (stream A-3, coded against here as an interface) says whether the team has a right to the agent, its settings, its
 // AI spend in the paid period, its budget and its history; the right is read again at plan time. The runs-less guard
-// (meter.ts) and the size guard (request.ts) stop a plan before the model is asked. The plan's actions become
-// proposals (proposals.ts); the proposals, the refusals and the AI usage go to the backend. Nothing is signed here.
+// (meter.ts) and the size guard (request.ts) stop a plan before the model is asked. The AI usage goes to the backend
+// as soon as the model answered, in its own call, so a plan that fails after that is still metered; the plan's actions
+// then become proposals (proposals.ts), and the proposals and the refusals go to the backend. Nothing is signed here.
 //
 // Plans start by the clock only (the golden rule, section 5.8): nextPlanAt spreads the teams over their window by a
-// hash of the team, 120 minutes apart give or take 10.
+// hash of the team, 120 minutes apart give or take 10. A plan that failed after the model was asked waits for the
+// schedule like any other (the host remembers when it asked), never for the next host tick (tier5-agent-3).
 
 import { createHash } from 'node:crypto'
 import type { Action } from '../executor/actions.ts'
@@ -34,6 +36,18 @@ export interface TeamState {
   history: ActivityRow[]
 }
 
+/** One AI call of a team, metered per team per paid period (the backend's POST /api/agent/host/usage). */
+export interface UsageReport {
+  kind: 'plan'
+  model: string
+  effort: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  usd: number
+}
+
 /** What one plan reports to the backend. */
 export interface PlanReport {
   at: Date
@@ -41,8 +55,8 @@ export interface PlanReport {
   summary: string
   proposals: Proposal[]
   refusals: { action: Action; reason: string; refusal: string }[]
-  /** The AI usage of the plan, metered per team per paid period. */
-  usage: { kind: 'plan'; model: string; effort: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; usd: number }
+  /** The backend's row of the plan's AI usage, recorded before this report; null while it is not recorded yet. */
+  usageId: number | null
   /** The request's size: estimated tokens of the whole prompt, and whether it went over its share. */
   requestTokens: number
   overShare: boolean
@@ -52,9 +66,23 @@ export interface PlanReport {
 export interface HostedBackend {
   /** The team's state at plan time; null when it has no agent row. */
   team(userId: number): Promise<TeamState | null>
+  /** One AI call, recorded as soon as the model answered: the backend's row id. */
+  usage(userId: number, u: UsageReport): Promise<number>
   report(userId: number, r: PlanReport): Promise<void>
   /** A plan that did not run, and why (told to the player once and to the Admin card). */
   held(userId: number, why: string): Promise<void>
+}
+
+/** What the host remembers between its ticks, in its own process. */
+export interface HostMemory {
+  /** When the host last asked the model for each team, in ms: a plan that failed after it waits for the schedule. */
+  askedAt: Map<number, number>
+  /** AI usage the backend has not recorded yet, per team: no new plan for the team until it is (unknown is not zero). */
+  unrecorded: Map<number, UsageReport>
+}
+
+export function hostMemory(): HostMemory {
+  return { askedAt: new Map(), unrecorded: new Map() }
 }
 
 export interface HostDeps {
@@ -65,6 +93,7 @@ export interface HostDeps {
   /** The fresh details the rules need for an action (a tournament, an auction, a quote). */
   rules(s: AgentSnapshot, a: Action): Promise<Omit<RulesContext, 'settings' | 'now'>>
   now(): Date
+  memory: HostMemory
 }
 
 export type TeamOutcome = 'planned' | 'not entitled' | 'held' | 'bad settings' | 'too large'
@@ -75,8 +104,25 @@ function pricesOf(s: AgentSnapshot): Prices | null {
   return p && p.foxsyUsd > 0 && p.egldUsd > 0 && Number.isFinite(p.foxsyUsd) && Number.isFinite(p.egldUsd) ? { foxsyUsd: p.foxsyUsd, egldUsd: p.egldUsd } : null
 }
 
+/** Records a team's usage the backend has not recorded yet: whether none is left. */
+async function recordUnrecorded(deps: HostDeps, userId: number): Promise<boolean> {
+  const u = deps.memory.unrecorded.get(userId)
+  if (!u) return true
+  try {
+    await deps.backend.usage(userId, u)
+  } catch {
+    return false
+  }
+  deps.memory.unrecorded.delete(userId)
+  return true
+}
+
 /** One plan of one team: what became of it. */
 export async function planTeam(deps: HostDeps, userId: number): Promise<TeamOutcome> {
+  if (!(await recordUnrecorded(deps, userId))) {
+    await deps.backend.held(userId, 'the AI usage of its last plan is not recorded yet: no plan until it is (unknown is not zero)')
+    return 'held'
+  }
   const team = await deps.backend.team(userId)
   if (!team || team.entitled !== true) return 'not entitled'
   let settings
@@ -101,7 +147,19 @@ export async function planTeam(deps: HostDeps, userId: number): Promise<TeamOutc
     await deps.backend.held(userId, err.message)
     return 'too large'
   }
+  // Asked from here on: whatever fails later, the next plan waits for the schedule (a call may be paid even when it
+  // fails), never for the next host tick.
+  deps.memory.askedAt.set(userId, planAt.getTime())
   const { plan, outcome } = await deps.planner.planFromRequest(request.text)
+  // Metered before anything else can fail (the fresh reads, the rules, the report). Not recorded now: recorded on a
+  // later tick, and no new plan for the team until it is.
+  const usage: UsageReport = { kind: 'plan', model: HOSTED.model, effort: HOSTED.effort, inputTokens: plan.usage.inputTokens, outputTokens: plan.usage.outputTokens, cacheReadTokens: plan.usage.cacheReadTokens, cacheWriteTokens: plan.usage.cacheWriteTokens, usd: plan.usage.usd }
+  let usageId: number | null = null
+  try {
+    usageId = await deps.backend.usage(userId, usage)
+  } catch {
+    deps.memory.unrecorded.set(userId, usage)
+  }
   // The fresh details of each action, read before the rules run (the rules themselves read nothing).
   const contexts = new Map<Action, Omit<RulesContext, 'settings' | 'now'>>()
   for (const { action } of plan.actions) contexts.set(action, await deps.rules(snapshot, action))
@@ -112,7 +170,7 @@ export async function planTeam(deps: HostDeps, userId: number): Promise<TeamOutc
     summary: plan.summary,
     proposals: proposed.flatMap(p => (p.ok ? [p.proposal] : [])),
     refusals: proposed.flatMap(p => (p.ok ? [] : [{ action: p.action, reason: p.reason, refusal: p.refusal }])),
-    usage: { kind: 'plan', model: HOSTED.model, effort: HOSTED.effort, inputTokens: plan.usage.inputTokens, outputTokens: plan.usage.outputTokens, cacheReadTokens: plan.usage.cacheReadTokens, cacheWriteTokens: plan.usage.cacheWriteTokens, usd: plan.usage.usd },
+    usageId,
     requestTokens: request.totalTokens,
     overShare: request.overShare,
   })
@@ -167,7 +225,7 @@ export function nextPlanAt(userId: number, lastPlanAt: number | null, window: [n
   return Math.max(due, now)
 }
 
-/** A team the backend lists for a tick: its window and its last plan. */
+/** A team the backend lists for a tick: its window and when its last plan was asked. */
 export interface DueTeam {
   userId: number
   window: [number, number]
@@ -175,15 +233,19 @@ export interface DueTeam {
 }
 
 /**
- * One tick of the host: every listed team whose next plan is due is planned, one at a time (plans start by the clock
- * only), and only inside its window. A plan that fails is told to the backend and stops no other team's. The outcome
- * of each team planned.
+ * One tick of the host: usage the backend has not recorded yet is recorded first (also of a team no longer listed);
+ * then every listed team whose next plan is due is planned, one at a time (plans start by the clock only), and only
+ * inside its window. The last plan is the later of the backend's and the host's own last ask. A plan that fails is told
+ * to the backend and stops no other team's. The outcome of each team planned.
  */
 export async function runDue(deps: HostDeps, teams: DueTeam[]): Promise<Record<number, TeamOutcome | 'failed'>> {
   const out: Record<number, TeamOutcome | 'failed'> = {}
+  for (const userId of [...deps.memory.unrecorded.keys()]) await recordUnrecorded(deps, userId)
   for (const t of teams) {
     const now = deps.now().getTime()
-    if (!insideWindow(t.window, now) || nextPlanAt(t.userId, t.lastPlanAt, t.window, now) > now) continue
+    const asked = deps.memory.askedAt.get(t.userId)
+    const last = asked === undefined ? t.lastPlanAt : Math.max(asked, t.lastPlanAt ?? asked)
+    if (!insideWindow(t.window, now) || nextPlanAt(t.userId, last, t.window, now) > now) continue
     try {
       out[t.userId] = await planTeam(deps, t.userId)
     } catch (err) {

@@ -4,7 +4,7 @@
 // go to the backend, never a transaction. The teams' plans are spread over the window by a hash of the team.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nextPlanAt, planTeam, runDue, type HostDeps, type HostedBackend, type TeamState, type PlanReport } from '../../src/hosted/host.ts'
+import { hostMemory, nextPlanAt, planTeam, runDue, type HostDeps, type HostedBackend, type TeamState, type PlanReport, type UsageReport } from '../../src/hosted/host.ts'
 import { HOSTED } from '../../src/hosted/constants.ts'
 import type { Plan, PlanOutcome } from '../../src/strategist/strategist.ts'
 import type { BudgetView } from '../../src/executor/budget.ts'
@@ -28,8 +28,13 @@ function world(o: { team?: TeamState | null; actions?: Action[]; snapshotMore?: 
   const reports: PlanReport[] = []
   const held: { userId: number; why: string }[] = []
   const asked: string[] = []
+  const usages: { userId: number; u: UsageReport }[] = []
   const backend: HostedBackend = {
     team: async () => (o.team === undefined ? state() : o.team),
+    usage: async (userId, u) => {
+      usages.push({ userId, u })
+      return 500 + usages.length
+    },
     report: async (_userId, r) => {
       reports.push(r)
     },
@@ -56,8 +61,9 @@ function world(o: { team?: TeamState | null; actions?: Action[]; snapshotMore?: 
     },
     rules: async (_s, a) => (a.type === 'bid' ? { priorBids: 0, cardLock: { until: null }, cardRarity: 'Uncommon', auction: { seller: OTHER, minPrice: wholeToAtomic(1000), highestBid: 0n, highestBidder: null, endsAt: ends } } : {}) as never,
     now: () => NOW,
+    memory: hostMemory(),
   }
-  return { deps, reports, held, asked }
+  return { deps, reports, held, asked, usages }
 }
 
 test('A2-7a an entitled team is planned and its proposals, refusals and AI usage go to the backend', async () => {
@@ -73,7 +79,8 @@ test('A2-7a an entitled team is planned and its proposals, refusals and AI usage
   assert.ok(r.proposals[0]!.expiresAt.getTime() <= NOW.getTime() + 3 * H - 5 * 60_000)
   assert.equal(r.refusals.length, 1)
   assert.match(r.refusals[0]!.refusal, /not an action of a team FoxLeague hosts/)
-  assert.deepEqual(r.usage, { kind: 'plan', model: HOSTED.model, effort: HOSTED.effort, inputTokens: 30_000, outputTokens: 9_000, cacheReadTokens: 55_000, cacheWriteTokens: 0, usd: 0.0123 })
+  assert.deepEqual(w.usages, [{ userId: 77, u: { kind: 'plan', model: HOSTED.model, effort: HOSTED.effort, inputTokens: 30_000, outputTokens: 9_000, cacheReadTokens: 55_000, cacheWriteTokens: 0, usd: 0.0123 } }])
+  assert.equal(r.usageId, 501, 'the plan names the usage row recorded before it')
   assert.ok(r.requestTokens > 0 && r.requestTokens < 95_000)
 })
 
@@ -157,6 +164,56 @@ test('A2-7f a plan run just after the window closed, a window moved or a night c
   assert.equal(w.asked.length, 0)
   const due = nextPlanAt(77, day + 11 * H, [6, 22], day + 23.5 * H)
   assert.ok(due >= day + 30 * H && due < day + 32 * H, `the first plan of 13 Dec's window: ${iso(due)}`)
+})
+
+test('A2-7g an AI call that fails after the model answered is metered at once and not asked again on the next tick (tier5-agent-3)', async () => {
+  const w = world()
+  const deps: HostDeps = {
+    ...w.deps,
+    rules: async () => {
+      throw new Error('HTTP 502 from GET /api/marketplace/listings')
+    },
+  }
+  const team = { userId: 77, window: [6, 22] as [number, number], lastPlanAt: NOW.getTime() - 3 * H }
+  assert.deepEqual(await runDue(deps, [team]), { 77: 'failed' })
+  // The next host tick a few minutes later, with the same last plan from the backend (no plan row was written).
+  assert.deepEqual(await runDue({ ...deps, now: () => new Date(NOW.getTime() + 5 * 60_000) }, [team]), {})
+  assert.equal(w.asked.length, 1, 'the model is asked once: the failed plan waits for the schedule')
+  assert.equal(w.usages.length, 1, 'the paid call reached the meter')
+  assert.deepEqual(w.usages[0], { userId: 77, u: { kind: 'plan', model: HOSTED.model, effort: HOSTED.effort, inputTokens: 30_000, outputTokens: 9_000, cacheReadTokens: 55_000, cacheWriteTokens: 0, usd: 0.0123 } })
+  assert.equal(w.reports.length, 0)
+  // Two ticks later the schedule plans it again.
+  assert.deepEqual(await runDue({ ...w.deps, now: () => new Date(NOW.getTime() + 2 * H + 15 * 60_000) }, [team]), { 77: 'planned' })
+  assert.equal(w.asked.length, 2)
+})
+
+test('A2-7h usage the backend could not record is recorded on the next tick, and the team plans nothing until it is (tier5-agent-3)', async () => {
+  const w = world()
+  let down = true
+  const backend: HostedBackend = {
+    ...w.deps.backend,
+    usage: async (userId, u) => {
+      if (down) throw new Error('backend answered 503')
+      return w.deps.backend.usage(userId, u)
+    },
+  }
+  const deps: HostDeps = { ...w.deps, backend }
+  assert.equal(await planTeam(deps, 77), 'planned')
+  assert.equal(w.reports[0]!.usageId, null, 'the plan still reaches the player')
+  assert.equal(w.usages.length, 0)
+  // Still down two ticks later: the usage is not recorded, so no new plan is asked (unknown is not zero).
+  const later = { ...deps, now: () => new Date(NOW.getTime() + 2 * H + 15 * 60_000) }
+  assert.deepEqual(await runDue(later, [{ userId: 77, window: [6, 22], lastPlanAt: NOW.getTime() }]), { 77: 'held' })
+  assert.equal(w.asked.length, 1)
+  assert.match(w.held.at(-1)!.why, /AI usage of its last plan is not recorded yet/)
+  // Back up: the next tick records it first (also for a team no longer listed), then plans by the schedule.
+  down = false
+  assert.deepEqual(await runDue(later, []), {})
+  assert.equal(w.usages.length, 1)
+  assert.equal(w.usages[0]!.u.usd, 0.0123)
+  assert.deepEqual(await runDue(later, [{ userId: 77, window: [6, 22], lastPlanAt: NOW.getTime() }]), { 77: 'planned' })
+  assert.equal(w.usages.length, 2)
+  assert.equal(w.reports.at(-1)!.usageId, 502)
 })
 
 test('A2-9 a tick plans the teams that are due, one at a time; one team\'s failure stops no other', async () => {
