@@ -13,7 +13,7 @@ import type { ActivityRow, Store } from '../store/db.ts'
 import { AI_EFFORTS, DEFAULT_AI, insideActiveHours, type AgentSettings } from '../store/settings.ts'
 import { renderDigest, txt } from '../snapshot/digest.ts'
 import { agentName, whichAgents } from '../names.ts'
-import type { AgentSnapshot } from '../snapshot/snapshot.ts'
+import type { AgentSnapshot, PlayerView } from '../snapshot/snapshot.ts'
 import { auctionCeiling } from '../executor/rules.ts'
 import { named as namedList } from '../foxleague/config-watch.ts'
 import { SUBMIT_PLAN_TOOL_DESCRIPTION, SYSTEM_PROMPT } from './prompt.ts'
@@ -523,7 +523,7 @@ export function activeHoursNote(p: PlanInput): string {
  * The plan request. `hosted` (a team FoxLeague hosts, src/hosted/request.ts): no setup budget, no buying power through
  * swaps, no gas reserve and the snapshot without the wallet's address; a self-hosted request is the same as before.
  */
-export function renderPlanRequest(p: PlanInput, o: { hosted?: boolean } = {}): string {
+export function renderPlanRequest(p: PlanInput, o: { hosted?: boolean; leftOut?: PlayerView[] } = {}): string {
   const b = p.budget
   // A shadow plan (kind "shadow": another model's proposal, never carried out) is no part of this agent's past. The
   // store's planHistory already leaves it out; here once more, so no caller can put one into a request.
@@ -551,7 +551,7 @@ export function renderPlanRequest(p: PlanInput, o: { hosted?: boolean } = {}): s
     SNAPSHOT_HEADING,
     '<<<SNAPSHOT',
     // The agent's tick: the first start of each free gap leaves room for this plan's actions to run (R74A-2).
-    renderDigest(p.snapshot, { tickMinutes: p.settings.tickMinutes, hosted: o.hosted }),
+    renderDigest(p.snapshot, { tickMinutes: p.settings.tickMinutes, hosted: o.hosted, leftOut: o.leftOut }),
     // FoxLeague's current text of the changed pages (MID-1): data inside the fence, after the snapshot; '' when none.
     changedPagesBlock(p.watchPages),
     'SNAPSHOT>>>',

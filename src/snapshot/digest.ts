@@ -369,7 +369,7 @@ function levelLines(s: AgentSnapshot): string[] {
  * gap gives leaves room for that plan's actions to run (R74A-2). Without it (the CLI, the owner's chat) the longest
  * tick the settings allow is taken, the safe side.
  */
-export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number; hosted?: boolean } = {}): string {
+export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number; hosted?: boolean; leftOut?: PlayerView[] } = {}): string {
   const scout = (id: number) => {
     const r = (s.market.scouted ?? []).find(x => x.id === id)
     return r ? ` [rival ELO ${r.elo ?? 'unknown'}, lineup ${r.strength === null ? 'unknown' : r.strength} at full condition${r.formations === undefined ? '' : `, ${formationsText(r.formations)}`}]` : ''
@@ -445,11 +445,19 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number; hosted
   out.push(...levelLines(s))
 
   if (s.players.length) {
-    out.push(`Squad (${s.players.length}; stats synced>live, (xp/${XP_PER_POINT}) = that stat's XP pool when ${XP_SHOWN_FROM} or more, ${XP_PER_POINT} gives +1; comp = competitive matches of the rarity's match gate):`)
+    const leftOut = o.leftOut ?? []
+    out.push(`Squad (${s.players.length}${leftOut.length ? ` listed of ${s.players.length + leftOut.length}` : ''}; stats synced>live, (xp/${XP_PER_POINT}) = that stat's XP pool when ${XP_SHOWN_FROM} or more, ${XP_PER_POINT} gives +1; comp = competitive matches of the rarity's match gate):`)
     if (s.config) out.push(`Match gates (fusion input or listing; ${levelsLive(s.config, new Date(s.takenAt)) ? 'a ranked game you started and paid for and a paid Bronze match count too, casual and free Bronze never' : 'ranked, casual and Bronze never count'}): ${gateLine(s.config)}`)
     const order = { starter: 0, bench: 1, reserve: 2 }
     const cfg = s.config
     for (const p of [...s.players].sort((a, b) => order[a.role] - order[b.role] || (a.slot ?? 99) - (b.slot ?? 99))) out.push(`  ${playerLine(p, cfg ? matchGate(cfg, p.rarity) : undefined, cfg?.card_bans?.yellow_cards_per_ban)}`)
+    // A hosted request too large with every card (tier5-agent-11): the weakest reserves are one line.
+    if (leftOut.length) {
+      const counts = (key: (p: PlayerView) => string) => [...leftOut.reduce((m, p) => m.set(key(p), (m.get(key(p)) ?? 0) + 1), new Map<string, number>())].map(([k, n]) => `${word(k)} ${n}`).join(', ')
+      const totals = leftOut.map(p => p.syncedTotal).filter(Number.isFinite)
+      const range = totals.length ? `tot ${Math.min(...totals)} to ${Math.max(...totals)}` : 'tot unknown'
+      out.push(`  (${leftOut.length} more reserve cards are in your wallet and not listed here, the weakest by synced total so this request keeps to its size: ${range}; ${counts(p => p.rarity)}; ${counts(p => p.position)}. Plan nothing with them this time.)`)
+    }
     // What the executor's squad check refuses on (squadLegal), said before the plan sends a match into it.
     const at = new Date(s.takenAt)
     const hurt = s.players.filter(p => p.role === 'starter' && outInjured(p, at))

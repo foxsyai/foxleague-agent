@@ -58,15 +58,37 @@ test('A2-6c the changed pages fill only what the request\'s share leaves', () =>
 
 test('A2-6d a request that would take the prompt over the card change is never sent', () => {
   const p = busyPlanInput()
-  // A collector's wallet: 400 more cards, each one a line of the squad.
-  p.snapshot.players.push(...Array.from({ length: 400 }, (_, i) => card(1000 + i, 'MID', 'reserve', { name: `Collected card number ${i}` })))
+  // 400 more cards that are never left out (in the 18; reserves are, A2-6g): still over without any reserve.
+  p.snapshot.players.push(...Array.from({ length: 400 }, (_, i) => card(1000 + i, 'MID', 'bench', { name: `Collected card number ${i}` })))
   const total = () => systemTokens() + Math.ceil(bytes(renderPlanRequest(p)) / BYTES_PER_TOKEN)
   assert.ok(total() > HARD_TOTAL_TOKENS, `the full request is about ${total()} tokens with the system block`)
-  assert.throws(() => renderHostedRequest(p), (e: unknown) => e instanceof HostedRequestTooLarge && /tokens/.test(e.message))
+  assert.throws(() => renderHostedRequest(p), (e: unknown) => e instanceof HostedRequestTooLarge && /with every reserve card left out, more than 95000/.test(e.message))
   assert.equal(HARD_TOTAL_TOKENS, 95_000, '5,000 under the 100,000 where Haiku 5.5 changes card')
   // Over the share but under the hard limit: sent, and said so.
   const big = busyPlanInput()
   big.snapshot.players.push(...Array.from({ length: 60 }, (_, i) => card(2000 + i, 'MID', 'reserve')))
   const r = renderHostedRequest(big)
   assert.ok(r.bytes > SHARE && r.overShare, `${r.bytes} bytes`)
+})
+
+test('A2-6g a collector\'s squad is shortened, weakest reserves first, and still sent with a line for the cards left out (tier5-agent-11)', () => {
+  const p = busyPlanInput()
+  // 300 more reserve cards: ten strong ones, the rest weaker, in no order of strength.
+  p.snapshot.players.push(...Array.from({ length: 300 }, (_, i) => card(3000 + i, (['GK', 'DEF', 'MID', 'FWD'] as const)[i % 4]!, 'reserve', { name: `Collected card number ${i}`, syncedTotal: i % 30 === 7 ? 600 : 100 + (i % 50), rarity: i % 3 ? 'Common' : 'Uncommon' })))
+  const r = renderHostedRequest(p)
+  assert.ok(r.totalTokens <= HARD_TOTAL_TOKENS, `${r.totalTokens} tokens`)
+  const listed = (n: number) => new RegExp(`^  #${n} `, 'm').test(r.text)
+  for (const n of [...p.snapshot.team!.lineup, ...p.snapshot.team!.substitutes]) assert.ok(listed(n), `#${n} of the eleven or the bench is listed`)
+  for (let i = 7; i < 300; i += 30) assert.ok(listed(3000 + i), `the strong reserve #${3000 + i} is listed`)
+  assert.ok(r.cardsLeftOut > 0 && r.cardsLeftOut < 300, `${r.cardsLeftOut} cards left out`)
+  const reserves = p.snapshot.players.filter(x => x.role === 'reserve')
+  const shown = reserves.filter(x => listed(x.nonce))
+  assert.equal(shown.length + r.cardsLeftOut, reserves.length)
+  // Every reserve left out is no stronger than every reserve listed.
+  const weakestShown = Math.min(...shown.map(x => x.syncedTotal))
+  assert.ok(reserves.filter(x => !listed(x.nonce)).every(x => x.syncedTotal <= weakestShown))
+  assert.match(r.text, new RegExp(`${r.cardsLeftOut} more reserve cards are in your wallet and not listed here`))
+  assert.match(r.text, new RegExp(`^Squad \\(${p.snapshot.players.length - r.cardsLeftOut} listed of ${p.snapshot.players.length};`, 'm'))
+  // The wallet's and the team's card counts stay the real ones.
+  assert.match(r.text, new RegExp(`${p.snapshot.profile!.player_count} cards`))
 })

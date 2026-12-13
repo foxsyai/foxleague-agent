@@ -104,7 +104,8 @@ test('A2-7c past $10 in the period the next plan waits 6 hours: the model is not
 })
 
 test('A2-7d a request over the hard size is never sent; settings naming a fixed value plan nothing', async () => {
-  const w = world({ snapshotMore: s => s.players.push(...Array.from({ length: 1000 }, (_, i) => card(5000 + i, 'MID', 'reserve', { name: `Collected card number ${i}` }))) })
+  // Cards that are never left out (in the 18; a collector's reserves are, A2-6g).
+  const w = world({ snapshotMore: s => s.players.push(...Array.from({ length: 1000 }, (_, i) => card(5000 + i, 'MID', 'bench', { name: `Collected card number ${i}` }))) })
   assert.equal(await planTeam(w.deps, 77), 'too large')
   assert.equal(w.asked.length, 0)
   assert.match(w.held[0]!.why, /not sent/)

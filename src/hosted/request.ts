@@ -6,9 +6,13 @@
 // Its size keeps every plan on Haiku 5.5's cheaper card (a prompt of 100,000 tokens or fewer). The request's share is
 // 30,000 tokens (edition.ts): the text of the manual pages that changed since the agents' copy fills only what the
 // share leaves (the last page kept is cut on whole characters, a page that would keep under 500 characters is left
-// out). A request over its share without any page is still sent while the whole prompt stays under 95,000 tokens; one
-// above that is never sent (HostedRequestTooLarge): no plan this tick, and the host says why.
+// out). A request over its share without any page is still sent while the whole prompt stays under 95,000 tokens.
+// Above that the squad list is shortened (tier5-agent-11): the reserve cards go, weakest by synced total first, and one
+// line says how many are left out, so a collector's team still gets its plan. The eleven and the bench always stay. A
+// request still above 95,000 tokens without any reserve is never sent (HostedRequestTooLarge): no plan this tick, and
+// the host says why.
 
+import type { PlayerView } from '../snapshot/snapshot.ts'
 import { TOOLS, renderPlanRequest, systemText, type PlanInput } from '../strategist/strategist.ts'
 import { BYTES_PER_TOKEN, REQUEST_TOKENS_MAX } from '../strategist/edition.ts'
 import { shapePages, type PageText } from '../strategist/page-text.ts'
@@ -46,6 +50,8 @@ export interface HostedRequest {
   pagesKept: number
   /** Over the request's share without any page: sent, and said to the Admin card. */
   overShare: boolean
+  /** Reserve cards left out of the squad list to keep the prompt under HARD_TOTAL_TOKENS (0 when none). */
+  cardsLeftOut: number
 }
 
 /** Any MultiversX address, also a part of one a rival wrote (erd1 and at least 6 of its characters). */
@@ -90,10 +96,33 @@ export function renderHostedRequest(p: PlanInput): HostedRequest {
     }
     break
   }
-  const size = bytes(text)
-  const totalTokens = systemTokens() + tokensOf(size + bytes(CALL))
-  if (totalTokens > HARD_TOTAL_TOKENS) {
-    throw new HostedRequestTooLarge(`the plan request is ${size} bytes, about ${totalTokens} tokens with the system block, more than ${HARD_TOTAL_TOKENS}: not sent, no plan this tick`)
+  const total = (t: string) => systemTokens() + tokensOf(bytes(t) + bytes(CALL))
+  let cardsLeftOut = 0
+  if (total(text) > HARD_TOTAL_TOKENS) {
+    // Over the hard size: the most reserves, strongest first, that keep it under (the list shrinks as fewer are kept).
+    const strength = (x: PlayerView) => (Number.isFinite(x.syncedTotal) ? x.syncedTotal : -Infinity)
+    const reserves = p.snapshot.players.filter(x => x.role === 'reserve').sort((a, b) => strength(b) - strength(a) || a.nonce - b.nonce)
+    const keeping = (k: number): string => {
+      const kept = new Set(reserves.slice(0, k))
+      const snapshot = { ...p.snapshot, players: p.snapshot.players.filter(x => x.role !== 'reserve' || kept.has(x)) }
+      return scrub(renderPlanRequest({ ...input, snapshot, watchPages: pages }, { hosted: true, leftOut: reserves.slice(k) }), own)
+    }
+    let lo = 0
+    let hi = reserves.length
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >>> 1
+      if (total(keeping(mid)) <= HARD_TOTAL_TOKENS) lo = mid
+      else hi = mid
+    }
+    if (reserves.length) {
+      text = keeping(lo)
+      cardsLeftOut = reserves.length - lo
+    }
   }
-  return { text, bytes: size, totalTokens, pagesKept: shapePages(pages).length, overShare: size > SHARE_BYTES }
+  const size = bytes(text)
+  const totalTokens = total(text)
+  if (totalTokens > HARD_TOTAL_TOKENS) {
+    throw new HostedRequestTooLarge(`the plan request is ${size} bytes, about ${totalTokens} tokens with the system block${cardsLeftOut ? ` with every reserve card left out` : ''}, more than ${HARD_TOTAL_TOKENS}: not sent, no plan this tick`)
+  }
+  return { text, bytes: size, totalTokens, pagesKept: shapePages(pages).length, overShare: size > SHARE_BYTES, cardsLeftOut }
 }
