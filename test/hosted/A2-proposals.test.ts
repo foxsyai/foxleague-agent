@@ -154,3 +154,30 @@ test('A2-4g every kind the host marks signed is a paid kind of the backend (agen
   assert.deepEqual([...BACKEND_PAID_KINDS].sort(), [...BACKEND_PAID].sort())
   for (const k of SIGNED) assert.ok(BACKEND_PAID_KINDS.has(k), `${k} is signed by the host and a paid kind of the backend`)
 })
+
+test('A2-4h a free move that uses a good the player bought (a held ranked ticket, a banked paid training slot) waits for the player\'s own tap, never auto-approve (crafted-6)', () => {
+  const play: Action = { type: 'play_match', match_type: 'ranked' }
+  // A held ticket: the ranked start uses it. No transaction, no FOXSY now, but a good bought with FOXSY.
+  const [held] = proposePlan([{ action: play, reason: 'r' }], ranked(1))
+  assert.ok(held && held.ok, show(held))
+  assert.equal(held.proposal.signed, false)
+  assert.equal(held.proposal.priceFoxsy, 0n)
+  assert.equal(held.proposal.uses, 'ranked_ticket')
+  // Before the levels a ranked start takes no ticket: a plain free move.
+  const [plain] = proposePlan([{ action: play, reason: 'r' }], input(null))
+  assert.ok(plain && plain.ok, show(plain))
+  assert.equal(plain.proposal.uses, null)
+  // Two ranked starts with one ticket held: the plan's first takes it, the second would buy one (refused, A2-4f).
+  const two = proposePlan([{ action: play, reason: 'r' }, { action: play, reason: 'r' }], ranked(1))
+  assert.ok(two[0]!.ok && two[0]!.proposal.uses === 'ranked_ticket', show(two[0]))
+  assert.ok(!two[1]!.ok && /no ranked ticket held/.test(two[1]!.refusal), show(two[1]))
+  // Training with one free session left and two paid slots banked: the plan's sessions are counted in its order, so
+  // the first is free and the next ones use a banked slot; with the slots used up the last is refused.
+  const i = input(null)
+  i.snapshot.auth!.shop!.training = { daily_free: 2, premium_cap: 10, used_today: 1, premium_used_today: 0, slots_banked: 2 }
+  const train = (n: number): Action => ({ type: 'train', player_nonce: n, attribute: 'defense' })
+  const sessions = proposePlan([12, 13, 14, 15].map(n => ({ action: train(n), reason: 'r' })), i)
+  assert.deepEqual(sessions.map(s => (s.ok ? s.proposal.uses : 'refused')), [null, 'training_slot', 'training_slot', 'refused'], show(sessions))
+  assert.ok(sessions.slice(0, 3).every(s => s.ok && !s.proposal.signed && s.proposal.priceFoxsy === 0n))
+  assert.match((sessions[3] as { refusal: string }).refusal, /daily training exhausted/)
+})

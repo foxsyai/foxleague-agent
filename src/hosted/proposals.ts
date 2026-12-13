@@ -6,8 +6,10 @@
 // cannot read gives no proposal (unknown is not none), nor does one within 5 minutes. A swap or a registration is
 // never a hosted team's, nor is buying a ranked ticket (decision D29: the Shop is off the agent token and a ticket is
 // no paid kind of the tray). A signed proposal is only ever of a kind the backend takes as paid (BACKEND_PAID_KINDS):
-// one other refused proposal made the backend refuse the whole plan (tier5-agent-4). FoxLeague's backend checks each
-// proposal again on fresh state before the player signs.
+// one other refused proposal made the backend refuse the whole plan (tier5-agent-4). A move without a transaction that
+// uses up a good the player bought (a held ranked ticket, a banked paid training slot) names it (`uses`): it waits for
+// the player's own tap, never auto-approve (crafted-6). FoxLeague's backend checks each proposal again on fresh state
+// before the player signs.
 
 import type { Action, ActionType, PlannedAction } from '../executor/actions.ts'
 import { checkAction, type RulesContext } from '../executor/rules.ts'
@@ -46,11 +48,19 @@ export function nextResetMs(now: Date, resetHourUtc: number): number {
   return at > now.getTime() ? at : at + 86_400_000
 }
 
+/** A good the player bought with FOXSY that a move without a transaction uses up (crafted-6). */
+export type BoughtGood = 'ranked_ticket' | 'training_slot'
+
 export interface Proposal {
   action: Action
   reason: string
-  /** A transaction the player signs; false for a free move (a tap, or auto-approve). */
+  /** A transaction the player signs; false for a move without one (a tap, or auto-approve when `uses` is null). */
   signed: boolean
+  /**
+   * The bought good a move without a transaction uses up (a held ranked ticket, a banked paid training slot): it waits
+   * for the player's own tap and is never auto-approved. null for every other proposal.
+   */
+  uses: BoughtGood | null
   /** FOXSY (atomic) it pays out of the player's wallet; the network fee is FoxLeague's relayer's. */
   priceFoxsy: bigint
   usd: number
@@ -82,11 +92,25 @@ export interface ProposeInput {
 
 const hm = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 
-/** The plan's actions as proposals or refusals, in its order. Each paid proposal counts against the caps of the next. */
+/** The snapshot with `sessions` more training sessions of the game day used, `slots` of them on banked paid slots. */
+function afterTraining(s: AgentSnapshot, sessions: number, slots: number): AgentSnapshot {
+  const t = s.auth?.shop?.training
+  if (!t || !sessions) return s
+  return { ...s, auth: { ...s.auth!, shop: { ...s.auth!.shop!, training: { ...t, used_today: t.used_today + sessions, slots_banked: t.slots_banked - slots } } } }
+}
+
+/**
+ * The plan's actions as proposals or refusals, in its order. Each paid proposal counts against the caps of the next;
+ * each training session and ranked start counts against the free sessions, the banked slots and the tickets of the
+ * next (one snapshot serves the whole plan, and the self-hosted executor reads a fresh one before each action).
+ */
 export function proposePlan(actions: PlannedAction[], input: ProposeInput): Proposed[] {
   const settings = fixedHosted(input.settings)
   const now = input.now.getTime()
   let view = input.view
+  let sessions = 0
+  let slots = 0
+  let tickets = 0
   const out: Proposed[] = []
   for (const { action, reason } of actions) {
     const refuse = (refusal: string): void => {
@@ -96,7 +120,10 @@ export function proposePlan(actions: PlannedAction[], input: ProposeInput): Prop
       refuse(`${action.type} is not an action of a team FoxLeague hosts`)
       continue
     }
-    const verdict = checkAction(action, input.snapshot, { ...input.rules(action), settings, now: input.now } as RulesContext)
+    const snapshot = action.type === 'train' ? afterTraining(input.snapshot, sessions, slots) : input.snapshot
+    const ctx = input.rules(action)
+    const ticket = action.type === 'play_match' && ctx.rankedTicket && tickets ? { ...ctx.rankedTicket, tickets: Math.max(0, ctx.rankedTicket.tickets - tickets) } : ctx.rankedTicket
+    const verdict = checkAction(action, snapshot, { ...ctx, rankedTicket: ticket, settings, now: input.now } as RulesContext)
     if (!verdict.ok) {
       refuse(verdict.refusal ?? 'refused')
       continue
@@ -147,12 +174,18 @@ export function proposePlan(actions: PlannedAction[], input: ProposeInput): Prop
       }
       view = { ...view, spentTodayUsd: view.spentTodayUsd + usd, remainingTodayUsd: Math.max(0, view.remainingTodayUsd - usd), spentMonthUsd: view.spentMonthUsd + usd, remainingMonthUsd: Math.max(0, view.remainingMonthUsd - usd) }
     }
+    // A move without a transaction that uses up a good bought with FOXSY waits for the player's own tap (crafted-6).
+    const uses: BoughtGood | null = signed ? null : action.type === 'play_match' && verdict.facts.ticket === 'held' ? 'ranked_ticket' : action.type === 'train' && verdict.facts.usesPaidSlot === true ? 'training_slot' : null
+    if (action.type === 'train') sessions++
+    if (uses === 'training_slot') slots++
+    if (uses === 'ranked_ticket') tickets++
     out.push({
       ok: true,
       proposal: {
         action,
         reason,
         signed,
+        uses,
         priceFoxsy: verdict.foxsy,
         usd,
         category: verdict.category,
