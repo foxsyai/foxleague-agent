@@ -48,6 +48,23 @@ const FIXED = {
 /** The keys of FIXED and the window, named in a refusal. */
 const FIXED_KEYS = new Set<string>([...Object.keys(FIXED), 'activeHoursUtc'])
 
+/** Unicode White_Space, what Rust's str::trim takes off both ends (U+0085 is in it, U+FEFF is not: unlike String.trim). */
+const SPACE = '[\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]'
+const TRIM = new RegExp(`^${SPACE}+|${SPACE}+$`, 'g')
+
+/**
+ * The player's strategy as FoxLeague's backend accepts and stores it (backend/src/agent/limits.rs `check`): at most
+ * 1,500 characters counted as code points (Rust chars, Postgres char_length) before the trim, something left after
+ * Rust's trim, kept trimmed. The website and the host must never disagree (tier5-agent-8: the host counted UTF-16
+ * units, so a text with emoji the website took was refused on every tick and the team never got a plan). The shared
+ * cases are test/hosted/strategy-cases.json. Throws otherwise.
+ */
+function strategyOf(v: unknown): string {
+  const text = typeof v === 'string' ? v.replace(TRIM, '') : ''
+  if (typeof v !== 'string' || !text || [...v].length > HOSTED.strategyMaxChars) throw new Error(`strategy must be 1 to ${HOSTED.strategyMaxChars} characters`)
+  return text
+}
+
 /** The window of a start hour: 16 hours from it, ending at 24 rather than 0. */
 function windowFrom(start: number): [number, number] {
   return [start, (start + HOSTED.windowHours) % 24 || 24]
@@ -76,11 +93,7 @@ export function hostedSettings(raw: Record<string, unknown>): AgentSettings {
   }
   const limits = Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'level' && k !== 'strategy' && k !== 'windowStartHourUtc'))
   s = { ...s, ...validateSettingsPatch(limits) }
-  if ('strategy' in raw) {
-    const v = raw.strategy
-    if (typeof v !== 'string' || !v.trim() || v.length > HOSTED.strategyMaxChars) throw new Error(`strategy must be 1 to ${HOSTED.strategyMaxChars} characters`)
-    s.strategy = v.trim()
-  }
+  if ('strategy' in raw) s.strategy = strategyOf(raw.strategy)
   let start: number = HOSTED.windowStartHourUtc
   if ('windowStartHourUtc' in raw) {
     const v = raw.windowStartHourUtc

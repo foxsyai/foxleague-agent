@@ -8,6 +8,7 @@ import { HOSTED_SETTABLE, fixedHosted, hostedSettings } from '../../src/hosted/s
 import { HostedPlanner } from '../../src/hosted/planner.ts'
 import { DEFAULT_SETTINGS, LEVEL_SETTINGS } from '../../src/store/settings.ts'
 import { systemText } from '../../src/strategist/strategist.ts'
+import { readFileSync } from 'node:fs'
 
 test('A2-2a the fixed choices: Haiku 5.5 at high, 32,000 tokens of room, a 1-hour cache, 120 minutes and 10 of jitter in 16 hours', () => {
   assert.equal(HOSTED.model, 'claude-haiku-5-5')
@@ -109,4 +110,25 @@ test('A2-2e the hosted planner asks Haiku 5.5 at high with 32,000 tokens of room
   await assert.rejects(planner.planFromRequest('request'), /model or effort changed/)
   assert.equal(asked.length, 1)
   assert.equal(typeof (planner as unknown as { configure?: unknown }).configure, 'undefined', 'no picker')
+})
+
+test('A2-2f the host accepts a strategy exactly when the website does: characters as code points, Rust\'s trim (tier5-agent-8)', () => {
+  // The shared list (test/hosted/strategy-cases.json): the backend's settings check reads the same cases.
+  const file = JSON.parse(readFileSync(new URL('./strategy-cases.json', import.meta.url), 'utf8')) as { maxChars: number; cases: { name: string; parts?: [string, number][]; value?: unknown; accepted: boolean; stored?: [string, number][] }[] }
+  assert.equal(file.maxChars, HOSTED.strategyMaxChars)
+  const text = (parts: [string, number][]) => parts.map(([t, n]) => t.repeat(n)).join('')
+  for (const c of file.cases) {
+    const strategy = c.parts ? text(c.parts) : c.value
+    if (!c.accepted) {
+      assert.throws(() => hostedSettings({ strategy }), /strategy must be 1 to 1500 characters/, c.name)
+      continue
+    }
+    let s
+    try {
+      s = hostedSettings({ strategy })
+    } catch (err) {
+      assert.fail(`${c.name}: the website accepts it, the host refused it (${err instanceof Error ? err.message : String(err)})`)
+    }
+    assert.equal(s.strategy, text(c.stored!), c.name)
+  }
 })

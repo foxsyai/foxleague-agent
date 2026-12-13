@@ -1,0 +1,25 @@
+{
+  "about": "The strategy texts FoxLeague's website accepts or refuses for a hosted team, the same list in both repos (tier5-agent-8): foxleague-agent test/hosted/A2-fixed.test.ts (hostedSettings) and next-foxleague backend/src/agent/limits.rs (check). A text is made of parts, each a string repeated a number of times. Accepted: 1 to 1500 characters counted as code points (Rust chars, Postgres char_length) before trimming, and something left after Rust's str::trim (Unicode White_Space at both ends). stored is the trimmed text both sides keep.",
+  "maxChars": 1500,
+  "cases": [
+    { "name": "plain text", "parts": [["Win the Silver cups.", 1]], "accepted": true, "stored": [["Win the Silver cups.", 1]] },
+    { "name": "spaces around are trimmed", "parts": [["  Win the Silver cups.\n", 1]], "accepted": true, "stored": [["Win the Silver cups.", 1]] },
+    { "name": "1500 letters", "parts": [["x", 1500]], "accepted": true, "stored": [["x", 1500]] },
+    { "name": "1501 letters", "parts": [["x", 1501]], "accepted": false },
+    { "name": "1500 letters and a space after them: counted before the trim", "parts": [["x", 1500], [" ", 1]], "accepted": false },
+    { "name": "800 emoji: 800 characters, 1600 UTF-16 units", "parts": [["😀", 800]], "accepted": true, "stored": [["😀", 800]] },
+    { "name": "1470 letters and 30 emoji: 1500 characters, 1530 UTF-16 units", "parts": [["x", 1470], ["😀", 30]], "accepted": true, "stored": [["x", 1470], ["😀", 30]] },
+    { "name": "1471 letters and 30 emoji: 1501 characters", "parts": [["x", 1471], ["😀", 30]], "accepted": false },
+    { "name": "1501 emoji", "parts": [["😀", 1501]], "accepted": false },
+    { "name": "a letter and its combining accent are two characters: 750 pairs", "parts": [["é", 750]], "accepted": true, "stored": [["é", 750]] },
+    { "name": "751 pairs of a letter and its accent", "parts": [["é", 751]], "accepted": false },
+    { "name": "empty", "parts": [], "accepted": false },
+    { "name": "spaces only", "parts": [[" \t\n", 3]], "accepted": false },
+    { "name": "an ideographic space only (White_Space)", "parts": [["　", 1]], "accepted": false },
+    { "name": "a next-line control only (White_Space for Rust, not for JavaScript's trim)", "parts": [["\u0085", 1]], "accepted": false },
+    { "name": "next-line controls around a word are trimmed", "parts": [["\u0085Press high\u0085", 1]], "accepted": true, "stored": [["Press high", 1]] },
+    { "name": "a byte order mark only (not White_Space for Rust, trimmed by JavaScript)", "parts": [["﻿", 1]], "accepted": true, "stored": [["﻿", 1]] },
+    { "name": "a byte order mark before a word stays", "parts": [["﻿Press high", 1]], "accepted": true, "stored": [["﻿Press high", 1]] },
+    { "name": "not a string", "value": 42, "accepted": false }
+  ]
+}
