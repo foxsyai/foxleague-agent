@@ -138,6 +138,27 @@ test('A2-7e plans are spread by team over the window, about 120 minutes apart, n
   }
 })
 
+test('A2-7f a plan run just after the window closed, a window moved or a night catch-up costs no day of plans; nothing plans outside the window (tier5-agent-2)', async () => {
+  const day = Date.parse('2026-12-12T00:00:00Z')
+  const iso = (t: number) => new Date(t).toISOString()
+  // The last plan of 12 Dec was due 21:57 and ran on the host tick at 22:01: the next is in the window of 13 Dec.
+  const late = nextPlanAt(77, day + 22 * H + 60_000, [6, 22], day + 22 * H + 120_000)
+  assert.ok(late >= day + 30 * H && late < day + 32 * H, iso(late))
+  // The host caught up at 03:00: the next is in the window of the same day.
+  const night = nextPlanAt(77, day + 3 * H, [6, 22], day + 3 * H + 60_000)
+  assert.ok(night >= day + 6 * H && night < day + 8 * H, iso(night))
+  // The player moved the window start from 6 to 0 after a plan at 21:00: the next is on 13 Dec from 00:00.
+  const moved = nextPlanAt(77, day + 21 * H, [0, 16], day + 21 * H + 60_000)
+  assert.ok(moved >= day + 24 * H && moved < day + 26 * H, iso(moved))
+  // A due time of a window already over (last plan 11:00, the host back at 23:30): nobody is planned outside the window.
+  const w = world()
+  const deps: HostDeps = { ...w.deps, now: () => new Date(day + 23.5 * H) }
+  assert.deepEqual(await runDue(deps, [{ userId: 77, window: [6, 22], lastPlanAt: day + 11 * H }]), {})
+  assert.equal(w.asked.length, 0)
+  const due = nextPlanAt(77, day + 11 * H, [6, 22], day + 23.5 * H)
+  assert.ok(due >= day + 30 * H && due < day + 32 * H, `the first plan of 13 Dec's window: ${iso(due)}`)
+})
+
 test('A2-9 a tick plans the teams that are due, one at a time; one team\'s failure stops no other', async () => {
   const w = world()
   let snapshots = 0

@@ -136,10 +136,19 @@ function windowStart(window: [number, number], at: number): number {
   return day + 86_400_000 + window[0] * 3600_000
 }
 
+/** Whether `at` is inside the team's window: the window that holds it has started, and its hours hold it. */
+function insideWindow(window: [number, number], at: number): boolean {
+  return windowStart(window, at) <= at && insideActiveHours(window, new Date(at))
+}
+
 /**
  * When a team's next plan is due: two ticks are 120 minutes apart, give or take 10 by a hash of the team and the last
  * plan; the first of a window comes at its start plus up to 120 minutes by a hash of the team, so the teams spread
- * over the tick. A plan that would fall outside the window waits for the next one.
+ * over the tick. A plan that would fall outside the window waits for the first of the next one. The window is read at
+ * that next time, never at the last plan: a last plan just after the window closed (a late tick), before it opened (a
+ * night catch-up) or in a window the player has moved since costs no day of plans (tier5-agent-2). A due time of a
+ * window already over is not carried into a later one: the first plan of the window `now` is in is due then, so
+ * nothing is ever due outside the window.
  */
 export function nextPlanAt(userId: number, lastPlanAt: number | null, window: [number, number], now: number): number {
   const tick = HOSTED.tickMinutes * 60_000
@@ -147,15 +156,15 @@ export function nextPlanAt(userId: number, lastPlanAt: number | null, window: [n
     const start = windowStart(window, at)
     return start + Math.floor(spread(userId, 'first') * HOSTED.tickMinutes) * 60_000
   }
-  if (lastPlanAt === null) {
-    const first = firstOf(now)
-    return first >= now ? first : Math.max(now, first)
+  let due: number
+  if (lastPlanAt === null) due = firstOf(now)
+  else {
+    const jitter = Math.round((spread(userId, String(lastPlanAt)) * 2 - 1) * HOSTED.tickJitterMinutes) * 60_000
+    const next = lastPlanAt + tick + jitter
+    due = insideWindow(window, next) ? next : firstOf(next)
   }
-  const jitter = Math.round((spread(userId, String(lastPlanAt)) * 2 - 1) * HOSTED.tickJitterMinutes) * 60_000
-  const next = lastPlanAt + tick + jitter
-  const end = windowStart(window, lastPlanAt) + HOSTED.windowHours * 3600_000
-  if (next < end && insideActiveHours(window, new Date(next))) return next
-  return firstOf(end)
+  if (due < now && windowStart(window, due) !== windowStart(window, now)) due = firstOf(now)
+  return Math.max(due, now)
 }
 
 /** A team the backend lists for a tick: its window and its last plan. */
@@ -167,13 +176,14 @@ export interface DueTeam {
 
 /**
  * One tick of the host: every listed team whose next plan is due is planned, one at a time (plans start by the clock
- * only). A plan that fails is told to the backend and stops no other team's. The outcome of each team planned.
+ * only), and only inside its window. A plan that fails is told to the backend and stops no other team's. The outcome
+ * of each team planned.
  */
 export async function runDue(deps: HostDeps, teams: DueTeam[]): Promise<Record<number, TeamOutcome | 'failed'>> {
   const out: Record<number, TeamOutcome | 'failed'> = {}
   for (const t of teams) {
     const now = deps.now().getTime()
-    if (nextPlanAt(t.userId, t.lastPlanAt, t.window, now) > now) continue
+    if (!insideWindow(t.window, now) || nextPlanAt(t.userId, t.lastPlanAt, t.window, now) > now) continue
     try {
       out[t.userId] = await planTeam(deps, t.userId)
     } catch (err) {
