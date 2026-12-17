@@ -1458,7 +1458,9 @@ and others (`shop.rs:1316-1345`).
   `None of the {total} selected player{s} could be recovered {EM} ...`,
   `Could not price the recovery right now. Please retry in a moment.` (`tx_pending`) (`shop.rs:640-667`, `:2285`, `:2346`).
 
-**B. XP booster** (`xp_booster`): **2,000 FOXSY**, exact. 2x training and match XP for 24 h from the
+**B. XP booster** (`xp_booster`): **2,000 FOXSY until Mon 21 Dec 2026 14:00 UTC, then 1,000 FOXSY**, exact
+(FoxLeague #914; section 33). The agent reads the price live (`shop_prices_foxsy.xp_booster` of a fresh snapshot right
+before the payment, less the wallet's MetaStaking discount). 2x training and match XP for 24 h from the
 verified purchase; buying again restarts the clock (no stacking), so the agent buys another only when
 `/api/shop/status` shows `xp_booster_active` false or at most 2 h to `xp_booster_expires_at`; the highest active multiplier wins
 over the featured-tournament ones (`shop.rs:771-789`, `:3057-3080`; `config_registry.rs:738-744`). Useful

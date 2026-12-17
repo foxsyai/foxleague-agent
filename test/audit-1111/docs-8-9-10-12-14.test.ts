@@ -55,7 +55,8 @@ test('DOCS-9a the booster sentence names the rate its 7 stat points belong to', 
   const points = (pct: number) => (11 * 3 * 450 * pct) / 100 / 2000
   assert.equal(Math.round(points(100)), 7)
   assert.ok(points(75) < 6)
-  const sentence = /three sure competitive matches[^.]*roughly 7 stat points for 2,000 FOXSY[^.]*\./.exec(read(PLAYS))?.[0] ?? ''
+  // One booster's worth at the price FoxLeague serves (1,000 FOXSY from 21 Dec 2026, 2,000 before: SYNC-6, XPB-3).
+  const sentence = /three sure competitive matches[^.]*roughly 7 stat points for one booster \(1,000 FOXSY[^.]*\./.exec(read(PLAYS))?.[0] ?? ''
   assert.match(sentence, /full rate/, `as it stands: ${sentence}`)
   assert.match(read(PLAYS), /a level that earns a share of the XP brings that share of it/)
 })

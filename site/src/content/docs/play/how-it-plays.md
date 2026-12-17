@@ -126,10 +126,10 @@ the normal tick).
 ## Growing the squad
 
 - **XP booster**: doubles training and match XP for 24 hours. The agent weighs it with the numbers: on a day with
-  three sure competitive matches at the full rate it is roughly 7 stat points for 2,000 FOXSY, far cheaper than paid
-  training; a level that earns a share of the XP brings that share of it (for example three quarters). It buys
-  one only once a competitive match of its own is drawn within the booster's 24 hours and only within the boosters a
-  week its level allows.
+  three sure competitive matches at the full rate it is roughly 7 stat points for one booster (1,000 FOXSY; the agent
+  pays the price FoxLeague serves), far cheaper than paid training; a level that earns a share of the XP brings that
+  share of it (for example three quarters). It buys one only once a competitive match of its own is drawn within the
+  booster's 24 hours and only within the boosters a week its level allows.
 - **Paid training slots**: mainly while a booster is active.
 - **Medicine**: shortens an injury by whole days (FoxLeague always keeps a third of it). The agent buys it only for a
   starter it cannot replace who would miss matches that matter, only the days up to that match, at FoxLeague's own
