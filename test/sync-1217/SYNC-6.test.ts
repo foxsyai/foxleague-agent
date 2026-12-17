@@ -2,9 +2,12 @@
 // FoxLeague's of 7 Dec (983e96d0d); 10 of the 16 pages it takes in changed, three more only their date.
 //   SYNC6-1  the agents' manual, its page record and the route record are FoxLeague's main of 17 Dec; every page is
 //            decided; the settings record carries FoxLeague's new key `wallet_tx_match_mode`.
-//   SYNC6-2  (guard) `wallet_tx_match_mode` (FoxLeague #909: what FoxLeague's web app does with a wallet answer that is
-//            not the transaction it asked for) is a text, not a block with a switch: no snapshot line about it and
-//            nothing told to the owner. Passes before the sync too.
+//   SYNC6-2  `wallet_tx_match_mode` (FoxLeague #909: what FoxLeague's web app does with a wallet answer that is not the
+//            transaction it asked for) is a text, not a block with a switch: no snapshot line about it (passes before the
+//            sync too) and, with this sync's page record, nothing told to the owner and no plan note (R127A-1: the
+//            settings watch reads the committed record; with the record of 7 Dec, which lacks the key, it fails).
+//   R127A1-1 the same watch over a page record whose key list lacks `wallet_tx_match_mode` tells the owner of it and
+//            names it in the plan note: SYNC6-2 fails the day the record stops listing the key.
 //   XPB-1    FoxLeague #914 (owner 2026-12-16): the XP booster's Shop price drops from 2,000 to 1,000 FOXSY on Monday
 //            21 Dec 2026 at 14:00 UTC; nothing else about it changes. The rules prompt named 2,000 and weighed the
 //            booster against it ("roughly 7 stat points for 2,000 FOXSY"); from the change the plan would weigh it at
@@ -23,8 +26,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { API_RECORD_FILE } from '../../src/foxleague/api-routes.ts'
-import { unknownSwitches } from '../../src/foxleague/config-watch.ts'
-import { MANUAL_FILE, RECORD_FILE } from '../../src/strategist/manual-watch.ts'
+import { configPrint, unknownSwitches } from '../../src/foxleague/config-watch.ts'
+import { MANUAL_FILE, RECORD_FILE, configTell } from '../../src/strategist/manual-watch.ts'
 import { undecidedPages } from '../../src/strategist/manual.ts'
 import { SYSTEM_PROMPT } from '../../src/strategist/prompt.ts'
 import { checkAction, type RulesContext } from '../../src/executor/rules.ts'
@@ -58,12 +61,57 @@ test('SYNC6-1 the agents\' manual and the route record are FoxLeague\'s main of 
   assert.equal(shapes.synced, '76204238d 2026-12-17')
 })
 
-// ---- SYNC6-2 (guard) ----
+// ---- SYNC6-2 and R127A-1 ----
 
 const AT_17DEC = Date.parse('2026-12-17T18:00:00Z')
-type Observing = { observeConfig: (config: unknown, now?: number) => Promise<unknown> | null }
+const KEY = 'wallet_tx_match_mode'
+type PageRecord = { synced: string; manual: string; pages: Record<string, string>; config: string[] }
+const committed = (): PageRecord => JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as PageRecord
 
-test('SYNC6-2 (guard) wallet_tx_match_mode is no rule switch: no snapshot line, nothing told to the owner', async () => {
+/**
+ * FoxLeague's settings with the keys `keys` names (the paths configPrint gives): liveConfig()'s values where it has
+ * them, a block, a list of one block or 0 for the rest; `wallet_tx_match_mode` is served as 'block' whatever `keys` says.
+ */
+function settingsOf(keys: string[]): Record<string, unknown> {
+  const c = liveConfig()
+  for (const path of keys) {
+    const parts = path.split('.')
+    let at = c
+    for (const [i, part] of parts.entries()) {
+      const name = part.replace(/\[\]$/, '')
+      if (part.endsWith('[]')) {
+        if (!(name in at)) at[name] = [{}]
+        at = (at[name] as Record<string, unknown>[])[0]!
+      } else if (i < parts.length - 1) {
+        if (!(name in at)) at[name] = {}
+        at = at[name] as Record<string, unknown>
+      } else if (!(name in at)) {
+        at[name] = keys.some(k => k.startsWith(`${path}[].`)) ? [{}] : keys.some(k => k.startsWith(`${path}.`)) ? {} : 0
+      }
+    }
+  }
+  return { ...c, [KEY]: 'block' }
+}
+
+/**
+ * The settings watch as the service runs it (R127A-1): the agents' own manual.md, the page record `record` gives and
+ * each snapshot's settings passed to observeConfig. FoxLeague's MCP server is out of reach here, so a manual check the
+ * settings start tells nothing of pages: whatever the owner is told is about the settings.
+ */
+function settingsWatch(record: () => unknown) {
+  const server = mcp()
+  server.state.down = true
+  const w = watch(server)
+  w.readManual = () => readFileSync(MANUAL_FILE, 'utf8')
+  w.readRecord = record
+  return w
+}
+
+/** Two snapshots of 17 Dec, 2 h 50 min apart, with the same settings; each check they start is awaited. */
+const observe = async (w: ReturnType<typeof settingsWatch>, settings: Record<string, unknown>): Promise<unknown[]> =>
+  [await w.observeConfig(settings, AT_17DEC), await w.observeConfig(settings, AT_17DEC + 2 * HOUR + 50 * MIN)]
+
+test('SYNC6-2 wallet_tx_match_mode is no rule switch: no snapshot line and, with this sync\'s page record, nothing told to the owner and no plan note', async () => {
   const withKey = { ...liveConfig(), wallet_tx_match_mode: 'block' }
   assert.deepEqual(unknownSwitches(withKey).switches.map(sw => sw.key), [])
   assert.equal(unknownSwitches(withKey).odd, 0)
@@ -73,10 +121,32 @@ test('SYNC6-2 (guard) wallet_tx_match_mode is no rule switch: no snapshot line, 
   const digest = renderDigest(s)
   assert.doesNotMatch(digest, /wallet_tx_match_mode/)
   assert.doesNotMatch(digest, /Rule switches your instructions do not cover/)
-  const w = watch(mcp())
-  await (w as unknown as Observing).observeConfig(liveConfig(), AT_17DEC)
-  await (w as unknown as Observing).observeConfig(withKey, AT_17DEC + 2 * HOUR + 50 * MIN)
-  assert.deepEqual(w.told.filter(t => /rule switch the agents do not know/.test(t)), [], w.told.join('\n'))
+  // The settings watch (R127A-1): this sync's page record as committed (read where the service reads it) and settings
+  // that serve every key it names with the new key as 'block'.
+  const served = settingsOf(committed().config)
+  assert.equal(served[KEY], 'block')
+  assert.deepEqual(configPrint(served)!.keys.filter(k => k !== KEY), committed().config.filter(k => k !== KEY), 'the settings serve every other key the record names and no more')
+  assert.deepEqual(unknownSwitches(served).switches.map(sw => sw.key), [])
+  const w = settingsWatch(() => JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as unknown)
+  const started = await observe(w, served)
+  assert.deepEqual(w.told, [], 'nothing is told to the owner')
+  assert.equal(w.planNote(), null, 'the plan request carries no note')
+  assert.deepEqual(started, [null, null], 'no key moved: the settings start no manual check')
+  assert.deepEqual(w.view(AT_17DEC).keys, [], 'the dashboard names no key')
+  assert.doesNotMatch(w.line(AT_17DEC) ?? '', /wallet_tx_match_mode/, 'nor does the morning summary')
+})
+
+test('R127A1-1 the same watch over a page record without wallet_tx_match_mode tells the owner of it and names it in the plan note', async () => {
+  const record = committed()
+  const without = { ...record, config: record.config.filter(k => k !== KEY) }
+  assert.equal(without.config.length, record.config.length - 1, 'the committed record lists the key once')
+  const w = settingsWatch(() => without)
+  const started = await observe(w, settingsOf(record.config))
+  assert.notEqual(started[0], null, 'the new key runs the manual check at once')
+  assert.equal(started[1], null, 'once')
+  assert.deepEqual(w.told, [configTell([`${KEY} (new)`])], 'the owner is told of the key once')
+  assert.deepEqual(w.planNote(), { pages: [], keys: [`${KEY} (new)`] })
+  assert.match(w.line(AT_17DEC) ?? '', /keys: wallet_tx_match_mode \(new\)/)
 })
 
 // ---- XPB-1 ----
