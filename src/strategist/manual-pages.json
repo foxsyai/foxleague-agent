@@ -1,22 +1,22 @@
 {
-  "synced": "983e96d0d 2026-12-07",
-  "manual": "8cf6e0621978bbb8667f282f0c72be985f4830f843359991e21388757398ff9e",
+  "synced": "76204238d 2026-12-17",
+  "manual": "e22640db970e0b21766096c0b297b8bc69410aa0a8405fcb2e03ed8c7ec84707",
   "pages": {
-    "getting-started/players": "6c39ddef8e3eca08deed0fda1760fec764c98919cbf4e687ef7dc1b6e32914ca",
+    "getting-started/players": "37f48df09e1113566b46ca32a6d86272bf147494f3367e9199cbafb958b7ba2f",
     "legal/fair-play": "5234b11eef432d4e94c7c074248566aab5d225492e94ec88013969bd72c416cd",
     "mechanics/aging": "d11eed90e8020b276d440bc7c1bc1e852b4089d4b563da23e8cb582b742c6249",
-    "mechanics/champions-foxleague": "b7f488615ddb23ef407c78b0c0b39f4171fc593d0a0431f630bd6d488d090ec3",
-    "mechanics/economy-map": "2f24131a9ea2bc7740e15e353211efdd0f1a708010bc466152df1bb539cd16e7",
-    "mechanics/fusion": "ca7548b6c3f79363c2c0b2ee472289cf93884151b9c46b8e7e6f49abd893753a",
-    "mechanics/marketplace": "f23523966a763eec5e6f584226c8a96262e59b5d47fa014795fc116e6de0c907",
+    "mechanics/champions-foxleague": "d707a1974dc99bf62c24fe96b4238a00dbb6ffe66f12df309e968c2acf59f3f8",
+    "mechanics/economy-map": "7f1738dc8c68986799d97d7161086c0e98e6c45377759156d5820495e50baee6",
+    "mechanics/fusion": "da75760bc95b0e4d46b4698cf11e84b1b6a60dc64a2452aebfd6c604a9e735ef",
+    "mechanics/marketplace": "8a921ae9acb8a8fc76476aac34c9c779aaea009e683eafac43c26d392446d4a6",
     "mechanics/match-day-strategy": "012a33bd1361abd1b14c6dfec2089ee8da1508fda7123343d10d827714915e4a",
     "mechanics/matches": "05d006c214ebbd848e34e5935135a2d7c6eb043001394c25901abc8e6f4aa8c1",
-    "mechanics/one-v-one": "03feb0acbff3e203418f3634ef95b77198367bec43eed626c4a10f64fa85039f",
+    "mechanics/one-v-one": "8e6645ac6e8e4836ef8ed17e0209c4c62d72be893bace08a3ca48a8b1988981e",
     "mechanics/permanent-records": "a7b72b7aa95b90e31ab64c3b8a78bf0190fb6376f276d48527ff5eca13d13ada",
-    "mechanics/shop": "b06f9fba089c4d50d8c945156ffd73894316695f49dc7bac0fa8d492cb75e3e8",
-    "mechanics/sync": "f2559c45a7beeb479220631fcfbda3b6b0755570763b834112c52b876ac9748d",
-    "mechanics/tactics": "3f796e5e6f693d57df420ef1d5952b917a21ff27c3bced1deaea3f95c820edca",
-    "mechanics/tournaments": "1ca713400b966642214d946e83c30440e7917382059f886a92c75ef8979d0538",
+    "mechanics/shop": "58275710baf5c1baf8c181ec6ddc769ac28aa19e0527445d799615de39443b52",
+    "mechanics/sync": "72a5f07eff71492c40e6001a2748b9de6592894a36c47fd2aeb6430703bb3402",
+    "mechanics/tactics": "18ecb0139b73d2fc46196275f7d10ece697ef7f230210fbc0aed3cb7d617a54f",
+    "mechanics/tournaments": "c5f924035a3aca6ae85ad64d80e264bf3daa3b8b76ea4cc29035863b41c23fa5",
     "mechanics/training": "4ca5b915cb3b6afb674037515660ac30d5d8525b7c89cbcadb318a294c83ea60"
   },
   "config": [
@@ -203,6 +203,7 @@
     "training_defaults.xp_threshold_per_level",
     "transfer_cooldown_hours",
     "transfer_cooldown_hours_unplayed",
-    "tx_signature_check_mode"
+    "tx_signature_check_mode",
+    "wallet_tx_match_mode"
   ]
 }
