@@ -1458,7 +1458,9 @@ and others (`shop.rs:1316-1345`).
   `None of the {total} selected player{s} could be recovered {EM} ...`,
   `Could not price the recovery right now. Please retry in a moment.` (`tx_pending`) (`shop.rs:640-667`, `:2285`, `:2346`).
 
-**B. XP booster** (`xp_booster`): **2,000 FOXSY**, exact. 2x training and match XP for 24 h from the
+**B. XP booster** (`xp_booster`): **2,000 FOXSY until Mon 21 Dec 2026 14:00 UTC, then 1,000 FOXSY**, exact
+(FoxLeague #914; section 33). The agent reads the price live (`shop_prices_foxsy.xp_booster` of a fresh snapshot right
+before the payment, less the wallet's MetaStaking discount). 2x training and match XP for 24 h from the
 verified purchase; buying again restarts the clock (no stacking), so the agent buys another only when
 `/api/shop/status` shows `xp_booster_active` false or at most 2 h to `xp_booster_expires_at`; the highest active multiplier wins
 over the featured-tournament ones (`shop.rs:771-789`, `:3057-3080`; `config_registry.rs:738-744`). Useful
@@ -2370,3 +2372,27 @@ retyped and no request changes. The agent reads none of the new fields of the an
 
 The game manual copy is synced to `983e96d0d` (16 pages; 12 changed). Section 22 above describes the edition as it was
 on 2026-10-24 (36 teams, 190 matches) and stays as history.
+
+## 33. FoxLeague of 2026-12-17 (origin/main 157c5e2af, mainnet rc.119; manual 76204238d): the XP booster at 1,000 FOXSY
+
+Read on 2026-12-17 through git only (FoxLeague's repository next to this one, read only). Ten of the 16 pages the agents
+take in changed (players, Champions FoxLeague, fusion, marketplace, 1v1, sync, tactics, tournaments, Shop, economy map);
+aging, matches and training changed only their date. No new page. Two of the 54 route shapes changed, each adding fields
+to an answer: `GET /api/config` (`wallet_tx_match_mode`) and `GET /api/tournaments/{id}` (`viewer_join_refusal`,
+`viewer_join_refusal_code`). No field is removed or retyped and no request changes. FoxLeague also added two routes the
+agent does not call (`GET /api/tournaments/creator-seat`, `GET /api/tournaments/my-ban-seat`), `refusal_code` on the
+answer of `POST /api/tournaments/challenges/{id}/confirm` (not called: the agent keeps the two-step flow) and a
+`featured` section to the tournament list's `sections` option (not used).
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #914 (owner 2026-12-16): the XP booster's Shop price drops from 2,000 to 1,000 FOXSY on Mon 21 Dec 2026 14:00 UTC (the daily reset), announced Fri 18 Dec 14:00 UTC. The price is the players contract's own (`getShopXpBoosterPrice`; the owner's `setShopPrices` at that moment); the backend serves it in `shop_prices_foxsy.xp_booster` of `/api/config` and in the Shop status; its confirm takes only that price. Nothing else about the booster changes (2x for 24 h, one at a time, the MetaStaking discount on top). A booster bought before the change keeps its 24 h; a payment of the old price confirmed after it buys nothing and is refunded whole | The executor already pays the price FoxLeague serves, less the wallet's discount, read from a fresh snapshot right before each action and checked against the Shop status's own price (`servedPriceRefusal`); the snapshot's Shop prices line shows it. The rules prompt named 2,000 and weighed "roughly 7 stat points for 2,000 FOXSY", so from the change a plan would weigh the booster at twice its price. A 2,000 payment read just before the switch and confirmed after it is refunded: `pending.ts` hears "being refunded automatically" or "already refunded" and credits it; a refunded booster does not count toward the week's boosters | The prompt names no booster price: it points to the snapshot's Shop prices line and gives the sum for one booster (XPB-1). The public pages and the dashboard's bubbles say 1,000 as a general rule and that the agent pays the price FoxLeague serves (XPB-3). No cap or rule changed: Climber's Max shop payment of 2,000 was sized on the old price and still covers the booster |
+| #903 (NextSession 748, owner 2026-12-11, "the rule unchanged"): a yellow card ban is served by the team's next match in a tournament of more than 2 teams and waits for it with no time limit, in a later tournament if needed; a card with two bans needs one such match for each. New route `GET /api/tournaments/my-ban-seat` | None: the prompt (Cards and injuries) and the snapshot ("out of your next tournament match of more than 2 teams") already say it; the fusion rule refuses a card with `bans_pending` above 0 | The manual copy carries the new wording |
+| #897 and #902 (NextSession 745): `GET /api/tournaments/{id}` with `wallet_address` answers `viewer_join_refusal` (the sentence a join would refuse now, before anything is paid: private, an incomplete lineup, a card not owned, a transfer cooldown, a started Champions FoxLeague edition and the other join gates) and `viewer_join_refusal_code` (`squad_not_rested` or `squad_unfit_even_rested` for a 1v1); the tournament and 1v1 pages grey the Join button with it. On mainnet on 10 and 11 Dec three wallets paid a standard entry while in a started edition and were refunded | None: the agent's own rules refuse first: `runningLeagueKnockout` for a join and a create (until the edition ends, stricter than FoxLeague's until the team is out), `squadLegal` (11 and 7, owned, not listed, no transfer cooldown) and `matchFit` for accepting or creating a 1v1 | Nothing changed. Reading `viewer_join_refusal` as one more check before an entry is paid stays open (an executor change) |
+| #902 and the create's seat check: `POST /api/tournaments` checks the creator's seat before anything is created or signed (11 and 7, owned, not listed, no transfer cooldown, 18 unlisted cards; a 1v1's squad fit to play); new route `GET /api/tournaments/creator-seat` asks the same | None: the create rule refuses on `squadLegal` (and `matchFit` for a 1v1) before the organizer's payment or the stake; the agent never lists below 18 unlisted cards | Nothing changed; the agent does not call creator-seat |
+| Tournaments page: the create works "one of two ways, as FoxLeague sets it" (it said the one-signature create was off) | None: `tournament_defaults.standard_create_and_join` gates only `POST /api/tournaments/challenges/authorize` (`create_and_join.rs`); the two-step `POST /api/tournaments` stays open | The agent keeps the two-step create |
+| #844 (owner 2026-11-27): the creator royalty is 10 percent on every card minted after the players contract upgrade, 5 percent on an older card until it is moved; paid only on sales outside FoxLeague. A sync carries at most 93 players a transaction (46 once older cards move in passing) | None for play: the agent uses only FoxLeague's marketplace; an agent holds far fewer than 93 cards; the executor syncs the nonces the prepare answers and pays no more than the rule allowed | The gas of the move in passing (sync and auction listing) is a separate change |
+| #909: `wallet_tx_match_mode` (`block` unless FoxLeague sets another value): what FoxLeague's web app does with a wallet answer that is not the transaction it asked for | None: the agent builds and signs its own transactions. A text, not a block with a switch, so no snapshot line and no owner notice (SYNC6-2) | The settings record carries the key |
+| #895, #915, #904, #906, #891 and the Tactics marks: a featured tournament heads the list, Copy link on a match card, match sounds, panel fixes, 1v1 Pay now wording | None: app wording and features | The manual copy carries the wording |
+
+The game manual copy is synced to `76204238d` (16 pages; 10 changed).

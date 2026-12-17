@@ -3383,6 +3383,34 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## FoxLeague's manual of 17 Dec and the XP booster at 1,000 FOXSY (2026-12-17)
+
+FoxLeague's mainnet is rc.119 (`origin/main` 157c5e2af, promotion #916). Its #914 (owner 2026-12-16) drops the XP
+booster's Shop price from 2,000 to 1,000 FOXSY on Mon 21 Dec 2026 14:00 UTC, announced Fri 18 Dec 14:00 UTC; the price
+is the players contract's own and FoxLeague's confirm takes only the price it serves. Read through git only (FoxLeague's
+repository next to this one, read only); details in `docs/FOXLEAGUE-INTEGRATION.md`, section 33.
+`test/sync-1217/SYNC-6.test.ts` (SYNC6-1, XPB-1, XPB-3 and XPB-4) failed on 83ea5ec and passes now; XPB-2 is a guard
+that passes on both. SYNC6-2's snapshot half passes on both; since R127A-1 (the agent review of e9cac8a) its settings
+watch reads this sync's page record and fails with the record of 83ea5ec, which lacks the key (R127A1-1 shows why).
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-6 | info | The agents' manual was FoxLeague's of 7 Dec; 10 of its 16 pages changed by 17 Dec. Two of the 54 route shapes add fields (`wallet_tx_match_mode` on the settings, `viewer_join_refusal` and `viewer_join_refusal_code` on a tournament); FoxLeague added two routes the agent does not call. No rule the executor holds changed: the yellow card ban is worded anew (FoxLeague: "the rule unchanged"), the join and create gates FoxLeague now names before payment are ones the agent's rules already refuse (`runningLeagueKnockout`, `squadLegal`, `matchFit`) | Synced to `76204238d` (16 pages). The settings record carries `wallet_tx_match_mode`, a text of FoxLeague's web app and no switch: no snapshot line, nothing told to the owner (SYNC6-2, a guard) |
+| XPB-1 | low (the plan's weighing; no money path) | The rules prompt named the booster at 2,000 FOXSY and weighed "roughly 7 stat points for 2,000 FOXSY". From 21 Dec a plan would weigh the booster at twice what the executor pays and so buy fewer than the numbers justify; the snapshot's Shop prices line already gave the price served | The prompt's Shop line names no booster price: "XP booster at its price on the snapshot's Shop prices line", "roughly 7 stat points for one booster". Every other line of the prompt is unchanged |
+| XPB-2 | guard | Whether the executor holds 2,000 anywhere | It does not: it pays `shop_prices_foxsy.xp_booster` less the wallet's MetaStaking discount from a fresh snapshot right before the payment and refuses when the Shop status serves another price (`servedPriceRefusal`). A 2,000 payment read just before the switch and confirmed after it is refunded by FoxLeague; `pending.ts` credits it and a refunded booster does not count toward the week's boosters. No change |
+| XPB-3 | low (wording) | The settings page, the levels page, "A day in the life" and the dashboard's two bubbles gave the booster at 2,000 FOXSY | They give 1,000 as a general rule and say the agent pays the price FoxLeague serves. The maintainers' records (`docs/ECONOMY-AND-RULES.md`, `docs/FOXLEAGUE-INTEGRATION.md`) name both prices with the moment (XPB-4) |
+| R127A-1 | low (the agent review of e9cac8a; test only) | SYNC6-2 is titled "nothing told to the owner", but its settings watch ran over the helpers' page record, which names no key list: `observeConfig` took the first settings it saw as the base and told the owner `wallet_tx_match_mode (new)` once the key came; the assertion kept only the lines about rule switches. That the watch stays quiet about the key rested on SYNC6-1's `record.config.includes(...)` alone | SYNC6-2 runs the settings watch as the service runs it: the agents' manual.md, the page record as committed (`src/strategist/manual-pages.json` with its key list) and settings that serve every key it names with `wallet_tx_match_mode: 'block'`, two snapshots apart. It asserts that nothing is told to the owner, that no plan note, dashboard key or summary line names the key and that no manual check starts, with nothing filtered out. R127A1-1 runs the same watch over the record without the key: the owner is told `wallet_tx_match_mode (new)` once and the plan note names it. With the key taken out of the committed record or with the record of 83ea5ec, SYNC6-2 fails at "nothing is told to the owner". No file under `src/` changed |
+
+Stays open:
+- Reading `viewer_join_refusal` of the tournament detail as one more check before an entry is paid (an executor change;
+  today the agent's own rules refuse the same cases first).
+- Climber's Max shop payment (2,000) was sized on the old booster price; it still covers the booster and the waivers up to
+  2,000. Whether to lower it is the owner's call.
+- The gas of FoxLeague's royalty move in passing (sync and auction listing, #844, behind an owner switch that is off) is
+  a separate change.
+- Production was not read for this change. It reaches the server with the next deploy; the public pages say 1,000
+  from that publish, a few days before FoxLeague's switch if it is published before 21 Dec.
+
 ## Starts offered that the create rule refuses (2026-12-10)
 
 The week of 2 to 9 Dec on the owner's 10 agents: about 50 creates of a tournament, all refused by the create's schedule

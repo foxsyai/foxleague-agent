@@ -1,8 +1,8 @@
 {
-  "synced": "983e96d0d 2026-12-07",
+  "synced": "76204238d 2026-12-17",
   "routes": {
     "POST /api/auth/verify": "b8ce52f90fe6a1281328bc539fa1d11f0508e13aaf8a7c307c55a97083716f58",
-    "GET /api/config": "8edb459a710057531f34df4f96f5f7405d3e936c0879fa2b538e24720b6ea655",
+    "GET /api/config": "3c98190a7d0869802363c6d3d3a516e50bdcdb8a36ebf15a9a342142312af8c3",
     "GET /api/marketplace/recent-sales": "361e8712876625466cf407965c0c23ba3487d4cc09cb2ca7d96b766a40baf0e8",
     "GET /api/matches/history": "65f4c93906a7702b60726ef8787d97946223e4012134e850debce8bfb11db153",
     "GET /api/public/tournament-match/{id}/stats": "ba56f4d3541a772014b573ea3a76f4cddd7d9310666708c825f352b2b0c2908f",
@@ -12,7 +12,7 @@
     "GET /api/players/{address}": "2888861e518a73718382a19c131f44fbeae5ac1144b8c975ce50e0e6799e3e96",
     "GET /api/players/nonce/{nonce}": "09c39d5ee061e68fbcafa43a5fbd05470182ceeb0e86745e921d9e398c6d5322",
     "GET /api/tournaments": "326c76ff9b44640ad792efbf5dfe10b63a476309b4a18e1f55f048f2c16d0d50",
-    "GET /api/tournaments/{id}": "44737ccafbe30fd7683cb8ed9f5e132359a4dd3e36d805356210b281199c2a4c",
+    "GET /api/tournaments/{id}": "d183219d3ae01cb4af6d4575a149c2bdcc27dcbeacd2c671c5dba54b1e2fc20c",
     "GET /api/leaderboard": "bc1aa3254008e302c6080ab46bbd0a248502bdf47a199b538b695452c007d9d7",
     "GET /api/tournaments/availability": "f892f1a547a5ef874d12d920ca474adfd926c56e4dcccd85eb2d8bbe6f1091ae",
     "GET /api/whitelist/check": "absent",

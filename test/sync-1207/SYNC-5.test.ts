@@ -27,9 +27,8 @@ import { snapshot } from '../fixtures.ts'
 const REPO = resolve(import.meta.dirname, '..', '..')
 const read = (f: string): string => readFileSync(join(REPO, f), 'utf8').replace(/\s+/g, ' ')
 
-test('SYNC5-1 the agents\' manual and the route record are FoxLeague\'s main of 7 Dec (983e96d0d); the deletion page is left out', () => {
+test('SYNC5-1 the agents\' manual keeps FoxLeague\'s wording of 7 Dec; the deletion page is left out (the commit it is synced to is pinned by the newest sync test, SYNC-6)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
-  assert.match(manual.split('\n', 3).join('\n'), / main at 983e96d0d 2026-12-07\./)
   // Champions FoxLeague as FoxLeague words it now.
   assert.match(manual, /### Not full at the deadline/)
   assert.match(manual, /\*\*24 to 35 teams\*\*: it is played with the largest of 24, 28 and 32 that is not more than the teams seated/)
@@ -41,11 +40,10 @@ test('SYNC5-1 the agents\' manual and the route record are FoxLeague\'s main of 
   assert.match(LEFT_OUT['legal/account-deletion.md'] ?? '', /never deletes an account/)
   assert.deepEqual(undecidedPages(['legal/account-deletion.md', 'legal/account-bans.md', 'mechanics/champions-foxleague.mdx']), [])
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string> }
-  assert.equal(record.synced, '983e96d0d 2026-12-07')
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')
   assert.equal(record.pages['legal/account-deletion'], undefined, 'the deletion page stays out')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(shapes.synced, '983e96d0d 2026-12-07')
+  assert.equal(Object.keys(shapes.routes).length, 54)
 })
 
 test('CHAMP-SIZE the plan and the owner read that an edition offers 36 seats and may be played with 24, 28 or 32 teams', () => {

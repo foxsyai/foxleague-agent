@@ -133,7 +133,7 @@ export type LevelSettings = Pick<AgentSettings, 'dailyCapUsd' | 'monthlyBudgetUs
  * hunter, an Epic's at predator and beast, a Legendary's at Zeus), and the counts grow with the level: paid training
  * sessions a day, XP boosters and Common packs a week, and the days of injury medicine a week (none at steady, then
  * 2, 4 and 6, the whole of a light and of a medium injury, 12 at beast and 18 at Zeus, the whole of a serious one).
- * The largest single shop payment opens the booster (2,000) at
+ * The largest single shop payment opens the booster (1,000) at
  * climber, a pack (2,500) at hunter, a Rare's match waivers (3,000) at predator and an Epic's (9,000) at beast; each
  * level's busy day (entries, tickets, syncs, recovery, its slots, booster and pack) fits its daily cap.
  */

@@ -53,7 +53,7 @@ back into the budget. The shop, the waivers and the bids are real spending.
 | Bought | Steady | Climber | Hunter | Predator | Beast | Zeus |
 |---|---|---|---|---|---|---|
 | Paid training sessions a day (20 FOXSY each) | 2 | 4 | 6 | 8 | 10 | 10 |
-| XP boosters a week (2,000 FOXSY) | none | 1 | 2 | 3 | every day | every day |
+| XP boosters a week (1,000 FOXSY) | none | 1 | 2 | 3 | every day | every day |
 | Common packs a week (2,500 FOXSY) | none | none | 1 | 2 | 2 | 2 |
 | Days of injury medicine a week (100 to 500 FOXSY a day, by rarity) | none | 2 | 4 | 6 | 12 | 18 |
 | Bids at auction | any rarity, up to 500 | up to 1,650 | up to 5,200 | up to 16,400 | up to 16,400 | up to 51,700 |
@@ -61,7 +61,7 @@ back into the budget. The shop, the waivers and the bids are real spending.
 | Fusion waivers, one payment | up to 500 | up to 2,000 | up to 2,500 | up to 3,000 (a Rare's) | up to 9,000 (an Epic's) | up to 9,000 |
 | Champions FoxLeague (League + Knockout) invitations | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-The counts are upper limits, not targets: the agent buys a boost only when it pays. The largest single shop payment
+The counts are upper limits, not targets: the agent buys a boost only when it pays. The prices are examples: the agent pays the price FoxLeague serves. The largest single shop payment
 grades the waivers by itself: a fusion match waiver buys every missing match in one payment, so a level reaches only the rarities its limit covers. A fusion fee is held to the same limit: Steady's 500 reaches the fees up to 400. Medicine for an injured player is one
 payment held to it too (Zeus's 9,000 covers the 18 days a Legendary's longest injury can save) and to the level's medicine days a week: 2 days are the whole of a light injury, 6 of a medium one and 18 of a serious one, since FoxLeague always keeps a third.
 
