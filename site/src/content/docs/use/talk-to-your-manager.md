@@ -27,6 +27,9 @@ sent meanwhile, from Telegram or another tab, is turned away with that reason an
 the answer is in. If the page lost the connection and the answer came meanwhile, the answer shows in the conversation
 and your message does not come back into the box.
 
+Every answer is paid for, so a program that writes to the manager in a loop is slowed down: after 120 messages in a
+row, one more every 5 minutes. Nobody who writes by hand meets that limit.
+
 ### What the manager remembers
 
 The manager reads the **current conversation** with every message you send, so a follow-up question needs no
@@ -71,7 +74,7 @@ FoxLeague's manual or game settings since your agents' copy comes at once too, e
 | `/status` | This install, its version and every agent at a glance (retired agents in one line); it names a newer version when one is out |
 | `/agents` | Balances and today's spend |
 | `/plan [N]` | The latest plan |
-| `/tick N` | Plan and run now, inside the agent's active hours (outside them it says so; `/do N request` runs anyway) |
+| `/tick N` | Plan and run now, inside the agent's active hours (outside them it says so; `/do N request` runs anyway). It counts with **Plan now**: after 30 in a row for one agent, one more every 30 minutes |
 | `/pause [N\|all]`, `/resume [N\|all]` | Pause or resume one agent or all |
 | `/mode dry`, `/mode live confirm` | One mode for all agents |
 | `/budget [N]` | Spend against the limits |
