@@ -259,8 +259,14 @@ export function raisesAiSpend(current: { model: string; effort: string }, next: 
 }
 
 const REVOKED_SESSIONS_KEY = 'revoked_sessions'
+/** Part of the key of the sessions once the port was in another program's hands: a new value ends every session (SEC-43). */
+const SESSION_EPOCH_KEY = 'session_epoch'
+/** The process that served the dashboard last, so the next one knows it when it still holds the port (SEC-43). */
+const DASHBOARD_PID_KEY = 'dashboard_pid'
 /** A dashboard port that could not be opened is tried again this often, until it is free. */
 export const LISTEN_RETRY_MS = 60_000
+/** The agent's previous process is gone 1.5 seconds after its stop (service.ts): who holds the port longer is another program. */
+export const PREVIOUS_EXIT_MS = 5_000
 
 /** A model and effort an agent plays with; for the all-agents pair, also what an agent with a model of its own inherits (R82A-1). */
 type AiPair = { model: string; effort: string; ownModelEffort?: string }
@@ -317,13 +323,15 @@ export function allAgentsAiNeedsPassword(all: AiPair, next: AiPair, agents: read
   })
 }
 
-export function startWeb(service: Service, creds: Credentials, port: number, host = '127.0.0.1', o: { retryMs?: number } = {}): Server {
+export function startWeb(service: Service, creds: Credentials, port: number, host = '127.0.0.1', o: { retryMs?: number; previousExitMs?: number } = {}): Server {
   // The marks of logged-out sessions live in the store, so a restart (an update restarts the service) does not
-  // bring a logged-out cookie back (ATTACK-6).
-  const sessions = new Sessions(creds.secretKey, creds.passwordHash, {
+  // bring a logged-out cookie back (ATTACK-6). Without an epoch the key is the one of the versions before SEC-43, so
+  // an update signs nobody out.
+  const openSessions = (epoch: string | undefined): Sessions => new Sessions(creds.secretKey, epoch ? `${creds.passwordHash}:${epoch}` : creds.passwordHash, {
     load: () => service.store.getKv(REVOKED_SESSIONS_KEY),
     save: value => service.store.setKv(REVOKED_SESSIONS_KEY, value),
   })
+  let sessions = openSessions(service.store.getKv(SESSION_EPOCH_KEY))
   const throttle = new LoginThrottle()
   const loginWork = new BoundedQueue()
   const secureCookie = process.env.WEB_UI_INSECURE_COOKIE !== '1'
@@ -824,6 +832,29 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   // A port that cannot be opened (another program holds it) must not end the agent: the agents play without the
   // dashboard. The owner is told once, and the port is tried again until it is free.
   let told = false
+  // While another program holds the port, the page the owner left open sends it the session cookie and whoever opens the
+  // dashboard sees that program's page (SEC-43). So every session issued before ends, at once and for good, unless the
+  // holder is the agent's own previous process on its way out. The owner is warned once the port stays held.
+  let heldSince: number | null = null
+  let ended = false
+  let warned = false
+  const previousProcess = (): boolean => {
+    try {
+      const pid = Number(service.store.getKv(DASHBOARD_PID_KEY))
+      return Number.isInteger(pid) && pid > 0 && pid !== process.pid && process.kill(pid, 0)
+    } catch {
+      return false // it ended, belongs to someone else or is not known: never taken for our own
+    }
+  }
+  const endSessions = (): void => {
+    const epoch = randomBytes(16).toString('hex')
+    sessions = openSessions(epoch)
+    try {
+      service.store.setKv(SESSION_EPOCH_KEY, epoch)
+    } catch (err) {
+      console.error('the end of the dashboard sessions could not be saved: it holds until the next restart only:', err instanceof Error ? err.message : err)
+    }
+  }
   let closed = false
   let retry: NodeJS.Timeout | undefined
   const listen = (): void => {
@@ -831,8 +862,14 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   }
   server.on('listening', () => {
     console.log(`web UI on http://${host}:${port}`)
+    try {
+      service.store.setKv(DASHBOARD_PID_KEY, String(process.pid))
+    } catch {
+      // not recorded: should the next start meet this process on the port, it takes it for another program
+    }
     if (told) service.notify(`The dashboard is back: it answers on port ${port}.`)
-    told = false
+    told = ended = warned = false
+    heldSince = null
   })
   server.on('error', (err: NodeJS.ErrnoException) => {
     // Only a failed listen is handled here; any other error of the server ends the process, as it always did.
@@ -843,7 +880,25 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
       const how = service.cfg.isServer ? "set WEB_UI_PORT in the agent's env file and restart the service" : "set WEB_UI_PORT in the .env file of the agent's folder and restart the agent"
       service.notify(`The dashboard could not start: port ${port} on this machine ${why}. Your agents keep playing without the dashboard. The agent tries the port again every minute. To use another port, ${how}.`)
     }
-    retry = setTimeout(listen, o.retryMs ?? LISTEN_RETRY_MS)
+    let wait = o.retryMs ?? LISTEN_RETRY_MS
+    if (err.code === 'EADDRINUSE') {
+      heldSince ??= Date.now()
+      const left = heldSince + (o.previousExitMs ?? PREVIOUS_EXIT_MS) - Date.now()
+      if (!ended && (left <= 0 || !previousProcess())) {
+        ended = true
+        endSessions()
+      }
+      if (left > 0) wait = Math.min(wait, left)
+      else if (!warned) {
+        warned = true
+        service.notify(
+          `Another program on this machine holds port ${port}, the port of your dashboard. It can show a false sign-in page there. ` +
+            'Do not open the dashboard and do not type your password at that port until the agent says that the dashboard is back. ' +
+            `Every browser was signed out: sign in again once it is back. If you typed your password there while the agent was stopped, change it with ${service.cfg.isServer ? 'agentctl.sh' : './cli.sh'} set-web-password and restart the agent.`,
+        )
+      }
+    }
+    retry = setTimeout(listen, wait)
     retry.unref()
   })
   server.on('close', () => {
