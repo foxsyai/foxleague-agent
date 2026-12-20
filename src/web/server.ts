@@ -489,14 +489,21 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         const password = form.get('password') ?? ''
         // Both checks always run, so the timing does not reveal which one failed.
         // Off the event loop and one at a time: a flood of attempts must not stall the executor or the kill switch.
-        const passOk = await loginWork.run(() => verifyPasswordAsync(password, creds.passwordHash), clientKey(ip))
-        if (passOk === null) return loginPage(res, 429, 'Busy: too many sign-in attempts at once. Try again in a few seconds.')
-        const userOk = username.length === creds.username.length && username === creds.username
-        if (!(passOk && userOk)) {
-          throttle.recordFailure(ip)
-          return loginPage(res, 401, 'Wrong username or password.')
-        }
-        throttle.recordSuccess(ip)
+        // The lock is read again when this attempt's turn comes, and the attempt is counted before the next one's turn:
+        // requests opened while the address was still clean cannot get past the lock together (SEC-40).
+        const turn = await loginWork.run(async () => {
+          const now = throttle.check(ip)
+          if (!now.ok) return { ...now, signedIn: false }
+          const passOk = await verifyPasswordAsync(password, creds.passwordHash)
+          const userOk = username.length === creds.username.length && username === creds.username
+          const signedIn = passOk && userOk
+          if (signedIn) throttle.recordSuccess(ip)
+          else throttle.recordFailure(ip)
+          return { ...now, signedIn }
+        }, clientKey(ip))
+        if (turn === null) return loginPage(res, 429, 'Busy: too many sign-in attempts at once. Try again in a few seconds.')
+        if (!turn.ok) return loginPage(res, 429, `Too many attempts. Try again in ${turn.waitS} s.`)
+        if (!turn.signedIn) return loginPage(res, 401, 'Wrong username or password.')
         return send(res, 303, '', 'text/plain', { location: '/', 'set-cookie': `${COOKIE_NAME}=${sessions.issue(username)}; Max-Age=${SESSION_TTL_S}; ${cookieFlags}` })
       }
 
