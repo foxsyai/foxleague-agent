@@ -102,10 +102,39 @@ export interface PlannedAction {
 class ParseError extends Error {}
 
 /**
- * FoxLeague, FOXSY and the words of its staff, also with the digit or the letter that looks the same in plain text (0 for
- * o, 3 for e, 4 for a, 5 for s; l, i and 1 for one another): only these words are read that way (SEC-38).
+ * What reads as each letter of the staff words in plain text: the letter, the digits and the signs of a title that look
+ * the same (SEC-38; R1220B-1: every letter, not some), and `*`, which stands for a Latin letter that has no plain form
+ * (a small capital, an open o): such a letter may look like any of them (R1220B-4).
  */
-const IMPERSONATION = /f[o0]x\s*-?\s*[li1][e3][a4]gue|f[o0]x[s5]y|[a4]dm[li1]n|[o0]ff[li1]c[li1][a4][li1]|[s5]upp[o0]rt|m[o0]d[e3]r[a4]t[o0]r|\bm[o0]d[s5]?\b|\b[s5]t[a4]ff\b|\bt[e3][a4]m\s*f[o0]x\b/i
+const LOOKS_LIKE: Record<string, string> = { a: 'a4', e: 'e3', g: 'g69', i: 'il1!', l: 'il1!', o: 'o0', s: 's5', t: 't7' }
+/** A staff word as a pattern: each letter with its look-alikes, a space as any run of spaces. */
+const spelled = (word: string) => [...word].map(c => (c === ' ' ? '\\s*' : `[${(LOOKS_LIKE[c] ?? c).replace('!', '\\!')}*]`)).join('')
+/** No letter or digit of the title next to it (a sign such as `!` ends a word here). */
+const ALONE_BEFORE = '(?<![a-z0-9*])'
+const ALONE_AFTER = '(?![a-z0-9*])'
+
+/** FoxLeague, FOXSY and the words of its staff as a title or a team name can spell them to the eye (SEC-38). */
+const IMPERSONATION = new RegExp(
+  [
+    `${spelled('fox')}\\s*-?\\s*${spelled('league')}`,
+    spelled('foxsy'),
+    spelled('admin'),
+    spelled('official'),
+    spelled('support'),
+    spelled('moderator'),
+    `${ALONE_BEFORE}${spelled('mod')}[s5*]?${ALONE_AFTER}`,
+    `${ALONE_BEFORE}${spelled('staff')}${ALONE_AFTER}`,
+    `${ALONE_BEFORE}${spelled('team fox')}${ALONE_AFTER}`,
+  ].join('|'),
+)
+
+/**
+ * Whether a text in plain letters (plainLetters, or a team name in ASCII) spells one of the staff words: lower case, with
+ * `()` read as o and `rn` as m (R1220B-1). No staff word holds `rn` or `()`, so the swap hides none.
+ */
+function imitatesStaff(plain: string): boolean {
+  return IMPERSONATION.test(plain.toLowerCase().replaceAll('()', 'o').replaceAll('rn', 'm'))
+}
 
 /** The Latin letters that are no plain letter with an accent (dotless i, barred l, sharp s), as the plain ones they are read as. */
 const PLAIN_LETTERS: Record<string, string> = { '\u0131': 'i', '\u0142': 'l', '\u00f8': 'o', '\u0111': 'd', '\u00f0': 'd', '\u0127': 'h', '\u0167': 't', '\u00df': 'ss', '\u00e6': 'ae', '\u0153': 'oe', '\u00fe': 'th', '\u014b': 'n', '\u0259': 'e' }
@@ -167,7 +196,7 @@ export function parseAction(raw: unknown): Action {
       // Server rule: 3-15 bytes of letters, digits, space, hyphen; ASCII is the safe subset.
       const team_name = str(o, 'team_name', /^(?=.{3,15}$)[A-Za-z0-9](?:[A-Za-z0-9 -]*[A-Za-z0-9])?$/, '3-15 ASCII letters, digits, spaces or hyphens')
       // Fair Play: no name that impersonates the platform or its staff.
-      if (IMPERSONATION.test(team_name)) throw new ParseError('team_name must not imitate FoxLeague, FOXSY or its staff')
+      if (imitatesStaff(team_name)) throw new ParseError('team_name must not imitate FoxLeague, FOXSY or its staff')
       return { type: o.type, team_name }
     }
     case 'sync':
@@ -207,9 +236,11 @@ export function parseAction(raw: unknown): Action {
       const title = str(o, 'title', /^[\p{L}\p{N} .,!?'&()-]{3,60}$/u, '3-60 plain characters')
       // Fair Play, as for a team name: every player reads the title under the owner's team (ATTACK-7). Letters of another
       // alphabet can spell the same words to the eye, so only Latin ones are taken, judged without their accents (SEC-38).
+      // A Latin letter with no plain form (Ewe, Akan, Hausa: ɛ, ɔ, ɗ; small capitals too) is taken and judged as any
+      // letter (`*`), so it can never complete a staff word (R1220B-4).
       const plain = plainLetters(title)
-      if (/(?![A-Za-z0-9])[\p{L}\p{N}]/u.test(plain)) throw new ParseError('title: Latin letters and plain digits only (accents are fine)')
-      if (IMPERSONATION.test(plain)) throw new ParseError('title must not imitate FoxLeague, FOXSY or its staff')
+      if (/(?![A-Za-z0-9])(?!\p{Script=Latin})[\p{L}\p{N}]/u.test(plain)) throw new ParseError('title: Latin letters and plain digits only (accents are fine)')
+      if (imitatesStaff(plain.replace(/[^\x00-\x7f]/gu, '*'))) throw new ParseError('title must not imitate FoxLeague, FOXSY or its staff')
       return {
         type: o.type,
         title,
