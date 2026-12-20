@@ -14,7 +14,7 @@ import { assertSameWords, deriveWallet, exportPem, generateMnemonicInto, shardOf
 import { Store, readShadowPlans, type AgentRow } from './store/db.ts'
 import { validateSettingsPatch, type AgentSettings } from './store/settings.ts'
 import { secretsFile, writeSecrets } from './store/secrets.ts'
-import { Executor, formatResult, liveSigningAllowed } from './executor/executor.ts'
+import { Executor, formatResult, liveSigningAllowed, type ExecutionResult } from './executor/executor.ts'
 import { parseAction, type PlannedAction } from './executor/actions.ts'
 import { budgetView } from './executor/budget.ts'
 import { EFFORTS, MODELS, Strategist, agentChoice, inheritedEffort, isKnownModel, ownAi, renderPlanRequest, strategistChoice } from './strategist/strategist.ts'
@@ -31,10 +31,16 @@ import { numberToIndex, agentName } from './names.ts'
 import { loadImportedWallet } from './wallet/imported.ts'
 import { neverUsedOrWhy, removePemFile } from './delete-agent.ts'
 import { TopUps } from './topup.ts'
+import { onOneLine, printable } from './util/text.ts'
 
 const REPO_ROOT = resolve(import.meta.dirname, '..')
 /** Set by the guided installer for its own calls: lines that are for a server set up by hand are left out there. */
 const GUIDED = process.env.FOXAGENT_GUIDED === '1'
+
+/** Text that can quote a title another player wrote goes to the terminal without control characters (SEC-36). */
+const print = (text: string): void => console.log(printable(text))
+/** An action's result: what FoxLeague answered stays on its line. */
+const printResult = (index: number, r: ExecutionResult): void => print(`${formatResult(index, { ...r, summary: onOneLine(r.summary), reason: onOneLine(r.reason) })} \n`)
 
 function usage(): never {
   console.log(`foxleague-agent CLI (agents are numbered from 1)
@@ -317,7 +323,7 @@ async function main(): Promise<void> {
         target = { watch: addr }
       }
       const snap = await takeSnapshot({ chain, fox }, target, new Date(), { matchFacts: memoryFacts(), marketSales: memorySales() })
-      console.log(args.includes('--json') ? snapshotToJson(snap) : renderDigest(snap))
+      print(args.includes('--json') ? snapshotToJson(snap) : renderDigest(snap))
       return
     }
     case 'dry-run':
@@ -344,7 +350,7 @@ async function main(): Promise<void> {
       const agent = { ...store.agent(index)!, dryRun: true }
       const snap = await takeSnapshot({ chain, fox }, cmd === 'dry-run' ? { wallet } : { watch: wallet.address })
       const exec = new Executor({ cfg, chain, fox, store })
-      for (const r of await exec.run(agent, wallet, snap, plan)) console.log(formatResult(index, r), '\n')
+      for (const r of await exec.run(agent, wallet, snap, plan)) printResult(index, r)
       return
     }
     case 'plan': {
@@ -362,7 +368,7 @@ async function main(): Promise<void> {
       const input = { snapshot: snap, settings: agent.settings, budget: budgetView(store, index, agent.settings, true, new Date(), snap.gameDay.resetHourUtc, snap.registration.registered), recent: store.planHistory(index, 20), dryRun: true }
       if (!cfg.anthropicApiKey) {
         console.log('(no ANTHROPIC_API_KEY: this is the request the strategist would receive)\n')
-        console.log(renderPlanRequest(input))
+        print(renderPlanRequest(input))
         return
       }
       // The agent's own model and effort where it has them, as the service plans it (an own model without an effort of
@@ -370,10 +376,10 @@ async function main(): Promise<void> {
       const choice = agentChoice(agent.settings, { ...strategistChoice(store, cfg), ownModelEffort: inheritedEffort(store) })
       for (const why of choice.ignored) console.log(`${agentName(index)}: ${why}`)
       const plan = await new Strategist(cfg.anthropicApiKey, choice.model, choice.effort).plan(input)
-      console.log(`PLAN: ${plan.summary}\nmodel $${plan.usage.usd.toFixed(4)}, in ${plan.usage.inputTokens} (+${plan.usage.cacheReadTokens} cached, ${plan.usage.cacheWriteTokens} written), out ${plan.usage.outputTokens}, stop ${plan.stopReason}`)
-      for (const r of plan.rejected) console.log(`rejected proposal: ${r.error} ${JSON.stringify(r.raw)}`)
+      print(`PLAN: ${plan.summary}\nmodel $${plan.usage.usd.toFixed(4)}, in ${plan.usage.inputTokens} (+${plan.usage.cacheReadTokens} cached, ${plan.usage.cacheWriteTokens} written), out ${plan.usage.outputTokens}, stop ${plan.stopReason}`)
+      for (const r of plan.rejected) print(`rejected proposal: ${r.error} ${JSON.stringify(r.raw)}`)
       const exec = new Executor({ cfg, chain, fox, store })
-      for (const r of await exec.run(agent, wallet, snap, plan.actions)) console.log(formatResult(index, r), '\n')
+      for (const r of await exec.run(agent, wallet, snap, plan.actions)) printResult(index, r)
       return
     }
     case 'tick': {
@@ -386,7 +392,7 @@ async function main(): Promise<void> {
       }
       const service = new Service(cfg)
       service.ensureAgents()
-      console.log(await service.tick(agentIndex(args[0]), undefined))
+      print(await service.tick(agentIndex(args[0]), undefined))
       return
     }
     case 'kill':
@@ -413,7 +419,7 @@ async function main(): Promise<void> {
         }
         console.log(`mode ${store.liveMode ? 'LIVE' : 'dry run'} for all agents (a running service reads it before every action)`)
       } else {
-        for (const r of store.activity(args[0] ? agentIndex(args[0]) : null, 30).reverse()) console.log(`${r.at.slice(0, 19)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} ${r.kind} [${r.status}] ${r.summary}`)
+        for (const r of store.activity(args[0] ? agentIndex(args[0]) : null, 30).reverse()) print(`${r.at.slice(0, 19)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} ${r.kind} [${r.status}] ${r.kind === 'plan' ? r.summary : onOneLine(r.summary)}`)
       }
       return
     }
@@ -454,7 +460,7 @@ async function main(): Promise<void> {
     case 'shadow-report': {
       // Through a connection that cannot write: next to the running service, and nothing is created or changed.
       const index = args[0] === undefined ? null : agentIndex(args[0])
-      console.log(shadowReport(readShadowPlans(cfg.dataDir, index), { agentIndex: index }))
+      print(shadowReport(readShadowPlans(cfg.dataDir, index), { agentIndex: index }))
       return
     }
     case 'configure': {
@@ -584,6 +590,6 @@ function watchWallet(address: string): AgentWallet {
 }
 
 main().catch(err => {
-  console.error(err instanceof Error ? err.message : err)
+  console.error(err instanceof Error ? printable(err.message) : err)
   process.exit(1)
 })
