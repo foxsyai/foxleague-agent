@@ -12,14 +12,20 @@ BASE=/opt/foxleague-agent
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 id foxleague-agent >/dev/null 2>&1 || useradd --system --home-dir "$BASE" --shell /usr/sbin/nologin foxleague-agent
-install -d -o foxleague-agent -g foxleague-agent -m 755 "$BASE" "$BASE/app"
+# Root runs files from here (agentctl.sh, the unit, this Node.js), so the folders are root's and the service user only
+# reads them (SEC-59).
+install -d -o root -g root -m 755 "$BASE"
+[ ! -L "$BASE/app" ] || { echo "$BASE/app is a link, not a folder. Look at where it points, remove the link and run this again." >&2; exit 1; }
+install -d -o root -g root -m 755 "$BASE/app"
 install -d -o foxleague-agent -g foxleague-agent -m 700 /var/lib/foxleague-agent
 install -d -o root -g foxleague-agent -m 750 /etc/foxleague-agent
 if [ ! -f /etc/foxleague-agent/env ]; then
   install -o foxleague-agent -g foxleague-agent -m 600 /dev/null /etc/foxleague-agent/env
 fi
 
-if [ "$("$BASE/node/bin/node" --version 2>/dev/null || true)" != "$NODE_VERSION" ]; then
+# Until SEC-59 the service user could put another folder in its place: one that is not all root's is never started here.
+if [ ! -d "$BASE/node" ] || [ -L "$BASE/node" ] || [ -n "$(find "$BASE/node" ! -user root -print -quit 2>&1)" ] ||
+  [ "$("$BASE/node/bin/node" --version 2>/dev/null || true)" != "$NODE_VERSION" ]; then
   tmp=$(mktemp -d)
   tarball="node-$NODE_VERSION-linux-x64.tar.xz"
   curl -fsSL --proto '=https' --proto-redir '=https' -o "$tmp/$tarball" "https://nodejs.org/dist/$NODE_VERSION/$tarball"
