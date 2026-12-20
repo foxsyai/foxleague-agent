@@ -8,7 +8,7 @@ import { agentName } from '../names.ts'
 import { DEFAULT_SETTINGS, FOXLEAGUE_MAX_COUNTS, type AgentSettings } from './settings.ts'
 import type { MatchFormations } from '../foxleague/types.ts'
 import { CASUAL_AI_FULL_FROM, CASUAL_DAYS, LEAGUE_DAYS, leagueTable, summariseFormations, type FormationMatch, type FormationRecord, type LeagueCache, type LeagueMatch, type LeagueTable } from '../snapshot/formations.ts'
-import type { MarketSale } from '../snapshot/market.ts'
+import type { MarketSale, PricedSale } from '../snapshot/market.ts'
 import type { ShadowPlanRow } from '../strategist/shadow.ts'
 
 /** The kind of a shadow plan's row in the activity (src/strategist/shadow.ts, SHADOW_KIND; named here so the store imports no code from it). */
@@ -230,6 +230,14 @@ export class Store {
     if (!cols.has('removed_at')) this.db.exec('ALTER TABLE agents ADD COLUMN removed_at TEXT')
     // Added with Retire: a RetiredInfo JSON while the agent is parked, NULL while it is active.
     if (!cols.has('retired')) this.db.exec('ALTER TABLE agents ADD COLUMN retired TEXT')
+    // Added with SEC-24: who traded. NULL: kept by a version without them; '': read, and FoxLeague named no wallet.
+    const sales = new Set((this.db.prepare('PRAGMA table_info(market_sales)').all() as { name: string }[]).map(c => c.name))
+    if (!sales.has('buyer')) {
+      // The whole list is read once more for them, also when a plan is cut short on the way.
+      this.markSalesIncomplete()
+      if (!sales.has('seller')) this.db.exec('ALTER TABLE market_sales ADD COLUMN seller TEXT')
+      this.db.exec('ALTER TABLE market_sales ADD COLUMN buyer TEXT')
+    }
     // Once (B-P1, audit 2026-10-23): the rows kept before a ranked match's strength edge needed a read within 6 hours
     // of its end go, and each agent's next plan stores its last 50 matches again under the rule.
     if (this.getKv(FORMATION_RESULTS_REBUILT) !== '1') {
@@ -432,14 +440,19 @@ export class Store {
 
   // ---- marketplace sales (the market price of each rarity) ----
 
+  /** Kept with its wallets read: a sale an older version kept is read once more for them (SEC-24). */
   hasSale(id: number): boolean {
-    return this.db.prepare('SELECT 1 FROM market_sales WHERE id = ?').get(id) !== undefined
+    return this.db.prepare('SELECT 1 FROM market_sales WHERE id = ? AND seller IS NOT NULL').get(id) !== undefined
   }
 
-  /** Public sales as read; kept 120 days (the market price looks back at most 90). */
-  putSales(rows: Pick<MarketSale, 'id' | 'rarity' | 'price' | 'sold_at'>[]): void {
-    const put = this.db.prepare('INSERT INTO market_sales (id, rarity, price, sold_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING')
-    for (const r of rows) if (Number.isSafeInteger(r.id) && typeof r.rarity === 'string' && r.price > 0 && typeof r.sold_at === 'string') put.run(r.id, r.rarity, r.price, r.sold_at)
+  /**
+   * Public sales as read; kept 120 days (the market price looks back at most 90). A sale kept already gets only its
+   * wallets, once; one FoxLeague names no wallet for is kept with '', so nothing asks for it again.
+   */
+  putSales(rows: (Pick<MarketSale, 'id'> & PricedSale)[]): void {
+    const put = this.db.prepare('INSERT INTO market_sales (id, rarity, price, sold_at, seller, buyer) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET seller = excluded.seller, buyer = excluded.buyer WHERE market_sales.seller IS NULL')
+    const wallet = (v: unknown) => (typeof v === 'string' ? v : '')
+    for (const r of rows) if (Number.isSafeInteger(r.id) && typeof r.rarity === 'string' && r.price > 0 && typeof r.sold_at === 'string') put.run(r.id, r.rarity, r.price, r.sold_at, wallet(r.seller_address), wallet(r.buyer_address))
     this.db.prepare('DELETE FROM market_sales WHERE sold_at < ?').run(new Date(Date.now() - 120 * 86_400_000).toISOString())
   }
 
@@ -455,8 +468,8 @@ export class Store {
     this.setKv('market_sales_complete', '0')
   }
 
-  salesSince(iso: string): Pick<MarketSale, 'rarity' | 'price' | 'sold_at'>[] {
-    return this.db.prepare('SELECT rarity, price, sold_at FROM market_sales WHERE sold_at >= ?').all(iso) as Pick<MarketSale, 'rarity' | 'price' | 'sold_at'>[]
+  salesSince(iso: string): PricedSale[] {
+    return this.db.prepare('SELECT rarity, price, sold_at, seller AS seller_address, buyer AS buyer_address FROM market_sales WHERE sold_at >= ?').all(iso) as unknown as PricedSale[]
   }
 
   /** An agent's counted matches (its formation record), kept for the pooled record; read again each plan, stored once. */

@@ -421,6 +421,13 @@ There is no player-facing balance route; the web app reads the chain directly
 | EGLD and nonce | `GET {gateway}/address/{addr}` then `data.account.balance` / `.nonce` | `GET {api}/accounts/{addr}` |
 | Player NFTs (how the backend reads them) | `GET {gateway}/address/{addr}/esdt`, keys starting with `FXLP-6f28e5-` (`backend/src/chain.rs:5954`) | `GET {api}/accounts/{addr}/nfts?collection=FXLP-6f28e5&size=10000` (`backend/src/chain.rs:6124`) |
 
+The agent reads FOXSY and WEGLD by their token from the gateway (`Chain.esdts`, SEC-22): a token the wallet does not hold
+answers `"balance": "0"` (MultiversX `mx-chain-vm-common-go`, `esdtDataStorage.go`). An answer without a whole
+number is a failed read, never zero. The cards are read by their collection,
+`GET {api}/accounts/{addr}/nfts?collections=FXLP-6f28e5&size=10000&fields=identifier,nonce,balance`. They come from the
+gateway's whole list when the API does not give them all. No balance comes from that list: anyone can send the wallet
+tokens and a list of more than 8 MB is not read.
+
 Both tokens have 18 decimals. The web app flags "low EGLD" under 0.01 EGLD
 (`chainBalance.ts:22-23`, `:204-206`). It polls the header balance every 20 s and after every spend
 (`frontend/src/components/Layout.tsx:53-211`).
@@ -786,6 +793,12 @@ Response (`sync.rs:80-102`, `:697-706`):
   The game server signs `sc_address || collection || caller pubkey || timestamp || (nonce || attributes)*`
   with ed25519 (`sync.rs:543-590`); the contract rebuilds and checks it
   (`contracts/foxleague-players/src/player_nft.rs:1672-1702`). Do not modify the payload.
+  Every byte of it is paid at the full gas price, so the agent signs it only when each part fits its place above and
+  nothing follows the last card's attributes (`src/executor/tx.ts` `syncTx`, SEC-20): numbers of at most 16 bytes, a
+  timestamp of at most 8 bytes, a 64-byte signature, then at most one nonce (8 bytes) and attributes for each card sent,
+  the attributes hex of at most 500 bytes (their length is not documented; FoxLeague's test card takes 41, so this is an assumed margin). The
+  payload is prepared again right before the signature: one that costs more network fee than the first, the one booked,
+  is not signed and the next plan tries again.
 - `gas_limit` = 15,000,000 + 3,000,000 per card, capped at 600,000,000 (`sync.rs:36-38`, `:655`).
 - `wait_seconds` (0 to 8): sleep this long before signing, so a card received moments ago has
   propagated across shards (`sync.rs:40-56`, `:658-693`).
@@ -1691,7 +1704,11 @@ fusion (13.3); from it, asks the prepare (once more after the pace refusal), tak
 an unanswered prepare as no "yes"; it signs the served data with the served gas only when it is exactly the fusion
 planned: the fee of the rarity and nothing more (the cost it names too), the three planned cards in their order as
 transfers and as signed inputs, `fusionMint`, the position asked, an expiry 2 to 20 minutes ahead, a 64-byte
-signature, gas inside 24.3M to 48.6M. Its own card checks stay (the gate on the live count, no listing, no transfer
+signature, gas inside 24.3M to 48.6M. The card the answer says it mints (`preview`) must be the one planned too
+(`fusionPreviewCheck`, SEC-21): the next rarity, the position chosen and each stat at least what the formula above gives
+from the live stats in the snapshot, before any floor; a better card is signed, an answer without a readable preview is
+not. The signed new card and the inputs' signed attributes are not compared: their encoding is not documented. Its own
+card checks stay (the gate on the live count, no listing, no transfer
 lock, no fusion cooldown, no injury or ban, outside the 18, 18 cards left); the sync check, can-fuse and the pool are
 not asked from the switch. The prepare is a write on FoxLeague, so the agent asks it only once every check of its own
 has passed: the cards, the fee within Max shop payment and the FOXSY for it, the caps and the EGLD for gas, these two
@@ -1773,7 +1790,7 @@ Live auction state: view `getAuction(nonce)` returns
 |---|---|---|
 | `GET /api/marketplace/listings?position=&rarity=&min_price=&max_price=&sort_by=price_asc\|price_desc\|overall_desc&limit=` | listing rows (card stats, `is_auction`, `min_price`, `highest_bid`, `ends_at`, `transferred_at`, `transfer_cooldown_hours`); limit default 50, max 200; prices whole FOXSY | `marketplace.rs:89-383` |
 | `GET /api/marketplace/floor-prices` | `[{rarity, floor_price, count}]` (the reserve for auctions), cached 5 s | `marketplace.rs:547-587` |
-| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`) | `marketplace.rs:589-636` |
+| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`). Within a window (30, 60 or 90 days) a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; a sale listed without wallets always counts | `marketplace.rs:589-636` |
 | `GET /api/marketplace/player-sales/{nonce}` | sales of one card | `marketplace.rs:638-673` |
 
 ---

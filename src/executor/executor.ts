@@ -1166,7 +1166,7 @@ export class Executor {
         const prep = await fox.syncPrepare(wallet, a.nonce)
         const { spec } = this.checkedSync(wallet, prep, snap, v)
         // This is a second answer: the caps, the EGLD check and the booking saw the first one's fee. A dearer one is not
-        // signed, and the booking goes with the throw (audit 2026-12-20, SEC-17).
+        // signed, and the booking goes with the throw (audit 2026-12-20, SEC-17 and SEC-20).
         if (maxFeeAtomic(spec) > fees) throw new Error(`the sync to sign has a higher network fee than the one checked (up to ${formatAtomic(maxFeeAtomic(spec), 6)} EGLD, checked ${formatAtomic(fees, 6)}): nothing signed, retry next tick`)
         if (prep.wait_seconds > 0) {
           await sleep(Math.min(prep.wait_seconds, 30) * 1000)

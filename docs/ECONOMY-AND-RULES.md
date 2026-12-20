@@ -428,8 +428,9 @@ one_v_one_prize_delivery_seconds}`, `training_defaults {xp_threshold_per_level}`
 **How the agent watches it** (audit 2026-11-16, `src/foxleague/config-watch.ts`): every snapshot fingerprints the
 answer, its keys at every depth and the values of its rules, leaving out what moves with play
 (`relays_remaining_today`, `common_pack_epoch_remaining`, `common_pack_available`, `common_pack_unavailable_reason`,
-`relayer_addresses`). A key added or removed since the agents' copy (`sync-manual` records the key set in
-`src/strategist/manual-pages.json`) runs the manual check at once and is named to the owner and to each plan. A block
+`relayer_addresses`). An answer with more than 2,000 keys or whose key paths and values would write out more than
+1,000,000 characters (real settings write about 6,000), is not judged at all (SEC-23). A key added or removed since
+the agents' copy (`sync-manual` records the key set in `src/strategist/manual-pages.json`) runs the manual check at once and is named to the owner and to each plan. A block
 with `live` or `live_from` that no rule of the agent reads (not in `RULED_SWITCHES`) gets a snapshot line with its key,
 its state and its numbers only. On 16 Nov 2026 those were `elo_pair_cap` (from 20 Nov 14:00 UTC) and
 `metastaking_discount` (no date yet), both ruled since RULED-1; on 18 Nov `referral` (from 20 Nov 14:00 UTC), ruled
@@ -590,9 +591,10 @@ among the called-up players by contribution. Nothing of it exists in the code on
   2026-11-13 21:32:50 UTC; its switch is `fusion_mint.live_from` (2026-11-20 14:00 UTC on mainnet). From it: no pool, no
   sync, each stat the average of the three inputs translated to the new rarity, at least the floor. The agent refuses
   any fusion while the switch cannot be read, while FoxLeague says fusion is being updated and in the 10 minutes before
-  the switch; from it, it signs FoxLeague's prepared `fusionMint` only when it is exactly the fusion planned
-  (`docs/FOXLEAGUE-INTEGRATION.md` section 13.5). It asks FoxLeague to prepare one only once its own checks passed,
-  and never in a dry run, which checks and counts the fusion but simulates none.
+  the switch; from it, it signs FoxLeague's prepared `fusionMint` only when it is exactly the fusion planned and its
+  preview is no worse than the formula gives from the cards' live stats (`docs/FOXLEAGUE-INTEGRATION.md` section 13.5,
+  SEC-21). It asks FoxLeague to prepare one only once its own checks passed, and never in a dry run, which checks and
+  counts the fusion but simulates none.
 - **Gas** (the same upgrade): every players-contract call uses about 834,300 more. The agent signs FoxLeague's new
   limits: fusion 22.8M, waivers 17.5M, shopPay 14M, auction list 17.2M, bid 15.8M, cancel 13.9M; registerAndPay keeps
   12M (the relay ceiling); a sync's served limit is 18M + 3M a card.

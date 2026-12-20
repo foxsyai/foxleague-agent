@@ -13,7 +13,7 @@ import { RARITY_LEVEL, type Auction } from '../chain/players.ts'
 import type { AgentSettings } from '../store/settings.ts'
 import { wholeToAtomic } from '../util/encoding.ts'
 import { fusionMode, leaveLockLive, levelsLive, organizerFeesLive, paidBronzeEarns, shopDiscountLive, shopDiscountOff } from '../foxleague/levels.ts'
-import { fusionMintTx } from './tx.ts'
+import { fusionMintTx, fusionPreviewCheck } from './tx.ts'
 import { WORN_BEFORE, createJudge, firstJudgedStart, startCalendarVerdict } from '../snapshot/calendar.ts'
 import { STATS } from '../foxleague/types.ts'
 import type { SpendCategory } from '../store/db.ts'
@@ -1171,6 +1171,7 @@ function mintFusion(a: Extract<Action, { type: 'fuse' }>, s: AgentSnapshot, ctx:
   if ('refusal' in p) return refuse(`FoxLeague says not now: ${p.refusal}`)
   try {
     fusionMintTx(s.agent.address, p, { feeAtomic: wholeToAtomic(fee), nonces: a.player_nonces, positionChoice: a.position_of, now: ctx.now })
+    fusionPreviewCheck(p.preview, inputs, a.position_of)
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err))
   }
