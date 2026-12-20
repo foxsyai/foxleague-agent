@@ -674,6 +674,9 @@ itself is public.
    clamped 10..300) (`xexchangeSwap.ts:38-40`, `:154-167`; `backend/src/routes/config.rs:840-853`).
 5. Refuse when the quote is more than 5 percent above spot from `getReservesAndTotalSupply`
    (`xexchangeSwap.ts:186-189`). The pair fee is 0.3 percent (`xexchangeSwap.ts:65-67`).
+   The agent also refuses a swap that pays more than 15 percent over the median FOXSY price it has seen in the last two
+   days (`executor.ts`, `overUsualPrice`, since 2026-12-20): the spot price of a pool pushed up a moment before is no
+   reference. An agent that has seen no price yet makes its first swap within the swap allowances alone.
 6. Re-quote right before signing and abort if the fresh `amountIn > maxIn`
    (`frontend/src/components/FoxsySwapModal.tsx:332-351`).
 

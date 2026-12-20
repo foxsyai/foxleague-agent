@@ -332,6 +332,8 @@ export class Executor {
         const cap = capRefusal(earlierUsd > 0 ? withoutRegistrationFees(view, earlierUsd) : view, v.category, usd)
         if (cap) return { refusal: cap }
         if (built.swapUsd) {
+          const pushed = this.overUsualPrice(built.swapUsd / atomicToFloat(v.facts.foxsyOut as bigint))
+          if (pushed) return { refusal: pushed }
           // EGLD swapped away per game day is bounded like spending: the daily cap (the setup budget before registration).
           const swapped = store.spentUsd(agent.index, { gameDay: view.gameDay, category: 'swap', dryRun: dry })
           const allowance = snap.registration.registered ? agent.settings.dailyCapUsd : Math.max(agent.settings.dailyCapUsd, agent.settings.setupBudgetUsd)
@@ -430,21 +432,36 @@ export class Executor {
   private valuationPrices(p: AgentSnapshot['prices']): Prices | null {
     if (!p) return null
     const now = Date.now()
-    let seen: { t: number; p: number }[] = []
-    try {
-      seen = (JSON.parse(this.d.store.getKv('foxsy_usd_seen') ?? '[]') as { t: number; p: number }[]).filter(o => now - o.t < 2 * 86_400_000 && o.p > 0)
-    } catch {
-      seen = []
-    }
+    let seen = this.foxsyUsdSeen(now)
     // A frozen price (xExchange paused the pair) is no new observation: sampling it would let a price moved just
     // before the pause take over the median within a day (review of PR #3).
     if (!p.frozen && (!seen.length || now - Math.max(...seen.map(o => o.t)) >= 600_000)) {
       seen = [...seen, { t: now, p: p.foxsyUsd }].slice(-288) // two days at one sample per 10 minutes
       this.d.store.setKv('foxsy_usd_seen', JSON.stringify(seen))
     }
-    const sorted = seen.map(o => o.p).sort((x, y) => x - y)
-    const median = sorted[Math.floor(sorted.length / 2)] ?? p.foxsyUsd
-    return { egldUsd: p.egldUsd, foxsyUsd: Math.max(p.foxsyUsd, median) }
+    return { egldUsd: p.egldUsd, foxsyUsd: Math.max(p.foxsyUsd, medianOf(seen.map(o => o.p)) ?? p.foxsyUsd) }
+  }
+
+  /** The FOXSY prices in USD seen in the last two days (valuationPrices keeps them). */
+  private foxsyUsdSeen(now: number): { t: number; p: number }[] {
+    try {
+      return (JSON.parse(this.d.store.getKv('foxsy_usd_seen') ?? '[]') as { t: number; p: number }[]).filter(o => now - o.t < 2 * 86_400_000 && o.p > 0)
+    } catch {
+      return []
+    }
+  }
+
+  /**
+   * Why a swap at this price is not paid, or null. The quote's own check (priceImpactOk) knows only the pool as it is at
+   * that moment, so a pool pushed up right before would pass it: the price is also held to the median of the last two
+   * days, without the reading taken for this very action (audit 2026-12-20, SEC-2). An agent that has seen no price yet
+   * has nothing to compare with: its first swap is bounded by the swap allowances alone.
+   */
+  private overUsualPrice(usdPerFoxsy: number): string | null {
+    const now = Date.now()
+    const usual = medianOf(this.foxsyUsdSeen(now).filter(o => now - o.t >= 600_000).map(o => o.p))
+    if (usual === null || usdPerFoxsy <= usual * SWAP_MAX_OVER_USUAL) return null
+    return `the swap asks $${usdPerFoxsy.toFixed(6)} per FOXSY, ${Math.round((usdPerFoxsy / usual - 1) * 100)} percent over its usual price of the last two days ($${usual.toFixed(6)}): the next plan tries again`
   }
 
   // ---- context and building ----
@@ -1568,6 +1585,17 @@ export class Executor {
     }
     return finish('unconfirmed', `${desc}: paid ${hash}, seat not confirmed yet; the join is retried with the same hash, never paid again`, usd, hash)
   }
+}
+
+/**
+ * The most a swap pays per FOXSY, slippage included, against its usual price of the last two days. From May 2024 to
+ * December 2026 the daily price rose by more than 15 percent from one day to the next on 5 of 956 days.
+ */
+const SWAP_MAX_OVER_USUAL = 1.15
+
+/** The median (the upper one of two), or null for no values. */
+function medianOf(values: number[]): number | null {
+  return [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)] ?? null
 }
 
 /** HALT, right before a signature: MultiversX produces no block (or that cannot be read). Nothing was signed or sent. */
