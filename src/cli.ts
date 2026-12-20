@@ -317,7 +317,7 @@ async function main(): Promise<void> {
         target = { watch: addr }
       }
       const snap = await takeSnapshot({ chain, fox }, target, new Date(), { matchFacts: memoryFacts(), marketSales: memorySales() })
-      console.log(args.includes('--json') ? snapshotToJson(snap) : renderDigest(snap))
+      print(args.includes('--json') ? snapshotToJson(snap) : renderDigest(snap))
       return
     }
     case 'dry-run':
@@ -344,7 +344,7 @@ async function main(): Promise<void> {
       const agent = { ...store.agent(index)!, dryRun: true }
       const snap = await takeSnapshot({ chain, fox }, cmd === 'dry-run' ? { wallet } : { watch: wallet.address })
       const exec = new Executor({ cfg, chain, fox, store })
-      for (const r of await exec.run(agent, wallet, snap, plan)) console.log(formatResult(index, r), '\n')
+      for (const r of await exec.run(agent, wallet, snap, plan)) printResult(index, r)
       return
     }
     case 'plan': {
@@ -362,7 +362,7 @@ async function main(): Promise<void> {
       const input = { snapshot: snap, settings: agent.settings, budget: budgetView(store, index, agent.settings, true, new Date(), snap.gameDay.resetHourUtc, snap.registration.registered), recent: store.planHistory(index, 20), dryRun: true }
       if (!cfg.anthropicApiKey) {
         console.log('(no ANTHROPIC_API_KEY: this is the request the strategist would receive)\n')
-        console.log(renderPlanRequest(input))
+        print(renderPlanRequest(input))
         return
       }
       // The agent's own model and effort where it has them, as the service plans it (an own model without an effort of
@@ -370,10 +370,10 @@ async function main(): Promise<void> {
       const choice = agentChoice(agent.settings, { ...strategistChoice(store, cfg), ownModelEffort: inheritedEffort(store) })
       for (const why of choice.ignored) console.log(`${agentName(index)}: ${why}`)
       const plan = await new Strategist(cfg.anthropicApiKey, choice.model, choice.effort).plan(input)
-      console.log(`PLAN: ${plan.summary}\nmodel $${plan.usage.usd.toFixed(4)}, in ${plan.usage.inputTokens} (+${plan.usage.cacheReadTokens} cached, ${plan.usage.cacheWriteTokens} written), out ${plan.usage.outputTokens}, stop ${plan.stopReason}`)
-      for (const r of plan.rejected) console.log(`rejected proposal: ${r.error} ${JSON.stringify(r.raw)}`)
+      print(`PLAN: ${plan.summary}\nmodel $${plan.usage.usd.toFixed(4)}, in ${plan.usage.inputTokens} (+${plan.usage.cacheReadTokens} cached, ${plan.usage.cacheWriteTokens} written), out ${plan.usage.outputTokens}, stop ${plan.stopReason}`)
+      for (const r of plan.rejected) print(`rejected proposal: ${r.error} ${JSON.stringify(r.raw)}`)
       const exec = new Executor({ cfg, chain, fox, store })
-      for (const r of await exec.run(agent, wallet, snap, plan.actions)) console.log(formatResult(index, r), '\n')
+      for (const r of await exec.run(agent, wallet, snap, plan.actions)) printResult(index, r)
       return
     }
     case 'tick': {
@@ -386,7 +386,7 @@ async function main(): Promise<void> {
       }
       const service = new Service(cfg)
       service.ensureAgents()
-      console.log(await service.tick(agentIndex(args[0]), undefined))
+      print(await service.tick(agentIndex(args[0]), undefined))
       return
     }
     case 'kill':
@@ -413,7 +413,7 @@ async function main(): Promise<void> {
         }
         console.log(`mode ${store.liveMode ? 'LIVE' : 'dry run'} for all agents (a running service reads it before every action)`)
       } else {
-        for (const r of store.activity(args[0] ? agentIndex(args[0]) : null, 30).reverse()) console.log(`${r.at.slice(0, 19)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} ${r.kind} [${r.status}] ${r.summary}`)
+        for (const r of store.activity(args[0] ? agentIndex(args[0]) : null, 30).reverse()) print(`${r.at.slice(0, 19)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} ${r.kind} [${r.status}] ${r.kind === 'plan' ? r.summary : onOneLine(r.summary)}`)
       }
       return
     }
@@ -454,7 +454,7 @@ async function main(): Promise<void> {
     case 'shadow-report': {
       // Through a connection that cannot write: next to the running service, and nothing is created or changed.
       const index = args[0] === undefined ? null : agentIndex(args[0])
-      console.log(shadowReport(readShadowPlans(cfg.dataDir, index), { agentIndex: index }))
+      print(shadowReport(readShadowPlans(cfg.dataDir, index), { agentIndex: index }))
       return
     }
     case 'configure': {
@@ -583,7 +583,20 @@ function watchWallet(address: string): AgentWallet {
   return { index: 900, address, pubkeyHex: Address.newFromBech32(address).toHex(), shard: shardOf(address), signTransaction: cannot, signMessage: cannot }
 }
 
+// Down here with what uses it: the install videos quote lines of this file by number (test/install-videos.test.ts).
+import { onOneLine, printable } from './util/text.ts'
+
+/** Text that can quote a title another player wrote goes to the terminal without control characters (SEC-36). */
+function print(text: string): void {
+  console.log(printable(text))
+}
+
+/** An action's result: what FoxLeague answered stays on its line. */
+function printResult(index: number, r: Parameters<typeof formatResult>[1]): void {
+  print(`${formatResult(index, { ...r, summary: onOneLine(r.summary), reason: onOneLine(r.reason) })} \n`)
+}
+
 main().catch(err => {
-  console.error(err instanceof Error ? err.message : err)
+  console.error(err instanceof Error ? printable(err.message) : err)
   process.exit(1)
 })

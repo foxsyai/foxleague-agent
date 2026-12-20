@@ -24,7 +24,7 @@ import type { UserSecretKey } from '@multiversx/sdk-core'
 import { MAINNET } from './config.ts'
 import { atomicToFloat, formatAtomic } from './util/encoding.ts'
 import { TOP_UP_REARM, fundsUsd, lowOnFunds, playableUsd } from './snapshot/funds.ts'
-import { Executor, formatResult, urgentResult } from './executor/executor.ts'
+import { Executor, formatResult, urgentResult, type ExecutionResult } from './executor/executor.ts'
 import { describeAction, parseAction, type PlannedAction } from './executor/actions.ts'
 import { withInvitationAccepts } from './executor/invitations.ts'
 import { budgetView } from './executor/budget.ts'
@@ -40,7 +40,7 @@ import { ChatBusyError, Proposals, type Proposal } from './strategist/proposals.
 import { retryPendingPayments } from './executor/pending.ts'
 import { creditRefunds } from './executor/refunds.ts'
 import { ensureBadge } from './setup/badge.ts'
-import { Telegram, type OffsetStore, type TextReply } from './telegram/telegram.ts'
+import { Telegram, foreign, untappable, type OffsetStore, type TextReply } from './telegram/telegram.ts'
 import { KEY_FIELDS, keyFormatError, maskKey, readSecrets, secretsFile, writeSecrets, type KeyName, type KeyValues } from './store/secrets.ts'
 import { checkKeys, pickOwnerChat, telegramMe, telegramRecentChats, type KeyCheck } from './setup/keys.ts'
 import { TopUps } from './topup.ts'
@@ -49,7 +49,7 @@ import { egldOnBinance, findWithdrawal, travelRuleCountry, whitelisted, withdraw
 import { credentialsFromEnv } from './web/auth.ts'
 import { startWeb } from './web/server.ts'
 import { sleep } from './util/http.ts'
-import { cut } from './util/text.ts'
+import { cut, printable } from './util/text.ts'
 import { numberToIndex, agentName, pemName, whichAgents } from './names.ts'
 import { RELEASE_KEYS } from './update/keys.ts'
 import { detectLayout } from './update/install.ts'
@@ -545,7 +545,11 @@ export class Service {
     this.strategist = cfg.anthropicApiKey ? new Strategist(cfg.anthropicApiKey, choice.model, choice.effort, this.cacheRule()) : null
     this.executor = new Executor({
       cfg, chain: this.chain, fox: this.fox, store: this.store,
-      notify: (i, text, result) => (this.loud.has(i) || urgentResult(result) ? this.notify(text) : this.report(text)),
+      notify: (i, text, result) => {
+        // A result without its words (none from the executor): the text as a whole, its own link too, has nothing to tap.
+        const said = typeof result?.summary === 'string' ? resultText(i, result) : foreign(text)
+        return this.loud.has(i) || urgentResult(result) ? this.notify(said) : this.report(said)
+      },
       // A graceful stop: an action still being prepared signs nothing (one already sent finishes and is booked).
       stopping: () => this.stopping,
       // The owner's pause of the actions whose rules FoxLeague changed, while the copy is behind (P-W7).
@@ -635,7 +639,7 @@ export class Service {
   }
 
   notify(text: string): void {
-    console.log(`[${new Date().toISOString()}] ${text}`)
+    console.log(`[${new Date().toISOString()}] ${printable(text)}`)
     this.telegram?.send(text)
   }
 
@@ -645,7 +649,7 @@ export class Service {
    */
   report(text: string): void {
     if (this.updatesMode() === 'all') return this.notify(text)
-    console.log(`[${new Date().toISOString()}] ${text}`)
+    console.log(`[${new Date().toISOString()}] ${printable(text)}`)
   }
 
   /** Agents running a plan or an action the owner asked for on Telegram: its plan and results are told at once. */
@@ -905,7 +909,7 @@ export class Service {
     for (const i of p.agents) {
       if (!this.store.agent(i)) continue
       this.store.updateSettings(i, patch)
-      this.store.log({ agentIndex: i, kind: 'control', status: 'info', summary: `strategy updated (${by})${p.changes ? `: ${p.changes}` : ''}` })
+      this.store.log({ agentIndex: i, kind: 'control', status: 'info', summary: `strategy updated (${by})${p.changes ? `: ${foreign(p.changes)}` : ''}` })
     }
     this.say({ from: 'owner', text: `(applied the proposed strategy for ${whichAgents(p.agents)})`, source: by })
     const text = `strategy updated for ${whichAgents(p.agents)} (${by})`
@@ -1790,10 +1794,9 @@ export class Service {
       const key = `league_invite_told:${index}:${inv.tournament_id}:${inv.can_accept ? 'open' : 'refused'}`
       if (this.store.getKv(key) || !(Date.parse(inv.expires_at) > Date.now())) continue
       this.store.setKv(key, new Date().toISOString())
-      // The same characters as txt() leaves out: a refusal can quote a title another player wrote (audit 2026-11-04, ATTACK-2).
-      const plain = (v: unknown) => String(v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ')
-      const title = plain(inv.title).slice(0, 80)
-      const refusal = inv.can_accept ? '' : ` (FoxLeague says it cannot be accepted now: ${plain(inv.refusal ?? 'no reason given').slice(0, 160)})`
+      // A refusal can quote a title another player wrote (audit 2026-11-04, ATTACK-2).
+      const title = foreign(String(inv.title)).slice(0, 80)
+      const refusal = inv.can_accept ? '' : ` (FoxLeague says it cannot be accepted now: ${foreign(String(inv.refusal ?? 'no reason given')).slice(0, 160)})`
       const id = Number(inv.tournament_id)
       const terms = `${/^[a-z]+$/.test(String(inv.tier)) ? inv.tier : 'tier unknown'}, entry ${Number(inv.entry_fee_foxsy)} FOXSY`
       const until = `${new Date(Date.parse(inv.expires_at)).toISOString().slice(0, 16).replace('T', ' ')} UTC`
@@ -1944,7 +1947,7 @@ export class Service {
       // A stop that began while the snapshot was read: no plan is asked for (or paid) now (LIFE-3).
       if (this.stopping) return 'stopping'
       // Onboarding: the free team badge, once (plain code, never paid for; a failure never stops the tick).
-      await ensureBadge({ store: this.store, fox: this.fox, notify: t => this.report(t) }, index, this.wallet(index), snap.team, agent.dryRun || !this.executor.liveEnabled).catch(() => undefined)
+      await ensureBadge({ store: this.store, fox: this.fox, notify: t => this.report(foreign(t)) }, index, this.wallet(index), snap.team, agent.dryRun || !this.executor.liveEnabled).catch(() => undefined)
       // League + Knockout invitations reach the owner (the agent accepts them within the limits, LK-ALL);
       // from the snapshot's own read, quiet when it failed.
       await this.noticeInvitations(index, snap).catch(() => undefined)
@@ -2074,8 +2077,9 @@ export class Service {
     this.addModelUsd(plan.usage.usd)
     this.store.log({ agentIndex: agent.index, kind: 'plan', status: 'info', summary: cut(text, 2000), detail: { plan, stop: plan.stopReason } })
     this.store.setKv(`last_plan_${agent.index}`, text)
-    if (ownerRequest || this.loud.has(agent.index)) this.notify(text)
-    else this.report(text)
+    // The model's words can repeat a title it read; nothing of a plan is a command or a link of ours.
+    if (ownerRequest || this.loud.has(agent.index)) this.notify(untappable(text))
+    else this.report(untappable(text))
     this.prepareShadow(agent.index, plan, request, playing)
     return plan
   }
@@ -2287,7 +2291,7 @@ export class Service {
       const summary = `dropped from this plan: ${describeAction(d.p.action)}: ${d.reason} leaves no room before ${d.room ?? "the plan's window ends"}; the next plan can play it`
       this.store.log({ agentIndex: agent.index, kind: d.p.action.type, status: 'info', summary })
       // The owner asked for it (Telegram /do): they hear why it did not run, as the executor's refusal told them before.
-      if (!routine) this.notify(`${agentName(agent.index)}: ${summary}`)
+      if (!routine) this.notify(`${agentName(agent.index)}: ${foreign(summary)}`)
     }
     // Pieces an extension cuts from an action (see src/extensions.ts) queue right behind it, at the usual gap.
     const queue: ScheduledAction[] = kept
@@ -2309,7 +2313,7 @@ export class Service {
           if (ready > windowMs + MATCH_DRIFT_MS) {
             const summary = `dropped from this plan: ${describeAction(planned.action)}: the last match started later than planned and its cooldown leaves no room before the plan's window ends; the next plan can play it`
             this.store.log({ agentIndex: agent.index, kind: planned.action.type, status: 'info', summary })
-            if (!routine) this.notify(`${agentName(agent.index)}: ${summary}`)
+            if (!routine) this.notify(`${agentName(agent.index)}: ${foreign(summary)}`)
             continue
           }
           at = ready
@@ -2362,7 +2366,7 @@ export class Service {
    */
   private async retryPending(agent: AgentRow): Promise<void> {
     await this.executor.exclusive(agent.index, () =>
-      retryPendingPayments({ store: this.store, fox: this.fox, notify: t => this.report(t), alert: t => this.notify(t) }, agent.index, this.wallet(agent.index)),
+      retryPendingPayments({ store: this.store, fox: this.fox, notify: t => this.report(foreign(t)), alert: t => this.notify(foreign(t)) }, agent.index, this.wallet(agent.index)),
     )
   }
 
@@ -2458,7 +2462,7 @@ export class Service {
         return lines.join('\n')
       }
       case 'plan':
-        return this.agentsArg(args[0]).map(i => this.store.getKv(`last_plan_${i}`) ?? `${agentName(i)}: no plan yet`).join('\n\n')
+        return this.agentsArg(args[0]).map(i => untappable(this.store.getKv(`last_plan_${i}`) ?? `${agentName(i)}: no plan yet`)).join('\n\n')
       case 'tick': {
         const [i] = this.agentsArg(args[0])
         const refusal = this.tickRefusal(i!)
@@ -2498,7 +2502,7 @@ export class Service {
         const snap = await takeSnapshot({ chain: this.chain, fox: this.fox }, { wallet: this.wallet(index) })
         const { answer, usd } = await this.strategist.ask(snap, question)
         this.addModelUsd(usd)
-        return `${agentName(index)}: ${answer}`
+        return `${agentName(index)}: ${untappable(answer)}`
       }
       case 'do': {
         const [i] = this.agentsArg(args[0])
@@ -2510,7 +2514,7 @@ export class Service {
           const snap = await takeSnapshot({ chain: this.chain, fox: this.fox }, { wallet: this.wallet(i!) })
           // The answer is the result itself, in every Telegram mode: an owner who hears nothing might ask twice.
           const [r] = await this.executor.run(this.store.agent(i!)!, this.wallet(i!), snap, [planned])
-          return r ? formatResult(i!, r) : 'nothing ran'
+          return r ? resultText(i!, r) : 'nothing ran'
         }
         // Paused, the kill switch, a plan still running: the owner hears why, not "planning" (LIFE-4).
         const refusal = this.tickRefusal(i!, request)
@@ -2579,14 +2583,20 @@ export class Service {
       case 'clear':
         return this.clearChat('Telegram')
       case 'log':
+        // A record, so no row offers a command: each one can repeat a title, the manager's summary of a strategy too.
         return this.store
           .activity(args[0] ? this.agentsArg(args[0])[0]! : null, 12)
-          .map(r => `${r.at.slice(5, 16)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} [${r.status}] ${r.summary.slice(0, 200)}`)
+          .map(r => `${r.at.slice(5, 16)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} [${r.status}] ${(r.kind === 'plan' ? untappable(r.summary) : foreign(r.summary)).slice(0, 200)}`)
           .join('\n') || 'no activity yet'
       default:
         return `unknown command /${cmd} (see /help)`
     }
   }
+}
+
+/** An action's result as the owner reads it: what FoxLeague answered can quote another player's title, so it stays on its line and has nothing to tap (SEC-35, SEC-37). */
+function resultText(index: number, r: ExecutionResult): string {
+  return formatResult(index, { ...r, summary: foreign(r.summary), reason: foreign(r.reason ?? '') })
 }
 
 /** One line naming the retired agents for /status and the start message (empty without any). */

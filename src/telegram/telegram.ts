@@ -4,6 +4,7 @@
 // Messages and buttons from any other chat are ignored.
 
 import { sleep } from '../util/http.ts'
+import { onOneLine, printable } from '../util/text.ts'
 
 export type CommandHandler = (command: string, args: string[], rawArgs: string) => Promise<string>
 export type Button = { label: string; data: string }
@@ -162,7 +163,8 @@ export class Telegram {
             h.command(parsed.command, parsed.args, parsed.rawArgs).then(reply => reply && this.send(reply), fail)
           } else if (!msg.text.trim().startsWith('/')) {
             this.call('sendChatAction', { chat_id: this.chatId, action: 'typing' })
-            h.text(msg.text.trim()).then(reply => this.send(reply.text, reply.buttons), fail)
+            // The manager's own words, which can repeat a title it read: the prompt teaches it no command to offer.
+            h.text(msg.text.trim()).then(reply => this.send(untappable(reply.text), reply.buttons), fail)
           }
         }
       } catch {
@@ -214,7 +216,25 @@ export function parseCommand(text: string): { command: string; args: string[]; r
  * becomes a replacement character: Telegram refuses a message that holds one, and a refusal drops it for good (ATK-4).
  */
 export function forTelegram(text: string): string {
-  return text.toWellFormed().replace(/[\p{Cf}\u2028\u2029]+|(?:(?!\n)\p{Cc})+/gu, ' ')
+  return printable(text)
+}
+
+/**
+ * Text with nothing Telegram makes tappable: a space after the slash of a `/command` and of `https://`, after the `@`
+ * of a name and after the dot of an address (evil. com, 203. 0.113.7). In a message of the owner's own bot a tap on
+ * "/pause" in a rival's title would pause every agent, and a link there would look like the agent's (SEC-37). Only for
+ * the part of a message others can have written: the bot's own commands and links go out as they are.
+ */
+export function untappable(text: string): string {
+  return text
+    .replace(/(?<![A-Za-z0-9])\/(?=[^\s/])/g, '/ ')
+    .replace(/@(?=\w)/g, '@ ')
+    .replace(/\.(?=\p{L}[\p{L}\p{M}\p{N}-]|\d+\.\d+\.\d)/gu, '. ')
+}
+
+/** What FoxLeague answered or served, which can quote a title another player wrote, as a part of a message to the owner. */
+export function foreign(text: string): string {
+  return untappable(onOneLine(text))
 }
 
 /** A message in chunks Telegram takes: at a line break near the limit, else at the limit, never inside a character (ATK-4). */
