@@ -205,21 +205,25 @@ test('PAM-4 an own value the list does not know, written by hand on the server: 
   assert.equal(said(/its own/), 0)
 })
 
-test('PAM-5 the game manual\'s cache belongs to one model and effort: every request is cached, and the keep-alive is asked for that pair only', async t => {
-  // The strategist: the effort of each request; the schedule is asked only when a keep-alive is due, for its pair.
+test('PAM-5 the game manual\'s cache belongs to one model and effort: a living cache and "more calls due" are counted for that pair only; so is the keep-alive', async t => {
+  // The strategist: the effort of each request and the cache decision asked for that model and effort (R128A-3 asks it
+  // at the request again, as before KEEP-1), then the keep-alive's.
   const asks: string[][] = []
-  const s = new strategist.Strategist('test-key', OPUS, 'high', ((model: string, effort: string) => (asks.push([model, effort]), false)) as () => boolean)
+  let soon = true
+  const s = new strategist.Strategist('test-key', OPUS, 'high', ((model: string, effort: string) => (asks.push([model, effort]), soon)) as () => boolean)
   const sent: Request[] = []
   ;(s as unknown as { client: unknown }).client = { beta: { messages: { stream: (p: Request) => ({ finalMessage: async () => (sent.push(p), { ...planned(p), usage: { input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 60_000 } }) }) } } }
   const plan = (s as unknown as { planFromRequest(r: string, c?: AbortSignal, effort?: string): Promise<unknown> }).planFromRequest.bind(s)
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   await plan('one', undefined, 'high')
+  soon = false
   await plan('two', undefined, 'low')
-  assert.deepEqual(sent.map(p => [p.output_config.effort, p.max_tokens, p.system[0]!.cache_control !== undefined]), [['high', 32_000, true], ['low', 16_000, true]], 'cached at every effort')
-  assert.deepEqual(asks, [], 'no schedule asked at a request')
+  await plan('three', undefined, 'high')
+  assert.deepEqual(sent.map(p => [p.output_config.effort, p.max_tokens, p.system[0]!.cache_control !== undefined]), [['high', 32_000, true], ['low', 16_000, false], ['high', 32_000, true]], 'warm at high, cold at low: another effort may not read that cache')
+  assert.deepEqual(asks, [[OPUS, 'high'], [OPUS, 'low']], 'the schedule is asked for the pair of the request (a living cache asks nothing)')
   t.mock.timers.tick(50 * 60_000)
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r))
-  assert.deepEqual(asks.sort(), [[OPUS, 'high'], [OPUS, 'low']], 'each pair\'s keep-alive asks for its own pair')
+  assert.deepEqual(asks.slice(2), [[OPUS, 'high']], 'the keep-alive asks for its own pair, the only one cached')
   assert.equal(s.effort, 'high', 'the strategist\'s own effort is untouched by a request at another one')
   t.mock.timers.reset()
 
@@ -238,10 +242,10 @@ test('PAM-5 the game manual\'s cache belongs to one model and effort: every requ
   m.inner.nextAt.set(2, now + 20 * 60_000)
   assert.equal(due(SONNET, 'medium'), true)
   assert.equal(due(SONNET, 'high'), false)
-  // Each strategist of the service keeps a cache alive for its own model and effort, within 9 hours.
-  const ask = (x: Strategist, model: string, effort: string) => (x as unknown as { keepWarm(m: string, e: string): boolean }).keepWarm(model, effort)
+  // Each strategist of the service keeps a cache alive for its own model and effort, within its model's horizon (R128A-3).
+  const ask = (x: Strategist, model: string, effort: string) => (x as unknown as { keepWarm(m: string, e: string, within: number): boolean }).keepWarm(model, effort, strategist.keepHorizonMs(model))
   assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'high'), true)
-  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), true, 'agent 2 plans in 2 hours: within the 9')
+  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), true, 'agent 2 plans in 2 hours: within Haiku 5.5\'s 450 minutes')
   m.inner.nextAt.set(1, now + 10 * 60 * 60_000)
   assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), false, 'in 10 hours: left to expire')
   assert.equal(ask(m.svc.strategist!, SONNET, 'medium'), true)

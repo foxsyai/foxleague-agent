@@ -5,6 +5,8 @@
 // KEEP-1 (2026-12-20): every call carries the one-hour breakpoint. A cache that served or stored the manual is read
 // again by a max_tokens 0 request 50 minutes after its last use, while another call of its model and effort is due: a
 // read costs a fraction of the input and renews the hour, so the cache is written once and the next plans read it.
+// R128A-3 (agent review of PR #128): the breakpoint is decided when the request is sent again, by the keep-alive's own
+// rule with a horizon from the model's read price, so no chain costs more than the plain price (test/fix-1220/R128A-3).
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -13,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Mnemonic } from '@multiversx/sdk-core'
 import type { Config } from '../src/config.ts'
-import { Strategist } from '../src/strategist/strategist.ts'
+import { Strategist, keepHorizonMs } from '../src/strategist/strategist.ts'
 import { snapshot } from './fixtures.ts'
 
 type Sent = { system: { text?: string; cache_control?: unknown }[]; max_tokens: number; tools?: unknown; thinking?: unknown; output_config?: unknown; tool_choice?: unknown; model?: string; messages?: unknown }
@@ -23,7 +25,7 @@ type Usage = { read?: number; write?: number }
  * A strategist whose client records each request: `streamed` the plans, chat and /ask (streamed), `plain` the
  * keep-alives (sent unstreamed). Each answers with the given cache counts.
  */
-function recording(keepWarm: (model: string, effort: string, within?: number) => boolean = () => true, usage: { call?: Usage; keepAlive?: Usage | Error } = {}, model = 'claude-sonnet-5', effort = 'medium') {
+function recording(keepWarm: (model: string, effort: string, within?: number, calls?: number) => boolean = () => true, usage: { call?: Usage; keepAlive?: Usage | Error } = {}, model = 'claude-sonnet-5', effort = 'medium') {
   const booked: number[] = []
   const told: string[] = []
   const s = new Strategist('test-key', model, effort as never, keepWarm as never, { book: usd => booked.push(usd), say: text => told.push(text) })
@@ -48,12 +50,20 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r))
 }
 
-test('every call carries the one-hour cache breakpoint, whatever the schedule says', async () => {
-  const r = recording(() => false, { call: { write: 0 } })
+test('a call carries the one-hour cache breakpoint when two more calls of its pair are due within its model\'s horizon, else goes at the plain price (R128A-3)', async () => {
+  // KEEP-1 put the breakpoint on every call whatever the schedule said, so a call with nothing due after it paid the
+  // write for nobody. The schedule is asked at each request again (a living cache asks nothing).
+  let due = true
+  const asked: unknown[][] = []
+  const r = recording((m, e, within, calls) => (asked.push([m, e, within, calls]), due), { call: { write: 0 } })
   await r.s.ask(snapshot(), 'how are we doing?')
+  due = false
   await r.s.ask(snapshot(), 'and now?')
-  assert.deepEqual(r.streamed.map(p => p.system[0]!.cache_control), [{ type: 'ephemeral', ttl: '1h' }, { type: 'ephemeral', ttl: '1h' }])
+  assert.deepEqual(r.streamed.map(p => p.system[0]!.cache_control), [{ type: 'ephemeral', ttl: '1h' }, undefined])
+  const pair = ['claude-sonnet-5', 'medium', keepHorizonMs('claude-sonnet-5'), 2]
+  assert.deepEqual(asked, [pair, pair], 'two calls of the pair within its horizon, asked at each request')
   assert.match(String(r.streamed[0]!.system[0]!.text), /./, 'the manual is sent')
+  assert.equal(r.streamed[1]!.system[0]!.text, r.streamed[0]!.system[0]!.text, 'the same bytes, cached or not')
   r.s.stopKeepAlive()
 })
 
@@ -100,7 +110,8 @@ test('no keep-alive when no other call of the pair is due, after a call that nei
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   let due = false
   const asked: string[][] = []
-  const lone = recording((m, e) => (asked.push([m, e]), due))
+  // Two calls due when the request is sent (R128A-3 asks then too), none when its keep-alive is due.
+  const lone = recording((m, e, _within, calls = 1) => calls > 1 || (asked.push([m, e]), due))
   await lone.s.ask(snapshot(), 'one')
   t.mock.timers.tick(50 * 60_000)
   await settle()
@@ -365,14 +376,17 @@ test('a schedule that throws is caught: no unhandled rejection (it would turn th
   const onRejection = (e: unknown) => rejections.push(e)
   process.on('unhandledRejection', onRejection)
   try {
-    const r = recording(() => {
+    // It throws at the keep-alive, after a request that found two calls due (a throw at the request sends the manual
+    // at the plain price: test/fix-1220/R128A-3.test.ts).
+    const r = recording((_m, _e, _within, calls = 1) => {
+      if (calls > 1) return true
       throw new Error('database is locked')
     })
     await r.s.ask(snapshot(), 'one')
     t.mock.timers.tick(50 * 60_000)
     await settle()
     assert.deepEqual(rejections, [])
-    assert.match(errors.join('\n'), /database is locked/)
+    assert.match(errors.join('\n'), /keep-alive .* failed \(database is locked\)/)
     assert.equal(r.plain.length, 0)
   } finally {
     process.off('unhandledRejection', onRejection)
@@ -466,15 +480,16 @@ test('the service reads from its schedule whether another call is due in time: a
   assert.equal(inner.callExpectedWithin(55 * 60_000, now), false, 'the kill switch stops every plan')
 })
 
-test('the service keeps a cache alive while a call of its pair is due within 9 hours, and never once it stops', async () => {
+test('the service keeps a cache alive while a call of its pair is due within the horizon it is asked for; none once it stops', async () => {
   const { Service } = await import('../src/service.ts')
   const svc = new Service({ ...testConfig(mkdtempSync(join(tmpdir(), 'foxagent-'))), anthropicApiKey: 'sk-ant-not-a-real-key-for-this-test-only' } as Config)
   svc.ensureAgents()
-  const inner = svc as unknown as { nextAt: Map<number, number>; stopping: boolean; cacheRule(): (m: string, e: string, within?: number) => boolean; aiOf(a: unknown): { model: string; effort: string } }
+  const inner = svc as unknown as { nextAt: Map<number, number>; stopping: boolean; cacheRule(): (m: string, e: string, within: number, calls?: number) => boolean; aiOf(a: unknown): { model: string; effort: string } }
   const now = Date.now()
   svc.store.updateSettings(0, { activeHoursUtc: [0, 24], tickMinutes: 60, tickJitterMinutes: 5 })
   const ai = inner.aiOf(svc.store.agents()[0])
-  const rule = inner.cacheRule()
+  // Since R128A-3 the strategist names the horizon (keepHorizonMs, from the model's read price); 9 hours here.
+  const rule = (m: string, e: string, within = 9 * 60 * 60_000) => inner.cacheRule()(m, e, within)
   // A lone agent at the hour cycle, planning now (its entry is the moment it fired): its next plan is about 100
   // minutes away, past the hour, yet its cache is worth keeping.
   inner.nextAt.set(0, now - 1000)

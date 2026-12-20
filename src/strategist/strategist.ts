@@ -566,10 +566,29 @@ const KEEP_ALIVE_MS = 50 * 60_000
 const CACHE_LIFE_MS = 55 * 60_000
 
 /**
+ * How far ahead calls of this model must be due for its manual's cache to be kept for them (R128A-3), from its prices.
+ * A cache read costs r times the plain input price (the larger share over the model's rate cards); a keep-alive reads
+ * once every 50 minutes and a plan once, so any stretch of 50 minutes x (floor(1/r) - 1) carries at most floor(1/r)
+ * reads: never more than sending the manual once at the plain price, which is what the rule before KEEP-1 (CR1) paid
+ * for each plan of a lone agent. Haiku 5.5: 450 minutes; Sonnet 5.5 and Opus 5.5: 950; Fable 5.2: 1,950. A model with
+ * no price: the cache's own life, CR1's rule.
+ */
+export function keepHorizonMs(model: string): number {
+  const cards = rateCards(model)
+  if (!cards.length) return CACHE_LIFE_MS
+  const share = Math.max(...cards.map(([input, , read]) => read / input))
+  return KEEP_ALIVE_MS * Math.max(0, Math.floor(1 / share + 1e-9) - 1)
+}
+
+/** What the schedule answers (the service's cacheRule): whether `calls` more calls of the pair are due within `within` ms. */
+export type KeepWarm = (model: string, effort: Effort, within: number, calls?: number) => boolean
+
+/**
  * The pending keep-alive of each model and effort, for the whole process: one cache entry belongs to its model and
  * effort, whichever strategist (all-agents, an agent's own model, a shadow) last read or wrote it, so one chain keeps it.
+ * `at` is the latest use of that cache by any of them: while one is pending, the cache lives for every strategist.
  */
-const keepAlives = new Map<string, { timer: ReturnType<typeof setTimeout>; owner: Strategist }>()
+const keepAlives = new Map<string, { timer: ReturnType<typeof setTimeout>; owner: Strategist; at: number }>()
 /**
  * The pairs whose keep-alive the API refused or that wrote the cache instead of reading it, until the process restarts:
  * the owner was told, no more keep-alives are sent, and the manual is cached only when another call is due in the
@@ -584,13 +603,13 @@ export class Strategist {
   /** Models whose API refused the fallbacks parameter: asked without it from then on. */
   private readonly noFallback = new Set<string>()
   /**
-   * Whether another call of this model at this effort is still due (the service reads its schedule; `within` in
-   * milliseconds, its own horizon without one), so that the manual's cache is worth keeping alive; without a schedule
-   * (the CLI), never. A cache belongs to one model, and Anthropic's docs leave open, per model, whether a request at
+   * Whether more calls of this model at this effort are due within a horizon (the service reads its schedule), so that
+   * the manual's cache is worth writing or keeping alive; without a schedule (the CLI), every call is cached and no
+   * keep-alive is sent. A cache belongs to one model and Anthropic's docs leave open, per model, whether a request at
    * another effort can read it (an effort change is rendered with the thinking settings, which on some models come
    * before the tools and the system prompt), so the pair is what counts.
    */
-  private readonly keepWarm: (model: string, effort: Effort, within?: number) => boolean
+  private readonly keepWarm: KeepWarm | null
   /** Books the cost of a keep-alive in the AI spend (the service's total and day); a plan's cost is booked by its caller. */
   private readonly book: (usd: number) => void
   /** Tells the owner (the log and Telegram) when keeping a cache alive does not work, once per model and effort. */
@@ -602,14 +621,15 @@ export class Strategist {
 
   /**
    * `retries: 0` for a request that is sent once and never again (a shadow plan). `keepWarm`: without a schedule (the
-   * CLI), no keep-alive is sent. `book`: where a keep-alive's cost goes; `say`: the owner's channel.
+   * CLI), every call is cached and no keep-alive is sent. `book`: where a keep-alive's cost goes; `say`: the owner's
+   * channel.
    */
-  constructor(apiKey: string, model: string, effort: Effort = 'medium', keepWarm: (model: string, effort: Effort, within?: number) => boolean = () => false, o: { retries?: number; book?: (usd: number) => void; say?: (text: string) => void } = {}) {
+  constructor(apiKey: string, model: string, effort: Effort = 'medium', keepWarm?: KeepWarm, o: { retries?: number; book?: (usd: number) => void; say?: (text: string) => void } = {}) {
     this.retries = o.retries ?? 2
     this.client = new Anthropic({ apiKey, maxRetries: this.retries, timeout: 180_000 })
     this.model = model
     this.effort = effort
-    this.keepWarm = keepWarm
+    this.keepWarm = keepWarm ?? null
     this.book = o.book ?? (() => undefined)
     this.say = o.say ?? (text => console.error(`[${new Date().toISOString()}] ${text}`))
   }
@@ -666,33 +686,55 @@ export class Strategist {
 
   /**
    * One request with the static system prompt plus the player manual: identical bytes on every call (with the same
-   * tools and effort), shared by all agents, ticks, chat and /ask. The manual is always cached for an hour; a cache
-   * that served or stored it is read again 50 minutes after its last use while more calls of its model and effort are
-   * due (KEEP-1): a read costs a fraction of the input price and renews the hour, so the cache is written once and
-   * every plan of a cycle longer than the hour reads it. A pair whose keep-alive failed is cached only when its cache
-   * still lives or another call is due in its life (KEEP-8).
+   * tools and effort), shared by all agents, ticks, chat and /ask. The manual is cached for an hour where that costs no
+   * more than sending it at the plain price (cacheManual); a cache that served or stored it is read again 50 minutes
+   * after its last use while more calls of its model and effort are due (KEEP-1): a read costs a fraction of the input
+   * price and renews the hour, so the cache is written once and every plan of a cycle longer than the hour reads it.
    */
   private async createWithManual(params: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model' | 'system'>, cancel?: AbortSignal, effort: Effort = this.effort): Promise<Anthropic.Beta.BetaMessage> {
     const model = this.model
-    const key = `${model}:${effort}`
     // The cache is written or renewed when the request is processed, at its start: a long answer must not move it on.
     const sent = Date.now()
-    const cached = !keepAliveFailed.has(key) || sent - (this.cachedAt.get(key) ?? Number.NEGATIVE_INFINITY) < CACHE_LIFE_MS || this.keepWarm(model, effort, CACHE_LIFE_MS)
+    const cached = this.cacheManual(model, effort, sent)
     const response = await this.create({ ...params, system: this.manualSystem(cached) }, cancel)
     // Warm only when the cache really served or stored it (a request below the cache minimum does neither).
-    if ((response.usage?.cache_read_input_tokens ?? 0) > 0 || (response.usage?.cache_creation_input_tokens ?? 0) > 0) this.armKeepAlive(model, effort, sent)
+    if (cached && ((response.usage?.cache_read_input_tokens ?? 0) > 0 || (response.usage?.cache_creation_input_tokens ?? 0) > 0)) this.armKeepAlive(model, effort, sent)
     return response
   }
 
   /**
+   * Whether a request sent now carries the manual's cache breakpoint (R128A-3). Without a schedule (the CLI), always.
+   * Otherwise when the cache still lives (last used under 55 minutes ago, by this strategist or by the pending chain of
+   * any strategist of the pair), else only when the write pays for itself against the plain price: two more calls of
+   * the pair due within the model's horizon (keepHorizonMs), whose reads cost at most one plain price, so the write
+   * and those two cost at most what three plain sends do. One later call or none (the end of the active hours, a single
+   * plan in the day, a chat while every agent is paused) never pays it back: the plain price, as before KEEP-1. A pair
+   * whose keep-alive failed asks that rule instead, one call within the cache's life (KEEP-8). A schedule that cannot
+   * be read says no: the plain price.
+   */
+  private cacheManual(model: string, effort: Effort, now: number): boolean {
+    if (!this.keepWarm) return true
+    const key = `${model}:${effort}`
+    const last = Math.max(this.cachedAt.get(key) ?? Number.NEGATIVE_INFINITY, keepAlives.get(key)?.at ?? Number.NEGATIVE_INFINITY)
+    if (now - last < CACHE_LIFE_MS) return true
+    try {
+      return keepAliveFailed.has(key) ? this.keepWarm(model, effort, CACHE_LIFE_MS) : this.keepWarm(model, effort, keepHorizonMs(model), 2)
+    } catch (err) {
+      console.error(`[${new Date().toISOString()}] the manual's cache of ${model} at ${effort}: the schedule could not be read (${err instanceof Error ? err.message : String(err)}), sent at the plain price`)
+      return false
+    }
+  }
+
+  /**
    * Schedules the keep-alive of this model and effort 50 minutes after the latest use of its cache, replacing the pending
-   * one of any strategist: a slow answer that ends after a later call never moves the keep-alive earlier.
+   * one of any strategist: a slow answer that ends after a later call, of this strategist or another, never moves the
+   * keep-alive earlier.
    */
   private armKeepAlive(model: string, effort: Effort, sent: number): void {
     const key = `${model}:${effort}`
-    const at = Math.max(sent, this.cachedAt.get(key) ?? 0)
-    this.cachedAt.set(key, at)
     const pending = keepAlives.get(key)
+    const at = Math.max(sent, this.cachedAt.get(key) ?? 0, pending?.at ?? 0)
+    this.cachedAt.set(key, at)
     if (pending) clearTimeout(pending.timer)
     const timer = setTimeout(() => {
       if (keepAlives.get(key)?.timer === timer) keepAlives.delete(key)
@@ -701,7 +743,7 @@ export class Strategist {
     }, Math.max(0, at + KEEP_ALIVE_MS - Date.now()))
     // A pending keep-alive never holds the process open (the service's stop, a CLI run).
     timer.unref?.()
-    keepAlives.set(key, { timer, owner: this })
+    keepAlives.set(key, { timer, owner: this, at })
   }
 
   /** Drops the pending keep-alives this strategist owns (the service stops, a new key). */
@@ -716,10 +758,11 @@ export class Strategist {
   /**
    * Renews the manual's cache with a request that only reads it (max_tokens 0: no answer, no output tokens), with the
    * same tools, thinking and effort as a plan, so it reads the very entry the plans read. Sent only while this
-   * strategist still serves the model and another call of the pair is due; otherwise the cache is left to expire.
+   * strategist still serves the model and another call of the pair is due within the model's horizon (keepHorizonMs:
+   * the reads up to that call cost at most the plain price it would pay); otherwise the cache is left to expire.
    * Its cost is booked in the AI spend. Any failure ends the chain (the next real call starts it again); a refused
-   * keep-alive (not the account's own stop, a usage limit or no credit), or one that wrote the cache instead of reading
-   * it (its prefix is not the plans'), is told to the owner once and is the pair's last: its plans go back to the rule
+   * keep-alive (not the account's own stop, a usage limit or no credit) or one that wrote the cache instead of reading
+   * it (its prefix is not the plans') is told to the owner once and is the pair's last: its plans go back to the rule
    * before KEEP-1 (keepAliveFailed).
    */
   private async keepAlive(model: string, effort: Effort): Promise<void> {
@@ -729,7 +772,7 @@ export class Strategist {
       this.say(`AI cost: the game manual's cache for ${MODELS[model]?.label ?? model} at ${effort} effort cannot be kept alive (${why}). Until the service restarts the manual is cached only when another call is due within the hour; other plans pay the plain input price for it.`)
     }
     try {
-      if (model !== this.model || keepAliveFailed.has(key) || !this.keepWarm(model, effort)) return
+      if (model !== this.model || keepAliveFailed.has(key) || !this.keepWarm?.(model, effort, keepHorizonMs(model))) return
       const sent = Date.now()
       const response = await this.create({
         max_tokens: 0,
@@ -754,8 +797,8 @@ export class Strategist {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[${new Date().toISOString()}] cache keep-alive ${model} at ${effort} failed (${message}): the cache is left to expire`)
-      // A reached usage limit or an empty credit balance is a 400 too: the account stops every request, the keep-alive is
-      // not refused for what it is, and the next plan that works starts the chain again (R128A-1).
+      // A reached usage limit or an empty credit balance is a 400 too: the account stops every request, not the keep-alive
+      // for what it is. The next plan that works starts the chain again (R128A-1).
       if (err instanceof Anthropic.BadRequestError && !isModelAccountError(err)) giveUp(`the API refused the keep-alive: ${cut(message, 300)}`)
     }
   }

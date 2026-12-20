@@ -34,7 +34,7 @@ import { oneVOnesThisWeek, ownCreations, targetedRecord, weeklyFreeAt } from './
 import { MATCH_COOLDOWN_MS, MATCH_RUNS_MS, MAX_1V1_PER_OPPONENT_WEEK, MAX_UNANSWERED_PER_OPPONENT_WEEK, RANKED_COOLDOWN_MS } from './executor/rules.ts'
 import { casualStartsSince, gameDayStart, lastMatchStarts } from './executor/match-starts.ts'
 import { newDayHolds } from './executor/new-day.ts'
-import { MODELS, Strategist, agentChoice, currentModel, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, renderPlanRequest, strategistChoice, type Effort, type Plan } from './strategist/strategist.ts'
+import { MODELS, Strategist, agentChoice, currentModel, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, renderPlanRequest, strategistChoice, type Effort, type KeepWarm, type Plan } from './strategist/strategist.ts'
 import { SHADOW_KIND, SHADOW_TIMEOUT_MS, recordPlan, shadowChoices, shadowLine, shadowNote, shadowRuns, type RecordedPlan, type ShadowOutcome, type ShadowPlanRow } from './strategist/shadow.ts'
 import { ChatBusyError, Proposals, type Proposal } from './strategist/proposals.ts'
 import { retryPendingPayments } from './executor/pending.ts'
@@ -104,14 +104,6 @@ const DEADLINE_MARGIN_MS = 5 * 60_000
  * and its confirmation. Spaced only by the gap, a run of them would push the deadline action late by their run time.
  */
 const ACTION_RUN_MS = 90_000
-/**
- * How far ahead a planned call of its model and effort keeps the manual's cache alive (KEEP-1): a keep-alive reads the
- * cache at a fraction of the input price (about 1.2 reads an hour) and a new write costs twice the input, so a chain
- * pays for itself over many hours. The cache is kept while the next call is due within 9 hours (the longest permitted
- * cycle, a 240-minute tick and its plan window, with a margin) and left to expire otherwise.
- */
-const KEEP_WARM_HORIZON_MS = 9 * 60 * 60_000
-
 /**
  * What an alert about a failed plan is remembered by: the error's text without the request ids Anthropic puts in it
  * (`req_...`, a new one on every call), so one problem is told once an hour however many plans hit it.
@@ -1810,21 +1802,25 @@ export class Service {
   }
 
   /**
-   * Whether another model call is due within this many milliseconds, from the schedule: the next planning tick of an
-   * active agent (not paused, not waiting for funds) inside its active hours. An agent planning now has its entry at the
-   * moment it fired: its next is set only after its plan's actions ran (up to 0.8 of its tick, runPlan), so it comes
-   * that window plus one shortest cycle on (agent review of PR #29).
+   * Whether `calls` more model calls are due within this many milliseconds, from the schedule: the planning ticks of
+   * active agents (not paused, not waiting for funds) inside their active hours. An agent planning now has its entry at
+   * the moment it fired: its next is set only after its plan's actions ran (up to 0.8 of its tick, runPlan), so it comes
+   * that window plus one shortest cycle on (agent review of PR #29); each plan after it comes one such cycle later
+   * (R128A-3). An agent's plans are counted until the first that falls outside its active hours.
    */
-  private callExpectedWithin(within: number, now = Date.now(), pair?: { model: string; effort: string }): boolean {
+  private callExpectedWithin(within: number, now = Date.now(), pair?: { model: string; effort: string }, calls = 1): boolean {
     if (this.store.killSwitch) return false
     const horizon = now + within
+    let due = 0
     for (const a of this.store.agents()) {
       if (a.paused || this.store.getKv(`waiting_funds:${a.index}`) === '1') continue
       // A cache belongs to one model and effort (Strategist.keepWarm): only the calls of that pair count.
       if (pair && !this.callsOf(a).some(c => c.model === pair.model && c.effort === pair.effort)) continue
+      const cycle = (Math.max(MIN_TICK_MINUTES, a.settings.tickMinutes - a.settings.tickJitterMinutes) + a.settings.tickMinutes * PLAN_WINDOW_SHARE) * 60_000
       const at = this.nextAt.get(a.index)
-      const next = at !== undefined && at > now ? at : now + (Math.max(MIN_TICK_MINUTES, a.settings.tickMinutes - a.settings.tickJitterMinutes) + a.settings.tickMinutes * PLAN_WINDOW_SHARE) * 60_000
-      if (next <= horizon && this.inActiveHours(a, new Date(next))) return true
+      for (let next = at !== undefined && at > now ? at : now + cycle; next <= horizon && this.inActiveHours(a, new Date(next)); next += cycle) {
+        if (++due >= calls) return true
+      }
     }
     return false
   }
@@ -1840,9 +1836,13 @@ export class Service {
     return Boolean(this.strategist) && !this.store.killSwitch && !agent.paused && this.inActiveHours(agent) && this.store.getKv(`waiting_funds:${agent.index}`) !== '1'
   }
 
-  /** The cache rule every strategist of the service is made with: another call of its model at that effort due within 9 hours (or `within`) keeps its cache alive. */
-  private cacheRule(): (model: string, effort: Effort, within?: number) => boolean {
-    return (model, effort, within = KEEP_WARM_HORIZON_MS) => !this.stopping && this.callExpectedWithin(within, Date.now(), { model, effort })
+  /**
+   * The cache rule every strategist of the service is made with: whether `calls` more calls of its model at that effort
+   * are due within `within`, the horizon the strategist takes from the model's read price (R128A-3); none once the
+   * service stops.
+   */
+  private cacheRule(): KeepWarm {
+    return (model, effort, within, calls = 1) => !this.stopping && this.callExpectedWithin(within, Date.now(), { model, effort }, calls)
   }
 
   /** What every strategist of the service is made with: a keep-alive's cost goes to the AI spend, its trouble to the owner. */
