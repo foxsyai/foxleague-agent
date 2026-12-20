@@ -42,7 +42,7 @@ import { creditRefunds } from './executor/refunds.ts'
 import { ensureBadge } from './setup/badge.ts'
 import { Telegram, foreign, untappable, type OffsetStore, type TextReply } from './telegram/telegram.ts'
 import { KEY_FIELDS, keyFormatError, maskKey, readSecrets, secretsFile, writeSecrets, type KeyName, type KeyValues } from './store/secrets.ts'
-import { checkKeys, pickOwnerChat, telegramMe, telegramRecentChats, type KeyCheck } from './setup/keys.ts'
+import { checkKeys, pickOwnerChat, telegramMe, telegramRecentChats, type KeyCheck, type LinkMessages } from './setup/keys.ts'
 import { TopUps } from './topup.ts'
 import { dayBefore, nextSummaryAt, summaryText, validZone, zoneDate, zoneInstant, type AgentDay } from './summary.ts'
 import { egldOnBinance, findWithdrawal, travelRuleCountry, whitelisted, withdrawEgld } from './cex/binance.ts'
@@ -50,6 +50,7 @@ import { credentialsFromEnv } from './web/auth.ts'
 import { startWeb } from './web/server.ts'
 import { sleep } from './util/http.ts'
 import { cut, printable } from './util/text.ts'
+import { Allowance } from './util/allowance.ts'
 import { numberToIndex, agentName, pemName, whichAgents } from './names.ts'
 import { RELEASE_KEYS } from './update/keys.ts'
 import { detectLayout } from './update/install.ts'
@@ -449,6 +450,17 @@ const CHAT_CONTEXT = 50
 const CHAT_PAUSE_MS = 3600_000
 
 /**
+ * Paid AI calls a signed-in browser can start without the password (SEC-47). Only a loop meets these: 120 messages are
+ * two hours of writing one a minute and 30 plans are 30 presses of Plan now on one agent whose plans keep ending with
+ * nothing to do (a plan with actions holds the button until they ran). After that one message more every 5 minutes, day
+ * and night, and one plan more every 30 minutes: 48 a day, a third of what the shortest cycle plans, and a shorter cycle
+ * asks for the password. A number of calls, not an amount of money: that limit is the owner's, at Anthropic.
+ */
+const CHAT_ALLOWANCE = [120, 5 * 60_000] as const
+const HAND_PLAN_ALLOWANCE = [30, 30 * 60_000] as const
+const minutesText = (ms: number) => `${Math.ceil(ms / 60_000)} minute${ms > 60_000 ? 's' : ''}`
+
+/**
  * What a real plan leaves for its shadow plans: the request word for word, the shadow models that get it each with
  * its effort, the model and effort that played and the real plan as plain data.
  */
@@ -655,6 +667,15 @@ export class Service {
   /** Agents running a plan or an action the owner asked for on Telegram: its plan and results are told at once. */
   private readonly loud = new Set<number>()
 
+  /** What is left of the messages to the manager and, per agent, of the plans started by hand (SEC-47). */
+  private readonly chatAllowance = new Allowance(...CHAT_ALLOWANCE)
+  private readonly handPlanAllowances = new Map<number, Allowance>()
+  private handPlans(index: number): Allowance {
+    let own = this.handPlanAllowances.get(index)
+    if (!own) this.handPlanAllowances.set(index, (own = new Allowance(...HAND_PLAN_ALLOWANCE)))
+    return own
+  }
+
   /** Agents whose last tick was a plan with no action: their next plan comes after twice the tick (P6). */
   private readonly quiet = new Set<number>()
 
@@ -820,6 +841,10 @@ export class Service {
     // so two messages that arrive together cannot both pass. An answer that comes, an answer that fails and Clear each
     // take the waiting line out; a waiting line is never saved, so a restart holds nothing.
     if (this.chat.some(l => l.pending && l.from === 'owner')) throw new ChatBusyError()
+    // Counted before the call, whatever comes of it: Clear lets a second answer start while the first is still written.
+    const wait = this.chatAllowance.waitMs()
+    if (wait) throw new ChatBusyError(`The manager got more than ${CHAT_ALLOWANCE[0]} messages in a short time. That looks like a program, not a person, so this one was not sent to the AI. Send this one again in ${minutesText(wait)}.`)
+    this.chatAllowance.take()
     const agents = this.store.agents()
     const targets = defaultAgents?.length ? defaultAgents : agents.map(b => b.index)
     // The context is the conversation before this message; the message shows in the box at once, marked as
@@ -1192,7 +1217,7 @@ export class Service {
   }
 
   /** A pending "Link my Telegram" from the dashboard: the owner sends this code to their Telegram bot from their own account. */
-  private telegramLink: { code: string; since: number; until: number } | null = null
+  private telegramLink: { code: string; since: number; until: number; seen: LinkMessages } | null = null
 
   /** Starts linking the owner's Telegram chat: needs the bot token saved and no chat linked yet. */
   async startTelegramLink(): Promise<{ code: string; username: string }> {
@@ -1203,7 +1228,7 @@ export class Service {
     const code = String(randomInt(100_000, 1_000_000))
     // `since`: only a message sent after this moment can carry the code (ATTACK-8).
     const since = Date.now()
-    this.telegramLink = { code, since, until: since + 10 * 60_000 }
+    this.telegramLink = { code, since, until: since + 10 * 60_000, seen: new Map() }
     return { code, username }
   }
 
@@ -1212,7 +1237,9 @@ export class Service {
     const link = this.telegramLink
     const token = this.cfg.telegramToken
     if (!link || link.until < Date.now() || !token) throw new Error('the code expired: press Link my Telegram again')
-    const id = pickOwnerChat(await telegramRecentChats(token, link.since), link.code)
+    const chats = await telegramRecentChats(token, link.since, link.seen)
+    const id = pickOwnerChat(chats, link.code)
+    if (!id && chats.some(c => c.text === link.code)) throw new Error('no chat was linked: the code came from more than one Telegram account or from one that also sent more than 5 wrong codes. Press Link my Telegram for a new code')
     if (!id) throw new Error('the code was not found yet: from your own Telegram account, send exactly those 6 digits to your agent\'s Telegram account, then press I sent it again')
     this.telegramLink = null
     return this.updateKeys({ TELEGRAM_CHAT_ID: id }, by)
@@ -1614,7 +1641,9 @@ export class Service {
     this.store.restoreAgent(index)
     this.store.log({ agentIndex: index, kind: 'control', status: 'info', summary: `restored by ${who}; paused until resumed` })
     this.notify(`${agentName(index)} restored by ${who} (${agent.address}). It is paused: check its limits and strategy, then resume it.`)
-    this.schedule(index, 20_000)
+    // Its first plan counts as one started by hand: Retire, Restore and Resume in a loop are no way round Plan now's limit.
+    this.schedule(index, Math.max(20_000, this.handPlans(index).waitMs()))
+    this.handPlans(index).take()
     void this.snapshot(index).catch(() => undefined)
     return `${agentName(index)} restored, paused: press Resume when it should play again`
   }
@@ -1903,8 +1932,9 @@ export class Service {
   /**
    * Why a tick would not start now, or null when it would: the checks tick() makes first. /tick and Plan now ask
    * before they answer, so they never say "started" for a tick that does nothing (manual sync, 2026-10-24).
+   * Only a plan started by hand has a number to stay under (SEC-47), not the schedule's own and not a /do request.
    */
-  tickRefusal(index: number, ownerRequest?: string): string | null {
+  tickRefusal(index: number, ownerRequest?: string, scheduled = false): string | null {
     const agent = this.store.agent(index)
     if (!agent) return `no ${agentName(index)}`
     if (this.stopping) return 'stopping'
@@ -1913,6 +1943,8 @@ export class Service {
     if (agent.paused) return `${agentName(index)} is paused`
     if (!ownerRequest && !this.inActiveHours(agent)) return `${agentName(index)}: outside active hours`
     if (this.busy.has(index)) return `${agentName(index)} is still running its previous plan`
+    const wait = scheduled || ownerRequest ? 0 : this.handPlans(index).waitMs()
+    if (wait) return `${agentName(index)}: more than ${HAND_PLAN_ALLOWANCE[0]} plans were started by hand in a short time. Its own schedule goes on; start the next one by hand in ${minutesText(wait)}`
     return null
   }
 
@@ -1929,7 +1961,7 @@ export class Service {
     }
     // Only a plan with no action makes the next one wait twice the tick: any other outcome of this tick does not.
     this.quiet.delete(index)
-    const refusal = this.tickRefusal(index, ownerRequest)
+    const refusal = this.tickRefusal(index, ownerRequest, o.scheduled)
     if (refusal) return refusal
     const agent = this.store.agent(index)!
     this.busy.add(index)
@@ -1969,6 +2001,7 @@ export class Service {
         const stop = this.accountStops.get(key)
         if (stop) this.accountStops.set(key, { ...stop, prober: index, askedAt: Date.now() })
       }
+      if (!o.scheduled && !ownerRequest) this.handPlans(index).take()
       const plan = await this.makePlan(agent, snap, ownerRequest)
       this.failStreak.delete(index)
       // A plan that works ends the account's stop and its own model's, no other model's (R85A-3).

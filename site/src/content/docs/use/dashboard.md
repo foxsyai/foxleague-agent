@@ -65,7 +65,8 @@ small **i**: hover it for a preview, tap or click it for the full explanation.
 
 ## An agent's page
 
-- **Controls**: **Plan now** runs a planning cycle at once; **Pause** stops this agent only; **Retire** parks an
+- **Controls**: **Plan now** runs a planning cycle at once (after 30 in a row for one agent, more than anybody presses
+  by hand, one more every 30 minutes; the agent's own schedule goes on); **Pause** stops this agent only; **Retire** parks an
   agent you no longer use (see below).
 - **Wallet and team**: the EGLD, WEGLD and FOXSY balances (WEGLD shows 0.0000 when the wallet holds none), cards,
   team, rating and record, matches and training today. While the page is open, a reading older than 10 minutes is

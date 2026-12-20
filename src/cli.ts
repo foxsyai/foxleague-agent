@@ -22,7 +22,7 @@ import { MANUAL_BRANCH, buildManual, manualStatus } from './strategist/manual.ts
 import { MANUAL_FILE, RECORD_FILE, checkManual, manualLine, manualRecord } from './strategist/manual-watch.ts'
 import { API_RECORD_FILE, apiRecord } from './foxleague/api-routes.ts'
 import { entryText, hasOwnShadowList, shadowModelsSet, shadowReport } from './strategist/shadow.ts'
-import { checkKeys, pickOwnerChat, promptHidden, setEnvValues, telegramMe, telegramRecentChats } from './setup/keys.ts'
+import { checkKeys, findOwnerChat, promptHidden, setEnvValues, telegramMe } from './setup/keys.ts'
 import { Address } from '@multiversx/sdk-core'
 import { randomBytes, randomInt } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
@@ -489,7 +489,7 @@ async function main(): Promise<void> {
         console.log(`Your agent's Telegram account is @${name}. From your own Telegram account, send it this code: ${code}   then press Enter here.`)
         await promptHidden('')
         // The same for the look at the chats: a network that fails here keeps the token and the other keys.
-        const id = await telegramRecentChats(token, since).then(chats => pickOwnerChat(chats, code), () => null)
+        const id = await findOwnerChat(token, since, code).catch(() => null)
         if (id) {
           values.TELEGRAM_CHAT_ID = id
           console.log('Your chat was found and saved: your agent\'s Telegram account answers only you.')

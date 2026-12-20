@@ -187,6 +187,9 @@ const TELEGRAM_CLOCK_SLACK_S = 60
 /** The service's own reader, started once the chat is linked, still acts on messages this old (telegram.ts, startPolling). */
 const READER_LOOKS_BACK_S = 300
 
+/** The messages one link has read so far, by update id. */
+export type LinkMessages = Map<number, { id: string; who: string; text: string }>
+
 /**
  * The private chats that wrote to the Telegram bot since the link was started (`sinceMs`), every waiting message
  * read, not only the first few: Telegram lists the earliest waiting updates first, so 20 earlier lines from anyone
@@ -197,10 +200,13 @@ const READER_LOOKS_BACK_S = 300
  * offset moves only when more updates wait behind a full page, and then only as far as the first message the
  * service's own reader could still act on (a full page of such messages, a flood, is passed whole). The end of the
  * queue is never confirmed: the owner's code and the commands sent after it wait for that reader.
+ *
+ * What was read stays in `seen`, which the caller keeps for as long as the link: a look that fails on a later page or
+ * at the page limit still fails (who else sent the code is not known then), and the next one goes on from there with
+ * the code already read (SEC-45).
  */
-export async function telegramRecentChats(token: string, sinceMs: number): Promise<{ id: string; who: string; text: string }[]> {
+export async function telegramRecentChats(token: string, sinceMs: number, seen: LinkMessages = new Map()): Promise<{ id: string; who: string; text: string }[]> {
   const startedS = Math.floor(sinceMs / 1000)
-  const seen = new Map<number, { id: string; who: string; text: string }>()
   let offset: number | undefined
   for (let page = 0; page < TELEGRAM_MAX_PAGES; page++) {
     const r = (await (await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=${TELEGRAM_PAGE}${offset === undefined ? '' : `&offset=${offset}`}`, { signal: AbortSignal.timeout(15_000) })).json()) as {
@@ -220,17 +226,33 @@ export async function telegramRecentChats(token: string, sinceMs: number): Promi
     const keep = list.find(u => typeof u.message?.date === 'number' && u.message.date >= startedS - READER_LOOKS_BACK_S)
     offset = keep && keep !== list[0] ? keep.update_id : list.at(-1)!.update_id + 1
   }
-  throw new Error('too many messages wait at your agent\'s Telegram account to read them in one go: send the 6 digits again, then try once more')
+  throw new Error('too many messages wait at your agent\'s Telegram account to read them in one go: what was read is kept, so only press I sent it again')
 }
+
+/** A chat may send this many different wrong codes in one link: more than a person mistypes, nothing for a guesser (900,000 codes). */
+const WRONG_CODES = 5
 
 /**
  * The owner's chat: the private chat that sent the one-time setup code. Anyone can find and message a
  * new Telegram bot, so "the only chat that wrote" could be a stranger's; a code only the owner saw cannot.
- * Null when no chat, or more than one, sent it.
+ * Null when no chat, or more than one, sent it. A chat that sent more than WRONG_CODES other six-digit codes was
+ * guessing: it is left out, so its hit neither links it nor stands in the owner's way (SEC-46).
  */
 export function pickOwnerChat(chats: { id: string; text: string; who?: string }[], code: string): string | null {
-  const ids = new Set(chats.filter(c => c.text.trim() === code).map(c => c.id))
+  const wrong = new Map<string, Set<string>>()
+  for (const { id, text } of chats) {
+    const tried = text.trim()
+    if (tried !== code && /^\d{6}$/.test(tried)) wrong.set(id, (wrong.get(id) ?? new Set()).add(tried))
+  }
+  const ids = new Set(chats.filter(c => c.text.trim() === code && (wrong.get(c.id)?.size ?? 0) <= WRONG_CODES).map(c => c.id))
   return ids.size === 1 ? [...ids][0]! : null
+}
+
+/** The command line's look for the owner's chat: one that fails is made again, at most three in all, with what it had read. */
+export async function findOwnerChat(token: string, sinceMs: number, code: string): Promise<string | null> {
+  const seen: LinkMessages = new Map()
+  const look = async () => pickOwnerChat(await telegramRecentChats(token, sinceMs, seen), code)
+  return look().catch(look).catch(look)
 }
 
 export async function telegramSend(token: string, chatId: string, text: string): Promise<void> {
