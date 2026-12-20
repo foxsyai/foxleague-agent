@@ -698,7 +698,10 @@ async function askDeepSeek(client: Anthropic, model: string, params: Omit<Anthro
   const whole = response.content.some(b => b.type === 'tool_use') ? stop === 'tool_use' : stop === 'end_turn'
   if (!whole && stop !== 'max_tokens' && stop !== 'refusal') throw new Error(`DeepSeek ended its answer with "${cut(String(stop), 60)}", so it may be incomplete: nothing of it runs`)
   const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = response.usage
-  if (![input_tokens, output_tokens, cache_read_input_tokens ?? 0, cache_creation_input_tokens ?? 0].every(n => Number.isFinite(n) && n >= 0)) throw new Error('DeepSeek did not say how many tokens its answer used, so its cost is not known: nothing of it runs')
+  const counts = [input_tokens, output_tokens, cache_read_input_tokens ?? 0, cache_creation_input_tokens ?? 0]
+  // Every request carries the system prompt and the manual: a prompt of zero tokens is a count not given (R129A-1).
+  const prompt = input_tokens + (cache_read_input_tokens ?? 0) + (cache_creation_input_tokens ?? 0)
+  if (!counts.every(n => Number.isFinite(n) && n >= 0) || !(prompt > 0)) throw new Error('DeepSeek did not say how many tokens its answer used, so its cost is not known: nothing of it runs')
   return response as unknown as Anthropic.Beta.BetaMessage
 }
 
