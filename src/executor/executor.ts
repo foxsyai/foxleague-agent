@@ -24,7 +24,7 @@ import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
 import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
-import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, type RulesContext, type Verdict } from './rules.ts'
+import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreations, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
 import { holdRefusal } from './hold.ts'
@@ -494,19 +494,23 @@ export class Executor {
       opponentWallet = creator?.wallet_address
     }
     if (a.type === 'create_challenge' && a.target_user_id !== null) opponentId = a.target_user_id
-    if (opponentId !== null) {
+    /** A rival's ELO and strongest eleven, read now; null where it could not be read. */
+    const readRival = async (id: number, known?: string): Promise<{ elo: number | null; strength: number | null }> => {
+      let address = known
       let elo: number | null = null
-      if (opponentWallet) elo = (await soft(() => fox.user(opponentWallet!)))?.elo_rating ?? null
-      const neighbour = snap.leaderboardNeighbours.find(u => u.id === opponentId)
+      if (address) elo = (await soft(() => fox.user(address!)))?.elo_rating ?? null
+      const neighbour = snap.leaderboardNeighbours.find(u => u.id === id)
       if (elo === null) elo = neighbour?.elo_rating ?? null
-      opponentWallet ??= neighbour?.wallet_address
-      if (elo === null || !opponentWallet) {
-        const listed = (await soft(() => fox.leaderboard(200)))?.users.find(u => u.id === opponentId)
+      address ??= neighbour?.wallet_address
+      if (elo === null || !address) {
+        const listed = (await soft(() => fox.leaderboard(200)))?.users.find(u => u.id === id)
         elo ??= listed?.elo_rating ?? null
-        opponentWallet ??= listed?.wallet_address
+        address ??= listed?.wallet_address
       }
-      const strength = opponentWallet ? await soft(() => rivalStrength(fox, opponentWallet!)) : null
-      market.opponent = { userId: opponentId, elo, strength }
+      return { elo, strength: address ? await soft(() => rivalStrength(fox, address!)) : null }
+    }
+    if (opponentId !== null) {
+      market.opponent = { userId: opponentId, ...(await readRival(opponentId, opponentWallet)) }
       // The count the plan request shows too (src/executor/rivals.ts): this agent's 1v1s against the rival this week.
       market.oneVOneWithOpponentThisWeek = oneVOnesThisWeek(store, agent.index, dry, now).get(opponentId)?.length ?? 0
       // A targeted challenge: how many of this agent's own the rival let expire this week (P-V1; its own log only).
@@ -517,11 +521,17 @@ export class Executor {
     }
     // While an open challenge may still wait (its longest deadline is 4 hours), a change that tires or weakens the eleven
     // is checked against its range; when our tournaments cannot be read, the log says whether one may wait (R54A-3).
+    // A targeted one is checked against its rival, read now (SEC-14).
     if (a.type === 'play_match' || a.type === 'train' || a.type === 'set_lineup' || a.type === 'set_formation') {
-      market.openChallengeRecent = store
+      const targets = store
         .activityOf(agent.index, ['create_challenge'], since(4 * 3_600_000))
         // On the safe side: a create that failed or errored may still have left a challenge on FoxLeague (an untouched one did not).
-        .some(r => (counted(r.status) || r.status === 'failed' || (r.status === 'error' && !detailOf(r).untouched)) && (detailOf(r).action as { target_user_id?: number | null } | undefined)?.target_user_id === null)
+        .filter(r => counted(r.status) || r.status === 'failed' || (r.status === 'error' && !detailOf(r).untouched))
+        .map(r => detailOf(r).action?.target_user_id)
+      market.openChallengeRecent = targets.includes(null)
+      market.targetedChallengeRecent = targets.some(t => typeof t === 'number')
+      market.waitingRivals = new Map()
+      for (const t of ownWaiting1v1s(snap)) if (typeof t.target_user_id === 'number') market.waitingRivals.set(t.id, await readRival(t.target_user_id))
     }
     if (a.type === 'join_tournament') market.pendingJoin = store.pending(agent.index).some(p => p.kind === 'join' && (p.payload as { tournamentId?: number }).tournamentId === a.tournament_id)
     if (a.type === 'play_match' && a.match_type === 'ranked' && levelsLive(snap.config, now)) {
