@@ -452,7 +452,8 @@ const CHAT_PAUSE_MS = 3600_000
  * two hours of writing one a minute and 30 plans are 30 presses of Plan now on one agent whose plans keep ending with
  * nothing to do (a plan with actions holds the button until they ran). After that one message more every 5 minutes, day
  * and night, and one plan more every 30 minutes: 48 a day, a third of what the shortest cycle plans, and a shorter cycle
- * asks for the password. A number of calls, not an amount of money: that limit is the owner's, at Anthropic.
+ * asks for the password. A number of calls, not an amount of money: that limit is the owner's, at the provider of the
+ * model (a spend limit at Anthropic, the balance at DeepSeek).
  */
 const CHAT_ALLOWANCE = [120, 5 * 60_000] as const
 const HAND_PLAN_ALLOWANCE = [30, 30 * 60_000] as const
