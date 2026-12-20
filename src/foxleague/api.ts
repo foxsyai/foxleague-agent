@@ -561,9 +561,13 @@ export async function rivalStrength(fox: Pick<FoxLeague, 'players'> & Partial<Pi
   const totals = cards.map(c => {
     const synced = c.speed_synced + c.accuracy_synced + c.defense_synced + c.power_synced + c.control_synced + c.vision_synced + c.stamina_synced
     const live = c.speed + c.accuracy + c.defense + c.power + c.control + c.vision + c.stamina
-    return Number.isFinite(live) && live > synced ? live : synced
+    return { synced, best: Number.isFinite(live) && live > synced ? live : synced }
   })
-  if (totals.some(t => !Number.isFinite(t))) return null
-  const shown = totals.sort((a, b) => b - a).slice(0, 11).reduce((sum, t) => sum + t, 0)
-  return typeof best === 'number' && Number.isFinite(best) ? Math.max(shown, Math.round(best * 11 * STATS.length)) : shown
+  if (totals.some(t => !Number.isFinite(t.synced))) return null
+  const top11 = (values: number[]) => values.sort((a, b) => b - a).slice(0, 11).reduce((sum, t) => sum + t, 0)
+  const shown = top11(totals.map(t => t.best))
+  const full = typeof best === 'number' && Number.isFinite(best) ? Math.round(best * 11 * STATS.length) : 0
+  // Over the best synced eleven to be seen, cards are hidden: the public number is of synced stats, so the training the
+  // visible cards have not synced yet comes on top.
+  return full > top11(totals.map(t => t.synced)) ? Math.max(shown, full + top11(totals.map(t => t.best - t.synced))) : shown
 }
