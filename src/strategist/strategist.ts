@@ -713,8 +713,9 @@ export class Strategist {
    * same tools, thinking and effort as a plan, so it reads the very entry the plans read. Sent only while this
    * strategist still serves the model and another call of the pair is due; otherwise the cache is left to expire.
    * Its cost is booked in the AI spend. Any failure ends the chain (the next real call starts it again); a refused
-   * keep-alive, or one that wrote the cache instead of reading it (its prefix is not the plans'), is told to the owner
-   * once and is the pair's last: its plans go back to the rule before KEEP-1 (keepAliveFailed).
+   * keep-alive (not the account's own stop, a usage limit or no credit), or one that wrote the cache instead of reading
+   * it (its prefix is not the plans'), is told to the owner once and is the pair's last: its plans go back to the rule
+   * before KEEP-1 (keepAliveFailed).
    */
   private async keepAlive(model: string, effort: Effort): Promise<void> {
     const key = `${model}:${effort}`
@@ -748,7 +749,9 @@ export class Strategist {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[${new Date().toISOString()}] cache keep-alive ${model} at ${effort} failed (${message}): the cache is left to expire`)
-      if (err instanceof Anthropic.BadRequestError) giveUp(`the API refused the keep-alive: ${cut(message, 300)}`)
+      // A reached usage limit or an empty credit balance is a 400 too: the account stops every request, the keep-alive is
+      // not refused for what it is, and the next plan that works starts the chain again (R128A-1).
+      if (err instanceof Anthropic.BadRequestError && !isModelAccountError(err)) giveUp(`the API refused the keep-alive: ${cut(message, 300)}`)
     }
   }
 

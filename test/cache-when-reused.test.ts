@@ -275,6 +275,45 @@ test('KEEP-8 once a keep-alive was refused, the pair is cached only when another
   other.s.stopKeepAlive()
 })
 
+test('R128A-1 a keep-alive stopped by the account (a usage limit reached, no credit left) tells nobody and gives nothing up: once it lifts, the pair\'s next call is cached and kept alive again', async t => {
+  // Agent review of PR #128 (medium): Anthropic answers a reached workspace usage limit and an empty credit balance with
+  // a 400 invalid_request_error (the fixtures of BEH-1 and LIFE-1), which the SDK makes a BadRequestError. The
+  // keep-alive took it for a refusal of the keep-alive itself: the pair went back to CR1 until a restart and the owner
+  // was told the cache cannot be kept alive, next to the account alert the failed plans already send.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const errors: string[] = []
+  t.mock.method(console, 'error', (m: string) => errors.push(m))
+  t.mock.method(console, 'log', () => undefined)
+  const { default: Anthropic } = await import('@anthropic-ai/sdk')
+  const account: [string, string][] = [
+    ['high', 'You have reached your specified workspace API usage limits. You will regain access on 2026-12-01 at 00:00 UTC.'],
+    ['low', 'Your credit balance is too low to access the Anthropic API.'],
+  ]
+  for (const [effort, message] of account) {
+    const err = Anthropic.APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message } }, undefined, new Headers())
+    assert.ok(err instanceof Anthropic.BadRequestError, 'the SDK class the keep-alive saw')
+    // The next plan is due in two hours: within the keep-alive's horizon, never within the hour, so only KEEP-1's rule
+    // caches it (CR1's, the rule of a pair given up, would not). A pair no other test of this file uses.
+    const usage: { keepAlive: Usage | Error } = { keepAlive: err }
+    const r = recording((_m, _e, within = 9 * 60 * 60_000) => within > 60 * 60_000, usage, 'claude-sonnet-5-5', effort)
+    await r.s.ask(snapshot(), 'one')
+    t.mock.timers.tick(50 * 60_000)
+    await settle()
+    assert.equal(r.plain.length, 1, `${effort}: the keep-alive was sent and failed`)
+    assert.match(errors.join('\n'), /keep-alive claude-sonnet-5-5 at .* failed \(.*\): the cache is left to expire/)
+    assert.deepEqual(r.told, [], `${effort}: nothing is said about the cache: the plans' account alert says what is wrong`)
+    // The limit lifts: the next plan writes the cache again and the chain starts again.
+    usage.keepAlive = { read: 60_000 }
+    t.mock.timers.tick(70 * 60_000)
+    await r.s.ask(snapshot(), 'two')
+    assert.ok(r.streamed[1]!.system[0]!.cache_control, `${effort}: cached by KEEP-1's rule, not given up to CR1's`)
+    t.mock.timers.tick(50 * 60_000)
+    await settle()
+    assert.equal(r.plain.length, 2, `${effort}: kept alive again`)
+    r.s.stopKeepAlive()
+  }
+})
+
 test('KEEP-9 a keep-alive whose timer fires late (the computer slept past the hour) is not sent: the cache is gone, nothing is refused', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const r = recording(() => true, { keepAlive: { write: 90_000 } }, 'claude-haiku-5-5', 'medium')
