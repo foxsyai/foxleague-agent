@@ -3387,7 +3387,7 @@ Stays open:
 
 A full audit of the code (Cloudflare's security-audit skill: read unit by unit, then across the units), run by
 contributors. A second model checked every finding on the code. Four are medium, the rest low; none is critical or high,
-and none was seen used. Each finding below has a test of its name in `test/audit-1220/` that fails on `main` at 45d40ff
+and none was seen used. "Hardening" marks a weakness that needs another defect first. Each finding below has a test of its name in `test/audit-1220/` that fails on `main` at 45d40ff
 and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
 
 ### Money and the chain
@@ -3445,6 +3445,11 @@ and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
 | SEC-51 | low | A release source could hide new versions by serving an old signed manifest: the agent said that it runs the newest version | The newest signed version offered is kept. A source that goes below it is reported to the owner once and at every check |
 | SEC-52 | low | The release tool signed whatever commit the local tag named, also one that nobody reviewed | The tag is resolved once, its commit must be on the main of origin and the tool names it before the passphrase |
 | SEC-53 | low | A fork's CI run for a pull request into another branch could turn the required status of main green | A fork's run counts only when every pull request from its branch is into main and was never moved there |
+| SEC-55 | low | The installer took any answer on `/healthz` for the agent's own dashboard, also one of another user of the machine that had taken the port, and opened the browser there | The installer looks at whose program listens on the port. Another user's is named with a warning and opens no browser; what cannot be seen is said, not confirmed |
+| SEC-56 | low (hardening) | A private copy of Node.js was kept as long as it was 22.18 or later, so a release that raises the pinned version for a security fix never reached an existing install | The copy is kept only when it is at least the pinned version |
+| SEC-57 | low | `get.ps1` took plain http from any host for the script and the releases it runs inside Ubuntu | Plain http only from this computer itself, the rule of the updater |
+| SEC-58 | medium (hardening) | The install line pasted over an existing install compared the archive only with the checksum of its own unsigned manifest, although the maintainers' key is in the installed code | Only a release that the installed key confirms is taken, before anything is written. `FOXAGENT_ALLOW_UNKNOWN_KEY=1` is the owner's word for a new key. A first install goes on as before |
+| SEC-59 | medium (hardening) | `deploy.sh` gave the code folder to the service user while root runs scripts and installs the systemd unit from there: code running as that user could become root | Root owns the code and the service user only reads it. npm runs as the service user in a folder of its own. The next deploy takes an existing server over by itself |
 
 Looked at and not a defect: SEC-15, an open 1v1's OVR range passed with unsynced training. The range reads the live
 stats, unsynced training included: read on 40 public teams on 2026-12-20, where the public number followed the live
@@ -3479,6 +3484,7 @@ Stays open:
   type-checked; a text there can only lengthen its own line.
 - **Releases (SEC-51).** The manifest has no signed expiry date: an install that was never offered a newer version cannot
   tell that one is hidden.
+- **A first install (SEC-58)** has no key to check the release with: it trusts GitHub over https, as before.
 - **The fork path (SEC-53)** was proven against a stand-in for `gh`. On the first pull request from a fork check that
   the job's token reads the issue events and that a change of base shows in them.
 - **AGENTS.md rule 6** names only the snapshot frame; it should read "a data frame of the request (the snapshot, the
