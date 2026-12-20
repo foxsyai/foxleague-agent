@@ -786,6 +786,8 @@ Response (`sync.rs:80-102`, `:697-706`):
 - `gas_limit` = 15,000,000 + 3,000,000 per card, capped at 600,000,000 (`sync.rs:36-38`, `:655`).
 - `wait_seconds` (0 to 8): sleep this long before signing, so a card received moments ago has
   propagated across shards (`sync.rs:40-56`, `:658-693`).
+- The agent asks twice: once for its checks (the rules, the caps, the EGLD for the fee, the booking) and once right before
+  it signs. The second payload is signed only when it pays no more FOXSY and no higher network fee than the first (SEC-17).
 
 Refusals: `Wallet address mismatch`, `Chain is temporarily unavailable. Please retry shortly.`,
 `Stat sync is temporarily disabled: the chain and the contract disagree about time. Your stats are safe and nothing was charged. Please try again later.`,
