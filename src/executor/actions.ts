@@ -103,6 +103,17 @@ class ParseError extends Error {}
 
 const IMPERSONATION = /fox\s*-?\s*league|foxsy|admin|official|support|moderator|\bmods?\b|\bstaff\b|\bteam\s*fox\b/i
 
+/** The Latin letters that are no plain letter with an accent (dotless i, barred l, sharp s), as the plain ones they are read as. */
+const PLAIN_LETTERS: Record<string, string> = { '\u0131': 'i', '\u0142': 'l', '\u00f8': 'o', '\u0111': 'd', '\u00f0': 'd', '\u0127': 'h', '\u0167': 't', '\u00df': 'ss', '\u00e6': 'ae', '\u0153': 'oe', '\u00fe': 'th', '\u014b': 'n', '\u0259': 'e' }
+
+/**
+ * A title as it is read, in plain lower case letters: accents off, other widths and ligatures folded. A letter or digit
+ * with no plain form (another alphabet, small capitals) stays, for the caller to refuse (SEC-38).
+ */
+function plainLetters(title: string): string {
+  return title.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\x00-\x7f]/g, c => PLAIN_LETTERS[c] ?? c)
+}
+
 function int(o: Record<string, unknown>, k: string, min: number, max: number): number {
   const v = o[k]
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new ParseError(`${k} must be an integer in [${min}, ${max}]`)
@@ -186,8 +197,11 @@ export function parseAction(raw: unknown): Action {
     case 'create_tournament': {
       const format = oneOf(o, 'format', ['knockout', 'round_robin', 'swiss', 'groups_knockout'] as const)
       const title = str(o, 'title', /^[\p{L}\p{N} .,!?'&()-]{3,60}$/u, '3-60 plain characters')
-      // Fair Play, as for a team name: every player reads the title under the owner's team (ATTACK-7).
-      if (IMPERSONATION.test(title)) throw new ParseError('title must not imitate FoxLeague, FOXSY or its staff')
+      // Fair Play, as for a team name: every player reads the title under the owner's team (ATTACK-7). Letters of another
+      // alphabet can spell the same words to the eye, so only Latin ones are taken, judged without their accents (SEC-38).
+      const plain = plainLetters(title)
+      if (/(?![a-z0-9])[\p{L}\p{N}]/u.test(plain)) throw new ParseError('title: Latin letters and plain digits only (accents are fine)')
+      if (IMPERSONATION.test(plain)) throw new ParseError('title must not imitate FoxLeague, FOXSY or its staff')
       return {
         type: o.type,
         title,
