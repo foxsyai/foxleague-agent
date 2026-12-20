@@ -3384,6 +3384,14 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The release check before v1.1.2 (2026-12-20)
+
+The fresh install check of c21eafe, the commit v1.1.2 is cut from. No agent and no install is affected.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| FIC-6 | low (the maintainers' release check; the agent was sound) | On Ubuntu 24.04 the check passed 92 checks and failed 1: "1.0.2 is active and answers" in step 11e. After an update that did not start, the script waits for the agent's "did not start and was undone" line and then asked the dashboard once. The agent writes that line while it starts, before its dashboard listens: the log showed "web UI on http://127.0.0.1:8870" in the same second and the agent ran until the uninstall | The two checks that follow such a start (steps 11c and 11e) ask again for up to 30 seconds, as the other checks after a start do. The check after a refused update, where nothing restarts, still asks once. `test/fix-1220/FIC-6.test.ts` failed on c21eafe and passes now |
+
 ## Security audit of the whole code (2026-12-20)
 
 A full audit of the code (Cloudflare's security-audit skill: read unit by unit, then across the units), run by

@@ -531,7 +531,7 @@ fx fox-dash update > "$LOGS/11c-update.txt" 2>&1
 check "Update now is accepted for 1.0.3, with a restart" has "$LOGS/11c-update.txt" 'Installing 1\.0\.3\. This takes a minute or two; the agent then restarts'
 check "after two starts that failed the launcher is back on 1.0.2 (within the unit's start limit)" until_ok 240 journal_has 'foxleague-agent: the update to v1.0.3 did not start twice, back on v1.0.2'
 check "the agent says so: The update to 1.0.3 did not start and was undone" until_ok 60 journal_has 'The update to 1.0.3 did not start and was undone: you run 1.0.2 as before.'
-check "1.0.2 is active and answers; the dashboard shows the undo" sh -c "[ \"\$(docker exec $C cat /home/fox/foxleague-agent/versions/active)\" = v1.0.2 ] && docker exec $C curl -fsS -m 3 http://127.0.0.1:8870/healthz >/dev/null"
+check "1.0.2 is active and answers; the dashboard shows the undo" until_ok 30 sh -c "[ \"\$(docker exec $C cat /home/fox/foxleague-agent/versions/active)\" = v1.0.2 ] && docker exec $C curl -fsS -m 3 http://127.0.0.1:8870/healthz >/dev/null"
 check "the dashboard shows the undo" until_ok 30 state_has '"kind":"undone","version":"1.0.3"'
 
 say "11d. A release whose archive was changed after it was signed: 1.0.4 is refused"
@@ -558,7 +558,7 @@ check "Update now is accepted for 1.0.5" has "$LOGS/11e-update.txt" 'Installing 
 check "1.0.5 ran and ended with status 0" until_ok 180 journal_has 'fresh-install-check: this release ends at once with status 0'
 check "the unit started it again after each clean exit, and after two starts the launcher is back on 1.0.2" until_ok 240 journal_has 'foxleague-agent: the update to v1.0.5 did not start twice, back on v1.0.2'
 check "the agent says so: The update to 1.0.5 did not start and was undone" until_ok 60 journal_has 'The update to 1.0.5 did not start and was undone: you run 1.0.2 as before.'
-check "1.0.2 is active and answers" sh -c "[ \"\$(docker exec $C cat /home/fox/foxleague-agent/versions/active)\" = v1.0.2 ] && docker exec $C curl -fsS -m 3 http://127.0.0.1:8870/healthz >/dev/null"
+check "1.0.2 is active and answers" until_ok 30 sh -c "[ \"\$(docker exec $C cat /home/fox/foxleague-agent/versions/active)\" = v1.0.2 ] && docker exec $C curl -fsS -m 3 http://127.0.0.1:8870/healthz >/dev/null"
 check "the unit is active, never start-limit-hit" sh -c "docker exec -u fox -e XDG_RUNTIME_DIR=/run/user/1000 $C systemctl --user is-active foxleague-agent >/dev/null && ! docker exec -u fox -e XDG_RUNTIME_DIR=/run/user/1000 $C journalctl --user -u foxleague-agent --no-pager | grep -q start-limit-hit"
 
 say "11f. Update now where no background service runs the agent (the machine of step 10, started with ./run.sh)"
