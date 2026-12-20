@@ -101,17 +101,25 @@ export interface PlannedAction {
 
 class ParseError extends Error {}
 
-const IMPERSONATION = /fox\s*-?\s*league|foxsy|admin|official|support|moderator|\bmods?\b|\bstaff\b|\bteam\s*fox\b/i
+/**
+ * FoxLeague, FOXSY and the words of its staff, also with the digit or the letter that looks the same in plain text (0 for
+ * o, 3 for e, 4 for a, 5 for s; l, i and 1 for one another): only these words are read that way (SEC-38).
+ */
+const IMPERSONATION = /f[o0]x\s*-?\s*[li1][e3][a4]gue|f[o0]x[s5]y|[a4]dm[li1]n|[o0]ff[li1]c[li1][a4][li1]|[s5]upp[o0]rt|m[o0]d[e3]r[a4]t[o0]r|\bm[o0]d[s5]?\b|\b[s5]t[a4]ff\b|\bt[e3][a4]m\s*f[o0]x\b/i
 
 /** The Latin letters that are no plain letter with an accent (dotless i, barred l, sharp s), as the plain ones they are read as. */
 const PLAIN_LETTERS: Record<string, string> = { '\u0131': 'i', '\u0142': 'l', '\u00f8': 'o', '\u0111': 'd', '\u00f0': 'd', '\u0127': 'h', '\u0167': 't', '\u00df': 'ss', '\u00e6': 'ae', '\u0153': 'oe', '\u00fe': 'th', '\u014b': 'n', '\u0259': 'e' }
 
 /**
- * A title as it is read, in plain lower case letters: accents off, other widths and ligatures folded. A letter or digit
- * with no plain form (another alphabet, small capitals) stays, for the caller to refuse (SEC-38).
+ * A title as it is read, in plain letters: accents off, other widths and ligatures folded. Of each character only the
+ * letters and digits are kept: the dot that folding makes of an l with a middle dot, or of a 1 with a stop, would split a
+ * word. A letter or digit with no plain form (another alphabet, small capitals) stays, for the caller to refuse (SEC-38).
  */
 function plainLetters(title: string): string {
-  return title.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\x00-\x7f]/g, c => PLAIN_LETTERS[c] ?? c)
+  return title.replace(/[^\x00-\x7f]/gu, c => {
+    const folded = c.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')
+    return PLAIN_LETTERS[folded] ?? folded
+  })
 }
 
 function int(o: Record<string, unknown>, k: string, min: number, max: number): number {
@@ -200,7 +208,7 @@ export function parseAction(raw: unknown): Action {
       // Fair Play, as for a team name: every player reads the title under the owner's team (ATTACK-7). Letters of another
       // alphabet can spell the same words to the eye, so only Latin ones are taken, judged without their accents (SEC-38).
       const plain = plainLetters(title)
-      if (/(?![a-z0-9])[\p{L}\p{N}]/u.test(plain)) throw new ParseError('title: Latin letters and plain digits only (accents are fine)')
+      if (/(?![A-Za-z0-9])[\p{L}\p{N}]/u.test(plain)) throw new ParseError('title: Latin letters and plain digits only (accents are fine)')
       if (IMPERSONATION.test(plain)) throw new ParseError('title must not imitate FoxLeague, FOXSY or its staff')
       return {
         type: o.type,

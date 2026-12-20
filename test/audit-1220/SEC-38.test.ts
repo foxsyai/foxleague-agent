@@ -36,6 +36,20 @@ test('SEC-38: a title that imitates FoxLeague or its staff in look-alike letters
   assert.throws(() => create('F\u041eXSY Cup'), /title: .*Latin/, 'the refusal says which letters to use')
 })
 
+test('SEC-38: punctuation that only the folding of a letter or a number makes does not split a word', () => {
+  // l with middle dot folds to "l" and a dot in the middle, the number 1 with a stop to "1.", in brackets to "(1)".
+  const lures = ['Fox\u013feague', 'Fox\u0140eague Cup', 'Officia\u0140 Cup', 'Fox\u2488eague', 'Off\u2474cial Cup']
+  assert.deepEqual(accepted(lures), [], 'these titles would be published under the owner\'s team')
+})
+
+test('SEC-38: digits and letters that look alike in plain text spell the same words', () => {
+  const lures = ['F0XSY Cup', 'FOX5Y', 'Fox L3ague', 'Fox1eague', 'FoxIeague', 'Fox Le4gue', '0ff1c1a1 Cup', 'Offlclal', 'Adm1n picks', 'Supp0rt desk', 'M0derat0r', 'M0d5 only', '5taff', 'Team F0x']
+  assert.deepEqual(accepted(lures), [], 'these titles would be published under the owner\'s team')
+  assert.throws(() => parseAction({ type: 'register', team_name: 'F0XSY' }), /team_name must not imitate/, 'a team name is judged by the same words')
+  const ordinary = ['Silver 1v1 1000', 'Top 10 of 2026', 'Season 3, Round 5', '5 a side, 11 v 11', "L'\u00c9quipe d'Or - 03", 'Fox 10', 'Modul 1', '\u00bd Price Cup', '100 Club (best of 5)', "Fox's 1st Cup"]
+  for (const title of ordinary) assert.equal((create(title) as { title: string }).title, title)
+})
+
 test('SEC-38: ordinary titles with diacritics are taken and published as written', () => {
   const titles = [
     'Cupa \u021a\u0103rii \u0218oimilor', 'Cupa \u00cenceputului (edi\u021bia 2)', '\u0141\u00f3d\u017a Open', '\u00d8rsted Cup', 'Stra\u00dfe & Caf\u00e9', 'M\u00e1laga 1v1', '\u010ca\u010dak Trophy',
