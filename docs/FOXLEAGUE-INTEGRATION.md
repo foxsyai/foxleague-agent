@@ -1216,7 +1216,9 @@ same request when you sent a hash and are not seated (`tournaments.rs:314-445`):
 | One seat, capacity | `You are already in this tournament`; `Tournament is full` (refund if paid) |
 
 A join refusal can quote a title another player wrote ("still in <title>", section 21), so the agent reads the seat only
-in an answer that starts with `You are already in this tournament` (`JOIN_SEATED`, SEC-11).
+in an answer that starts with `You are already in this tournament` (`JOIN_SEATED`, SEC-11). The retry of a paid seat
+reads a final answer the same way, only in one that starts as FoxLeague's own answers above and below do (`JOIN_FINAL`,
+SEC-12); any other refusal keeps the hash, asked again for an hour and then said to the owner.
 
 Payment verification (10 s budget; `backend/src/chain_verify.rs:316-347`, `tournaments.rs:4057-4495`):
 `Transaction {status} on chain {EM} cannot confirm tournament entry`,
