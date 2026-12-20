@@ -943,9 +943,10 @@ export function isTargeted(t: Pick<Tournament, 'targeted' | 'target_user_id'>): 
  * stronger than our eleven (R54A-1); a change while it waits keeps it so (agent review of PR #54, R54A-3): a ranked
  * start, training a starter, another eleven. `lineup` and `condition` describe the eleven after the change. Our
  * tournaments unread: refused only while a challenge of ours may still wait (`ctx.openChallengeRecent`,
- * `ctx.targetedChallengeRecent`). A targeted one is held to its rival instead (waitingTargetRefusal).
+ * `ctx.targetedChallengeRecent`). A targeted one is held to its rival instead (waitingTargetRefusal). `today`: the
+ * eleven before the change.
  */
-function waitingOpenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, lineup: number[] | undefined, condition: (p: PlayerView) => number = p => p.condition): string | null {
+function waitingOpenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, lineup: number[] | undefined, condition: (p: PlayerView) => number = p => p.condition, today: number[] | undefined = s.team?.lineup): string | null {
   const mine = s.auth?.myTournaments
   if (!mine) {
     const kind = ctx.openChallengeRecent ? 'an open' : ctx.targetedChallengeRecent ? 'a targeted' : null
@@ -953,14 +954,14 @@ function waitingOpenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, l
   }
   for (const t of ownWaiting1v1s(s)) {
     if (isTargeted(t)) {
-      const why = waitingTargetRefusal(t, s, ctx, what, lineup, condition)
+      const why = waitingTargetRefusal(t, s, ctx, what, lineup, condition, today)
       if (why) return why
       continue
     }
     // An eleven already below the bar (a tournament match during the wait) may still be made stronger (R54A-4), whatever
     // the range says (R54A-7).
     const after = elevenOvrToday(s, lineup, condition)
-    const now = elevenOvrToday(s)
+    const now = elevenOvrToday(s, today)
     if (after !== null && now !== null && after >= now) continue
     const top = t.ovr_max
     if (typeof top !== 'number' || !Number.isFinite(top)) return `the range of your open challenge T${t.id} could not be read: no ${what} while it waits`
@@ -968,6 +969,19 @@ function waitingOpenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, l
     if (top > after * MAX_1V1_STRENGTH_RATIO) return `your open challenge T${t.id} waits for an opponent (up to OVR ${top}): after this ${what} your eleven would play at OVR ${after.toFixed(1)} and a fresh team at its top would be more than 10 percent stronger; leave it first or wait until it is taken or expires`
   }
   return null
+}
+
+/**
+ * Another eleven while a 1v1 of ours waits. A starter who cannot play now (injured, listed for sale, in a transfer
+ * cooldown) counts for nothing, before the change and after it: counted as if he played, the healthy card that replaces
+ * him reads as a weaker eleven and the repair is refused, ranked games with it (review of SEC-14).
+ */
+function waitingLineupRefusal(s: AgentSnapshot, ctx: RulesContext, lineup: number[]): string | null {
+  const playing = (eleven: number[]) => eleven.filter(n => {
+    const p = card(s, n)
+    return !p || !(outInjured(p, ctx.now) || p.listed === true || p.transferLockedUntil)
+  })
+  return waitingOpenRefusal(s, ctx, 'lineup', playing(lineup), undefined, playing(s.team!.lineup))
 }
 
 /**
@@ -985,12 +999,12 @@ const STRONGER_WORDS = `a lineup more than ${Math.round((MAX_1V1_STRENGTH_RATIO 
  * (audit 2026-12-20, SEC-14). The rival is read now (`ctx.waitingRivals`), never taken as at the create; it or our
  * eleven after the change unread refuses. A change that makes the eleven no weaker always passes, as for an open one.
  */
-function waitingTargetRefusal(t: Tournament, s: AgentSnapshot, ctx: RulesContext, what: string, lineup: number[] | undefined, condition: (p: PlayerView) => number): string | null {
+function waitingTargetRefusal(t: Tournament, s: AgentSnapshot, ctx: RulesContext, what: string, lineup: number[] | undefined, condition: (p: PlayerView) => number, today: number[] | undefined): string | null {
   const rival = typeof t.target_user_id === 'number' ? `user ${t.target_user_id}` : 'its rival'
   // lineupStrength sums what it can read, so whether both elevens were read is asked of elevenOvrToday.
   const after = elevenOvrToday(s, lineup, condition) === null ? null : lineupStrength(s, condition, lineup)
   if (after === null) return `your 1v1 T${t.id} waits for ${rival} and your eleven after this ${what} could not be read: no ${what} blind`
-  if (elevenOvrToday(s) !== null && after >= lineupStrength(s)) return null
+  if (elevenOvrToday(s, today) !== null && after >= lineupStrength(s, undefined, today)) return null
   const opp = ctx.waitingRivals?.get(t.id)
   const mine = s.profile?.elo_rating
   if (!opp || opp.elo === null || opp.strength === null || typeof mine !== 'number' || !Number.isFinite(mine)) return `your 1v1 T${t.id} waits for ${rival}, whose strength or ELO (or your own ELO) could not be read: no ${what} while it waits`
@@ -1403,7 +1417,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (s.team.formation === a.formation) return refuse(`formation is already ${a.formation}${a.lineup ? ' (a new eleven alone is set_lineup)' : ''}`)
       // With a lineup both go in one save; alone, FoxLeague refuses a shape the saved eleven does not fit.
       if (a.lineup) {
-        const waits = waitingOpenRefusal(s, ctx, 'lineup', a.lineup)
+        const waits = waitingLineupRefusal(s, ctx, a.lineup)
         if (waits) return refuse(waits)
         return lineupVerdict(s, a.formation, a.lineup, a.substitutes ?? [], cfg.min_field_condition, ctx.now)
       }
@@ -1415,7 +1429,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
     case 'set_lineup': {
       if (!registered) return refuse('not registered')
       if (!s.team) return refuse(TEAM_UNREADABLE)
-      const waits = waitingOpenRefusal(s, ctx, 'lineup', a.lineup)
+      const waits = waitingLineupRefusal(s, ctx, a.lineup)
       if (waits) return refuse(waits)
       return lineupVerdict(s, s.team.formation, a.lineup, a.substitutes, cfg.min_field_condition, ctx.now)
     }

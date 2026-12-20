@@ -70,3 +70,24 @@ test('SEC-14: with our tournaments unread, a targeted 1v1 created in the last 4 
   assert.match((await blind(true)).summary, /your current tournaments could not be read and a targeted challenge of yours may still wait/)
   assert.doesNotMatch((await blind(false)).summary, /may still wait/)
 })
+
+test('SEC-14: a starter who cannot play is replaced while it waits, by a weaker card too and whatever the rival answers', async () => {
+  const until = new Date(Date.now() + 3 * 86_400_000).toISOString()
+  const gone = async () => { throw new Error('502') }
+  const out: [string, object][] = [['injured', { injuredUntil: until }], ['listed for sale', { listed: true }], ['in a transfer cooldown', { transferLockedUntil: until }]]
+  for (const [name, state] of out) {
+    const cards = { 2: state, 13: { syncedTotal: 70 } }
+    // The card that left the eleven sits on the bench here; one listed or in a cooldown may not, which is another refusal.
+    const waits = async (o: Partial<Wait>) => /T950/.exec(await whileWaiting(lineup(WEAKER), { condition: 92, cards, ...o }))?.[0] ?? ''
+    assert.equal(await waits({}), '', `the eleven cannot be repaired: a starter is ${name}`)
+    assert.equal(await waits({ fox: { players: gone } }), '', `the same with the rival unread: a starter is ${name}`)
+    assert.equal(await waits({ challenge: { target_user_id: undefined, targeted: false, ovr_min: 1, ovr_max: 22 } }), '', `an open challenge: a starter is ${name}`)
+  }
+  assert.equal(await whileWaiting(lineup(WEAKER), { condition: 92, cards: { 2: { injuredUntil: until }, 13: { syncedTotal: 70 } } }), '', 'the injured one goes to the bench and the new eleven is saved')
+})
+
+test('SEC-14: an injured starter is no cover for a weaker eleven', async () => {
+  const until = new Date(Date.now() + 3 * 86_400_000).toISOString()
+  const cards = { 5: { injuredUntil: until }, 13: { syncedTotal: 70 } }
+  assert.match(await whileWaiting(lineup(WEAKER), { condition: 92, cards }), /your 1v1 T950 waits for user 50: after this lineup/, 'the injured one stays and a healthy one makes room for a weaker card')
+})
