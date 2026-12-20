@@ -1687,7 +1687,11 @@ fusion (13.3); from it, asks the prepare (once more after the pace refusal), tak
 an unanswered prepare as no "yes"; it signs the served data with the served gas only when it is exactly the fusion
 planned: the fee of the rarity and nothing more (the cost it names too), the three planned cards in their order as
 transfers and as signed inputs, `fusionMint`, the position asked, an expiry 2 to 20 minutes ahead, a 64-byte
-signature, gas inside 24.3M to 48.6M. Its own card checks stay (the gate on the live count, no listing, no transfer
+signature, gas inside 24.3M to 48.6M. The card the answer says it mints (`preview`) must be the one planned too
+(`fusionPreviewCheck`, SEC-21): the next rarity, the position chosen and each stat at least what the formula above gives
+from the live stats in the snapshot, before any floor; a better card is signed, an answer without a readable preview is
+not. The signed new card and the inputs' signed attributes are not compared: their encoding is not documented. Its own
+card checks stay (the gate on the live count, no listing, no transfer
 lock, no fusion cooldown, no injury or ban, outside the 18, 18 cards left); the sync check, can-fuse and the pool are
 not asked from the switch. The prepare is a write on FoxLeague, so the agent asks it only once every check of its own
 has passed: the cards, the fee within Max shop payment and the FOXSY for it, the caps and the EGLD for gas, these two

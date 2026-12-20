@@ -4,7 +4,7 @@
 import { Address, Transaction } from '@multiversx/sdk-core'
 import { GAS, MAINNET } from '../config.ts'
 import type { PlainTx } from '../chain/gateway.ts'
-import type { FusionPrepared } from '../foxleague/types.ts'
+import { RARITY_CAP, STATS, type FusionPrepared, type Rarity } from '../foxleague/types.ts'
 import { hexOfString, numberToHex, u64Hex, wholeToAtomic } from '../util/encoding.ts'
 import { composeTasksEgldToFoxsyData, swapWegldToFoxsyData } from '../chain/xexchange.ts'
 
@@ -242,6 +242,32 @@ export const FUSION_MINT_GAS = { floor: 24_300_000, ceiling: 48_600_000 } as con
 /** The most and the least time a prepared fusion's signature may have left (FoxLeague signs for 10 minutes). */
 const MINT_EXPIRY = { minLeftS: 120, maxAheadS: 20 * 60 } as const
 
+const notPlanned = (why: string): never => {
+  throw new Error(`FoxLeague's prepared fusion is not the fusion planned (${why}): nothing signed`)
+}
+
+/**
+ * The card a prepared fusion says it mints (`preview`) against the fusion planned (SEC-21): the next rarity, the position
+ * of the input chosen and each stat at least what FoxLeague's formula gives from the inputs' live stats in the snapshot,
+ * (a + b + c) x new cap / (3 x old cap) rounded down (docs/ECONOMY-AND-RULES.md 10). Only a lower bound: a stat may have
+ * grown since the snapshot and the floors of the new rarity, the contract's own setting, only raise it. The signed new
+ * card and inputs themselves are not compared: FoxLeague does not document their encoding. Anything less throws.
+ */
+export function fusionPreviewCheck(preview: FusionPrepared['preview'], inputs: { rarity: string; position: string; live: Record<string, number> }[], positionChoice: number): void {
+  const rarities = Object.keys(RARITY_CAP) as Rarity[]
+  const from = inputs[0]!.rarity as Rarity
+  const to = rarities[rarities.indexOf(from) + 1]
+  if (!to || !preview || !Array.isArray(preview.stats)) return notPlanned('its new card is not readable')
+  if (preview.rarity !== to || preview.position !== inputs[positionChoice]?.position) notPlanned(`its new card is not the ${to} ${inputs[positionChoice]?.position} planned`)
+  for (const stat of STATS) {
+    const sum = inputs.reduce((total, card) => total + Math.min(card.live[stat] ?? Number.NaN, RARITY_CAP[from]), 0)
+    const least = Math.floor((sum * RARITY_CAP[to]) / (3 * RARITY_CAP[from]))
+    if (!Number.isFinite(least)) notPlanned(`the ${stat} of the three cards could not be read`)
+    const served = preview.stats.filter(x => x?.stat === stat)
+    if (served.length !== 1 || !Number.isInteger(served[0]!.value) || served[0]!.value < least) notPlanned(`its new card's ${stat} is not at least the ${least} the three cards give`)
+  }
+}
+
 /**
  * fusionMint (FoxLeague's fusion from its switch on; FusionTab.tsx signs the answer of POST /api/fusion/prepare): the
  * data field comes whole from FoxLeague, which signs the new card, and goes from the agent to the agent like the old
@@ -253,9 +279,7 @@ const MINT_EXPIRY = { minLeftS: 120, maxAheadS: 20 * 60 } as const
  * asked, an expiry with at least 2 minutes left and a gas limit inside FUSION_MINT_GAS. Anything else throws.
  */
 export function fusionMintTx(agentAddress: string, prep: FusionPrepared, expect: { feeAtomic: bigint; nonces: number[]; positionChoice: number; now: Date }): TxSpec {
-  const fail = (why: string): never => {
-    throw new Error(`FoxLeague's prepared fusion is not the fusion planned (${why}): nothing signed`)
-  }
+  const fail = notPlanned
   if (!prep || typeof prep !== 'object' || typeof prep.sc_call_data !== 'string') fail('no data field')
   if (prep.receiver !== MAINNET.playersContract) fail(`it targets ${String(prep.receiver)}, not the players contract`)
   if (prep.foxsy_token_id !== undefined && prep.foxsy_token_id !== MAINNET.foxsyToken) fail(`it pays in ${String(prep.foxsy_token_id)}`)
