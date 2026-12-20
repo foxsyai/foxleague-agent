@@ -6,6 +6,7 @@ import { marketPrices } from '../snapshot/market.ts'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Service } from '../service.ts'
 import { ChatBusyError } from '../strategist/proposals.ts'
@@ -327,7 +328,7 @@ export function allAgentsAiNeedsPassword(all: AiPair, next: AiPair, agents: read
   })
 }
 
-export function startWeb(service: Service, creds: Credentials, port: number, host = '127.0.0.1', o: { retryMs?: number; previousExitMs?: number } = {}): Server {
+export function startWeb(service: Service, creds: Credentials, port: number, host = '127.0.0.1', o: { retryMs?: number; previousExitMs?: number; ipv6Loopback?: string } = {}): Server {
   // The marks of logged-out sessions live in the store, so a restart (an update restarts the service) does not
   // bring a logged-out cookie back (ATTACK-6). Without an epoch the key is the one of the versions before SEC-43, so
   // an update signs nobody out.
@@ -883,6 +884,7 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
     if (told) service.notify(`The dashboard is back: it answers on port ${port}.`)
     told = ended = warned = false
     heldSince = null
+    listen6()
   })
   server.on('error', (err: NodeJS.ErrnoException) => {
     // Only a failed listen is handled here; any other error of the server ends the process, as it always did.
@@ -914,9 +916,76 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
     retry = setTimeout(listen, wait)
     retry.unref()
   })
+
+  // The owner is sent to http://localhost:PORT, and a browser may take localhost for [::1] first. Bound to 127.0.0.1,
+  // the dashboard holds [::1]:PORT as well, so no other program of the machine can stand there next to it (R1220C-1).
+  // The same app answers there, with every check (the Host, the origin, the cookies). Taken by another program, it is
+  // handled as the port is (SEC-43): the sessions end and the owner is warned once. Only "no IPv6 here" is let go.
+  const v6 = host === '127.0.0.1' ? createServer() : null
+  const loopback6 = o.ipv6Loopback ?? '::1'
+  let retry6: NodeJS.Timeout | undefined
+  let held6Since: number | null = null
+  let told6 = false
+  let ended6 = false
+  let warned6 = false
+  function listen6(): void {
+    if (closed || !v6 || v6.listening || !server.listening) return
+    v6.listen((server.address() as AddressInfo).port, loopback6)
+  }
+  v6?.on('request', (req, res) => server.emit('request', req, res))
+  v6?.on('listening', () => {
+    if (told6 || warned6) service.notify(`The dashboard is back at http://localhost:${(v6.address() as AddressInfo).port}: sign in again there.`)
+    told6 = ended6 = warned6 = false
+    held6Since = null
+  })
+  v6?.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.syscall !== 'listen' || v6.listening) throw err
+    // No IPv6 loopback on this machine: there is nothing at [::1] that a browser could reach.
+    if (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT') return
+    const at = (server.address() as AddressInfo | null)?.port ?? port
+    let wait = o.retryMs ?? LISTEN_RETRY_MS
+    if (err.code === 'EADDRINUSE') {
+      held6Since ??= Date.now()
+      const left = held6Since + (o.previousExitMs ?? PREVIOUS_EXIT_MS) - Date.now()
+      if (!ended6 && (left <= 0 || !previousProcess())) {
+        ended6 = true
+        endSessions()
+      }
+      if (left > 0) wait = Math.min(wait, left)
+      else if (!warned6) {
+        warned6 = true
+        service.notify(
+          `Another program on this machine holds port ${at} on the address [::1], which a browser may take for http://localhost:${at}. It can show a false sign-in page there. ` +
+            `Open the dashboard at http://127.0.0.1:${at} only and do not type your password at http://localhost:${at} until the agent says that it is back there. ` +
+            `Every browser was signed out: sign in again at http://127.0.0.1:${at}. If you typed your password at localhost, change it with ${service.cfg.isServer ? 'agentctl.sh' : './cli.sh'} set-web-password and restart the agent.`,
+        )
+      }
+    } else if (!told6) {
+      told6 = true
+      service.notify(`The dashboard could not hold port ${at} on the address [::1] (${err.code ?? err.message}): open it at http://127.0.0.1:${at} until the agent says that it is back at localhost. The agent tries again every minute.`)
+    }
+    retry6 = setTimeout(listen6, wait)
+    retry6.unref()
+  })
+  /** The [::1] listener goes with the dashboard: it never outlives a close. */
+  const close6 = (): void => {
+    clearTimeout(retry6)
+    if (v6?.listening) {
+      v6.closeAllConnections()
+      v6.close()
+    }
+  }
+  const closeServer = server.close.bind(server)
+  server.close = ((done?: (err?: Error) => void) => {
+    closed = true
+    close6()
+    return closeServer(done)
+  }) as Server['close']
+
   server.on('close', () => {
     closed = true
     clearTimeout(retry)
+    close6()
   })
   listen()
   return server
