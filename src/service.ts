@@ -908,7 +908,7 @@ export class Service {
     for (const i of p.agents) {
       if (!this.store.agent(i)) continue
       this.store.updateSettings(i, patch)
-      this.store.log({ agentIndex: i, kind: 'control', status: 'info', summary: `strategy updated (${by})${p.changes ? `: ${p.changes}` : ''}` })
+      this.store.log({ agentIndex: i, kind: 'control', status: 'info', summary: `strategy updated (${by})${p.changes ? `: ${foreign(p.changes)}` : ''}` })
     }
     this.say({ from: 'owner', text: `(applied the proposed strategy for ${whichAgents(p.agents)})`, source: by })
     const text = `strategy updated for ${whichAgents(p.agents)} (${by})`
@@ -2582,9 +2582,10 @@ export class Service {
       case 'clear':
         return this.clearChat('Telegram')
       case 'log':
+        // A record, so no row offers a command: each one can repeat a title, the manager's summary of a strategy too.
         return this.store
           .activity(args[0] ? this.agentsArg(args[0])[0]! : null, 12)
-          .map(r => `${r.at.slice(5, 16)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} [${r.status}] ${(r.kind === 'control' ? r.summary : r.kind === 'plan' ? untappable(r.summary) : foreign(r.summary)).slice(0, 200)}`)
+          .map(r => `${r.at.slice(5, 16)} ${r.agentIndex === null ? '-' : `a${r.agentIndex + 1}`} [${r.status}] ${(r.kind === 'plan' ? untappable(r.summary) : foreign(r.summary)).slice(0, 200)}`)
           .join('\n') || 'no activity yet'
       default:
         return `unknown command /${cmd} (see /help)`

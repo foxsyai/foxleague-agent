@@ -118,12 +118,23 @@ test('SEC-37: a payment given up on that quotes the title has nothing to tap', a
   assert.deepEqual(tappable(text!), [], text)
 })
 
-test('SEC-37: /log has nothing to tap in a refusal, and the rows of the agent itself stay as they are', async () => {
-  svc.store.log({ agentIndex: 0, kind: 'control', status: 'info', summary: 'strategy replaced (Telegram /strategy)' })
+test('SEC-37: /log has nothing to tap, in a refusal or in what the model wrote about a strategy', async () => {
+  // As a version before this fix stored it: the summary of changes is the manager's own text.
+  svc.store.log({ agentIndex: 0, kind: 'control', status: 'info', summary: `strategy updated (Telegram): skip '${LURE}'` })
   svc.store.log({ agentIndex: 0, kind: 'join_tournament', status: 'error', summary: `join T77: refused by FoxLeague: still in '${LURE}'` })
   const text = await answer('/log 1')
   assert.match(text, /still in '/)
-  assert.deepEqual(tappable(text), ['/strategy'], text)
+  assert.match(text, /strategy updated \(Telegram\): skip '/)
+  assert.deepEqual(tappable(text), [], text)
+})
+
+test("SEC-37: an applied proposal is stored with nothing to tap in the model's summary of changes", () => {
+  const p = (svc as unknown as { proposals: { add: (p: object) => { id: string } } }).proposals.add({ agents: [0], strategy: 'Play the free cups first.', changes: `skips\n'${LURE}'`, source: 'web UI' })
+  svc.applyProposal(p.id, 'web UI')
+  const row = svc.store.activity(0, 1)[0]!
+  assert.match(row.summary, /^strategy updated \(web UI\): skips '/)
+  assert.deepEqual(tappable(row.summary), [], row.summary)
+  assert.equal(svc.store.agent(0)!.settings.strategy, 'Play the free cups first.', 'the strategy itself is saved as written')
 })
 
 test('SEC-37: a plan, /plan, /ask and the manager that repeat the title have nothing to tap', async () => {
