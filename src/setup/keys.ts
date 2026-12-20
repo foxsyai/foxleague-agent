@@ -4,16 +4,19 @@
 import { createHmac } from 'node:crypto'
 import { chmodSync, closeSync, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import Anthropic from '@anthropic-ai/sdk'
 import { whitelisted } from '../cex/binance.ts'
+import { DEFAULT_AI } from '../store/settings.ts'
+import { aiClient, keyGap, redactKeys } from '../strategist/providers.ts'
+import { MODELS, providerOf } from '../strategist/strategist.ts'
 
 /** Reads one line from an interactive terminal without echoing it. */
 export function promptHidden(question: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const stdin = process.stdin
     if (!stdin.isTTY) return reject(new Error('needs an interactive terminal'))
-    process.stdout.write(question)
+    // The echo goes off before the question shows: a key typed as soon as it shows never stands on the screen (DS-12).
     stdin.setRawMode(true)
+    process.stdout.write(question)
     stdin.resume()
     stdin.setEncoding('utf8')
     let value = ''
@@ -167,9 +170,24 @@ function syncDirectory(dir: string): void {
 
 export async function checkAnthropic(apiKey: string, model: string): Promise<string> {
   // The Models API costs no tokens: it proves the key works and the model is reachable.
-  const client = new Anthropic({ apiKey, maxRetries: 1 })
-  const m = await client.models.retrieve(model)
+  const client = aiClient('anthropic', { anthropic: apiKey }, { maxRetries: 1 })
+  // Anthropic knows no DeepSeek model: while one plays, the key is tried on the default Claude one.
+  const m = await client.models.retrieve(providerOf(model) === 'anthropic' ? model : DEFAULT_AI.model)
   return `Anthropic key OK; ${m.id} available (${m.display_name})`
+}
+
+/** DeepSeek's list of models costs no tokens either: it proves the key works and names what the key can use. */
+export async function checkDeepSeek(apiKey: string): Promise<string> {
+  const gap = keyGap('deepseek', { deepseek: apiKey })
+  if (gap) throw new Error(`${gap}: nothing was sent to DeepSeek`)
+  const res = await fetch('https://api.deepseek.com/models', { headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(15_000) })
+  if (res.status === 401) throw new Error('the API key was rejected')
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const listed = ((await res.json()) as { data?: { id?: unknown }[] }).data?.map(m => m.id) ?? []
+  const ours = Object.keys(MODELS).filter(id => providerOf(id) === 'deepseek')
+  const missing = ours.filter(id => !listed.includes(id))
+  if (missing.length) throw new Error(`the key works, but DeepSeek does not list ${missing.join(' or ')}`)
+  return `DeepSeek key OK; ${ours.join(' and ')} available`
 }
 
 export async function telegramMe(token: string): Promise<string> {
@@ -287,15 +305,24 @@ export interface KeyCheck {
 }
 
 /** Every key checked against its service: the CLI's check-keys and the web UI's Test button. */
-export async function checkKeys(k: { anthropicApiKey?: string; model: string; telegramToken?: string; telegramChatId?: string; binanceKey?: string; binanceSecret?: string; agentWallets?: { name: string; address: string }[] }): Promise<KeyCheck[]> {
+export async function checkKeys(k: { anthropicApiKey?: string; deepseekApiKey?: string; model: string; alsoPlays?: string[]; telegramToken?: string; telegramChatId?: string; binanceKey?: string; binanceSecret?: string; agentWallets?: { name: string; address: string }[] }): Promise<KeyCheck[]> {
   const out: KeyCheck[] = []
-  const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
+  const why = (e: unknown) => redactKeys(e instanceof Error ? e.message : String(e))
+  // Only the key of a provider whose model plays is required (`alsoPlays`: the agents' own models); the other one is
+  // checked when it is there.
+  const plays = new Set([k.model, ...(k.alsoPlays ?? [])].map(providerOf))
   if (k.anthropicApiKey) {
     await checkAnthropic(k.anthropicApiKey, k.model).then(
       text => out.push({ ok: true, text }),
       e => out.push({ ok: false, text: `Anthropic: ${why(e)}` }),
     )
-  } else out.push({ ok: false, text: 'ANTHROPIC_API_KEY not set' })
+  } else out.push(plays.has('anthropic') ? { ok: false, text: 'ANTHROPIC_API_KEY not set' } : { ok: true, text: 'ANTHROPIC_API_KEY not set (only the Claude models need it)' })
+  if (k.deepseekApiKey) {
+    await checkDeepSeek(k.deepseekApiKey).then(
+      text => out.push({ ok: true, text }),
+      e => out.push({ ok: false, text: `DeepSeek: ${why(e)}` }),
+    )
+  } else if (plays.has('deepseek')) out.push({ ok: false, text: 'DEEPSEEK_API_KEY not set' })
   if (k.telegramToken && k.telegramChatId) {
     await telegramMe(k.telegramToken)
       .then(async name => {

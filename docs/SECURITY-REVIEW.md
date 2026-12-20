@@ -3383,6 +3383,54 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## DeepSeek models next to Claude (2026-12-20)
+
+Two models of DeepSeek join the list the owner picks from, DeepSeek Flash and DeepSeek V4 Pro. The default does not
+change and nothing switches by itself. They are asked through the same SDK at DeepSeek's Anthropic-compatible address
+(`https://api.deepseek.com/anthropic`), with a key of their own, `DEEPSEEK_API_KEY`. What a model may do does not
+change: the same list of actions, the same rules, the same caps and the same password gates. DeepSeek's facts (address,
+models, prices, peak hours, efforts, error codes) are from its API documentation as read on 2026-12-20. Each row is a
+risk this change brings and how it is held; `test/deepseek/` has one file per row with the same id. They failed on
+45d40ff and pass now, but for two guards that passed there too: DS-2 and the case of DS-3 that reads a plan. DS-11
+comes from the rebase onto PR #128 (the game manual's cache kept alive between plans): it failed on d89593a (the rebased
+branch before its fix) and passes now. DS-2 passes on e7c1915, the head of PR #128, too: the requests to Anthropic it
+pins are that pull request's. Its keep-alive requests leave byte for byte as there too (address, headers and body).
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DS-1 | high (a key sent to the wrong company) | With two providers one key could reach the other provider: the SDK takes its address and a second credential from the environment (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_CUSTOM_HEADERS`), falls back to `ANTHROPIC_API_KEY` when it gets no key. A model or a key can also change while a request is on its way | `aiClient` (`src/strategist/providers.ts`) is the only place that makes a connection: the address is written out for both providers, the second credential is off. Without that provider's own key there is no connection, nor with a key in the other provider's shape. A DeepSeek request leaves with a fixed set of headers, goes only to DeepSeek's address and follows no redirect. A request keeps the connection and model it began with. The test records every request of a whole service through model changes, key changes, shadow plans and the chat |
+| DS-2 | medium (cost and behaviour of every install on Claude) | The shared request code could change what Anthropic receives | The requests to Anthropic are the same byte for byte: address, headers and body, with and without the manual's cache and the fallback. This test passes on 45d40ff too: it is the guard |
+| DS-3 | medium (a half plan carried out) | A DeepSeek request could carry fields DeepSeek does not document. An answer that stops half way could run as a plan | A request of its own with the documented fields only: no beta, no fallback, no cache breakpoint, no strict tools. An answer counts only when it ended in a known way: a call as a call, a text as a text. Any other end is an error, like a missing one: nothing of it runs, because a shortened number or list still reads as valid. Every action passes `parseAction` and the rules as before |
+| DS-4 | medium (AI spend understated) | DeepSeek charges twice as much in its peak hours, so one price would book too little | Both rate cards are in the price table. A request that touches the peak hours (Monday to Friday 01:00 to 04:00 and 06:00 to 10:00 UTC) at its start or its end is booked at peak, a Chinese holiday too. An answer without its token counts is an error, so the total never stops being a number. The password rule compares by the dearest card |
+| DS-5 | low (the effort shown is not the one that runs) | DeepSeek runs medium and xhigh as its high, so a saved effort would name something else than what is paid for | Only low, high and max are offered for its models. A saved effort becomes the one that runs in the request, the password rule, the shadow list and every text |
+| DS-6 | medium (a silent switch of provider) | An install with one key could fall back to the other provider or fail at every plan | A model whose provider has no key is refused with a sentence that names the key, in the dashboard and the command line, before a password is asked for. A saved one without its key takes snapshots and says why. Starting an AI that was off asks for the password |
+| DS-7 | medium (one account stops the whole team) | An account stop of one provider (401, 402, 403) would hold back the agents on the other, with a message about the wrong company | The stop is kept by provider and names it. The agents on the other provider plan on. Only an answer of the same provider ends it |
+| DS-8 | high (a key in a log) | A second key to keep, show, check and leave out of logs | `DEEPSEEK_API_KEY` has the same file mode 600, mask, password and check as the Anthropic key; a key typed in the other one's box is refused. Both are taken out of errors before they reach a log or a message |
+| DS-9 | medium (the owner does not know where the data goes) | Plans, the chat and shadow plans by a DeepSeek model send the team's data to another company in another country | One sentence next to the key says so. The test reads every request of a plan, a chat message and an owner's order: no recovery words, no wallet key and no AI key is in them |
+| DS-10 | low (another company's model by its place in the list) | The owner wants the two DeepSeek models first, under the greyed-out "Local model (coming soon)" and above Claude Haiku 5.5 (20 Dec 2026). A first entry that decided the default or came preselected would move new agents to DeepSeek and send their data to another company without the owner choosing it | The order is only how the list shows: a new agent and one with no model saved get `DEFAULT_AI` (Claude Haiku 5.5, high). A dearer model still asks for the password by its price, not its place (`raisesAiSpend`). `test/deepseek/DS-10.test.ts` pins the order, the greyed-out entry above it and the default |
+| DS-11 | low (AI cost and a wrong message to the owner) | The keep-alive of PR #128 follows every request that read or wrote the manual's cache. DeepSeek reports the hits of its own cache as reads, so after the rebase each DeepSeek plan asked the schedule of the Claude cache and started a `max_tokens: 0` request to DeepSeek every 50 minutes while its agents had plans due: a request DeepSeek does not document, which costs and which DeepSeek may refuse (the owner would then be told that a cache cannot be kept alive). A DeepSeek key saved in the dashboard also dropped the pending Claude keep-alive (R128A-2) and kept a Claude plan on its way from arming one (R128A-5), so a lone Claude agent could pay the cache write once more | The breakpoint rule (`cacheManual`) says no to a DeepSeek model before anything else: its request asks nothing of the schedule and no keep-alive follows it. Only a new Anthropic key drops the keep-alives or keeps an answer on its way from arming one. A Claude agent next to DeepSeek agents keeps its keep-alive as PR #128 says. The DeepSeek agents' plans never count toward its horizon: the schedule counts only calls of the same model and effort |
+| DS-12 | low (a key or the dashboard password on the screen) | `promptHidden` (`src/setup/keys.ts`), which asks for the API keys and the dashboard password on the command line, wrote its question before it turned the terminal's echo off. A key typed or pasted as soon as the question showed could reach the terminal while it still echoed and stand on the screen: DS-8 saw its DeepSeek key echoed in 2 of 12 runs on a loaded computer | The echo goes off before the question is written. The rest is as it was: nothing typed is written, a backspace takes the last character, Enter ends the answer, the echo comes back and a standard input that is not a terminal is refused. DS-8 passed 15 runs of 15 under the same load |
+| R129A-1 | low (AI spend understated) | The review of this pull request: the check of a DeepSeek answer's token counts took any count of zero or more. An answer whose prompt came as zero tokens (a placeholder `usage` the real counts never replaced) was booked at $0 or at its output only, while the prepaid balance went down | Every request carries the system prompt and the manual, so a prompt of zero tokens is a count not given: the answer is refused as one without its token counts and nothing of it runs. A prompt read wholly from DeepSeek's cache is a real count and is booked. `test/fix-1220/R129A-1.test.ts` failed on 58353ee |
+
+Stays open:
+- No live call to DeepSeek was made: there was no key. Not known until one is: whether the request and the tool schemas
+  are accepted as they are, the model name in an answer, the text of a real 401 or 402, how fast it answers against the
+  plan's deadline, which moment decides the peak price and how well it plays. The cost is booked from the token counts
+  as its documentation describes them (cache hits counted apart from the input); compare the first days with its bill.
+- A request that fails or is cut off may be charged by DeepSeek and is not booked, as with Claude before.
+- The prices, the peak hours and the efforts are written in the code: when DeepSeek changes them, the booked cost is
+  wrong until an update.
+- `ANTHROPIC_BASE_URL` no longer sends Claude requests through a gateway of the owner's own and `ANTHROPIC_AUTH_TOKEN`
+  is no longer sent. A key in `ANTHROPIC_API_KEY` that starts with `sk-` but not with `sk-ant-` is refused, because it
+  looks like another company's. Nothing in this project documented a gateway.
+- What DeepSeek keeps of the data it receives is its own policy; the agent cannot limit it.
+- An update that is undone runs the older code, which knows neither the two models nor their key. A DeepSeek model
+  picked for all agents then falls to the model of the env file (`AGENT_MODEL`, else Haiku 5.5) at the saved effort and
+  one picked for an agent to the all-agents model, on the Anthropic key and without a password. Without an Anthropic key
+  nothing plans. `DEEPSEEK_API_KEY` leaves `secrets.json` the next time another key is saved there and is typed in again
+  after the next update.
+- Production was not read for this change and nothing was deployed.
+
 ## The game manual's cache kept alive between plans (2026-12-20)
 
 Since 2026-10-24 (CR1) the manual was cached only when another call was due within 55 minutes. A lone agent at a tick of
@@ -3435,8 +3483,8 @@ Stays open:
 - Outside the active hours no plan is due, so the cache expires and the first plan of the day writes it again. While a
   plan's actions still run, the time of the next one is CR1's estimate, so near the end of the active hours the cache
   can also expire before the last plan of the day.
-- Only Opus 5.5 at high effort was watched on the live API. Anthropic lists every model the dashboard offers as
-  supported; KEEP-2 and KEEP-8 cover one that refuses.
+- Only Opus 5.5 at high effort was watched on the live API. Anthropic lists every Claude model the dashboard offers
+  as supported; KEEP-2 and KEEP-8 cover one that refuses. The DeepSeek models of PR #129 have no keep-alive (DS-11).
 
 ## FoxLeague's manual of 17 Dec and the XP booster at 1,000 FOXSY (2026-12-17)
 

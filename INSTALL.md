@@ -13,7 +13,9 @@ Everything runs on your own computer. Your wallet words and your keys never leav
   below. A small cloud server works too: for a server set up by hand, see [docs/SERVER.md](docs/SERVER.md).
 - Enough EGLD to start: part of it buys the 5,000 FOXSY registration at the day's price (the dashboard shows it), 1
   stays in the wallet as the gas reserve (Settings: EGLD gas reserve), the rest pays for the first games.
-- An Anthropic API key: the AI that plans. Without it your agents only watch. The steps are below; about 5 minutes.
+- An Anthropic API key: the AI that plans (a Claude model by default). The steps are below; about 5 minutes. Instead of
+  Claude you can pick a DeepSeek model and add a DeepSeek key afterwards (step 1b below). Without a key for the model
+  in use, your agents only watch.
 - Optional: your agent's Telegram account for notifications and commands on your phone; a Binance API key for
   EGLD top-ups of the agent wallets, each one approved by you on Telegram with a one-time code.
 
@@ -458,6 +460,30 @@ Add or change them any time in the dashboard: **Keys** in the header (your passw
    your agents on that day; the monthly limit above caps what it can cost. Copy it: it is shown only once.
 5. Paste it in the installer or in the dashboard: Keys, Anthropic API key, your password, Save.
 
+**1b. AI key (DeepSeek), optional: to use a DeepSeek model instead of Claude**
+
+The agents start on Claude (Haiku 5.5 at high effort) and nothing switches by itself. Two DeepSeek models join the
+Strategist list: **DeepSeek Flash** and **DeepSeek V4 Pro**. They need a DeepSeek key. The installer asks only for the
+Anthropic key: add the DeepSeek key afterwards.
+
+1. Create an API key on [DeepSeek's platform](https://platform.deepseek.com/api_keys) and copy it.
+2. In the dashboard press Keys, paste it into DeepSeek API key, type your password and press Save. Or set
+   `DEEPSEEK_API_KEY` in the `.env` file.
+3. Pick the model in the Strategist box (all agents) or under an agent's Settings, AI model. For DeepSeek the efforts
+   are low, high and max. A dearer model or a higher effort asks for your password.
+
+Each key goes only to its own company. With only one of the two keys, the models of that company work; picking a model
+whose company has no key is refused with a plain sentence.
+
+- **Your data:** a plan made with a DeepSeek model sends your team's data, your strategy text and your chat with the
+  manager to DeepSeek, a company in China. Never your recovery words or keys. DeepSeek's API documentation does not say
+  how long it keeps that data or whether it trains on it.
+- **Price:** the dashboard shows each model's list price next to its name. DeepSeek charges double in its peak hours
+  (01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday except Chinese public holidays) and caches repeated text by
+  itself. The current numbers are on the page of [DeepSeek's prices](https://api-docs.deepseek.com/quick_start/pricing).
+  No daily cost has been measured for these models.
+- **How well they play:** not measured yet. Try one on a single agent and watch it before you move the others.
+
 **2. Telegram (optional): a morning summary of every agent and details on request; you can also talk to your manager**
 
 1. In Telegram, open [BotFather](https://t.me/BotFather). It creates your agent's Telegram account.
@@ -505,6 +531,8 @@ results, not meeting). What they share is a pooled formation record with no team
 - **The game:** limited by your daily cap and monthly budget (defaults $5 a day and $150 a month) plus a
   one-time $20 setup budget for the registration. Your agents never go over them.
 - **The AI:** about $0.65 a day for a single agent with the default model, effort and tick (Haiku 5.5 at high, a plan every 2 hours inside 16 active hours, about $0.08 a plan): every plan sends the rules and the game manual, over 100,000 tokens. They are cached for an hour. While more plans are due within a few hours, a small request every 50 minutes keeps that cache alive, so a plan reads them at a fraction of the input price (at a long tick they go at the plain price, never dearer); agents that plan within the same hour share the cache and pay far less for that text. Sonnet, Opus, Fable and a higher effort cost more for the same plan; a shorter tick means more plans a day. You pick the model and effort in the dashboard.
+- **A DeepSeek model (optional):** its prices, its peak hours and what leaves your computer are under step 1b of the
+  keys above.
 - **Network fees:** a few cents a day. Each agent always keeps an EGLD reserve for them (1 EGLD by default, never swapped).
 
 ## Safety built in
@@ -590,4 +618,4 @@ system once the agent runs.
   the agent and move `data/agent.db*` to another folder (only when the old agent wallets are empty or you keep
   their words). The installer checks this before it starts the agent.
 - **Nothing happens at night:** each agent plays from 06:00 to 22:00 UTC by default (Settings: Active from and Active until).
-- **"strategist OFF" in the logs:** add your Anthropic API key in Keys.
+- **"strategist OFF" in the logs:** add your Anthropic API key in Keys. With a DeepSeek model, add your DeepSeek API key there instead.

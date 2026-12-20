@@ -67,6 +67,9 @@ The agent talks only to the services it needs:
   since your agents' copy; those requests carry nothing of yours. `AGENT_MANUAL_CHECK=0` in `.env` switches it off.
 - **Anthropic**: what the AI needs to plan and to answer you. That is the snapshot of the game, your strategy, the
   budget that is left, the recent activity and your conversation with the manager. Never your recovery words or keys.
+- **DeepSeek**, only when you pick a DeepSeek model and set its key: the same as above, sent to DeepSeek, a company in
+  China, for the plans and answers of that model. Never your recovery words or keys. DeepSeek's API documentation does
+  not say how long it keeps the data or whether it trains on it. Each key goes only to its own company.
 - **Telegram and Binance**, only when you set their keys: your messages and the agent's answers; the top-ups
   you approve.
 - **GitHub**, about every 10 minutes and when you press **Check for updates** (the round arrow next to the version,

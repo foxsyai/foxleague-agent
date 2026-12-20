@@ -3,7 +3,7 @@
 
 import { readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { envFilePath, loadConfig } from './config.ts'
+import { aiKeys, envFilePath, loadConfig } from './config.ts'
 import { Chain } from './chain/gateway.ts'
 import { FoxLeague } from './foxleague/api.ts'
 import { takeSnapshot, type MatchFactsCache } from './snapshot/snapshot.ts'
@@ -13,11 +13,11 @@ import { renderDigest, snapshotToJson } from './snapshot/digest.ts'
 import { assertSameWords, deriveWallet, exportPem, generateMnemonicInto, shardOf, type AgentWallet } from './wallet/wallet.ts'
 import { Store, readShadowPlans, type AgentRow } from './store/db.ts'
 import { validateSettingsPatch, type AgentSettings } from './store/settings.ts'
-import { secretsFile, writeSecrets } from './store/secrets.ts'
+import { keyFormatError, secretsFile, writeSecrets } from './store/secrets.ts'
 import { Executor, formatResult, liveSigningAllowed } from './executor/executor.ts'
 import { parseAction, type PlannedAction } from './executor/actions.ts'
 import { budgetView } from './executor/budget.ts'
-import { EFFORTS, MODELS, Strategist, agentChoice, inheritedEffort, isKnownModel, ownAi, renderPlanRequest, strategistChoice } from './strategist/strategist.ts'
+import { EFFORTS, MODELS, Strategist, agentChoice, inheritedEffort, isKnownModel, keyRefusal, modelKeyGap, ownAi, renderPlanRequest, strategistChoice } from './strategist/strategist.ts'
 import { MANUAL_BRANCH, buildManual, manualStatus } from './strategist/manual.ts'
 import { MANUAL_FILE, RECORD_FILE, checkManual, manualLine, manualRecord } from './strategist/manual-watch.ts'
 import { API_RECORD_FILE, apiRecord } from './foxleague/api-routes.ts'
@@ -61,7 +61,7 @@ function usage(): never {
                                 simulate a plan as if that public wallet sent it (no key, no signature,
                                 nothing broadcast): checks the transaction encodings against mainnet
   plan <N | erd1...>            ask the strategist for a plan (agent N or any public team, read-only) and dry-run
-                                it; without ANTHROPIC_API_KEY, print the request the model would receive
+                                it; without the key of its model, print the request the model would receive
   tick <N>                      one full service tick for agent N (snapshot, plan, execute per the platform mode)
   kill on|off                   kill switch: every agent refuses every action while on
   pause <N> | resume <N>        pause or resume one agent
@@ -72,8 +72,8 @@ function usage(): never {
   model [N] [<model>|same <effort>|same]  each agent's AI model and effort and its shadow plans; with a model and an
                                 effort, agent N's own from its next plan (same: the all-agents one). Set here, on the
                                 machine, it asks for no password
-  configure                    enter the API keys with hidden input; they go straight into the env file
-  check-keys                    verify the Anthropic, Telegram and Binance keys (Binance: withdraw-only, IP-locked)
+  configure, configure-deepseek enter the API keys (the second: the DeepSeek one) with hidden input, into the env file
+  check-keys                    verify the Anthropic, DeepSeek, Telegram and Binance keys (Binance: withdraw-only, IP-locked)
   set-web-password              web UI username and password (stored as a scrypt hash) and the session key
   update-check                  say whether a newer signed release of foxleague-agent is out
   update                        put the newest signed release in place (./install.sh --update runs it, then
@@ -360,16 +360,15 @@ async function main(): Promise<void> {
       const agent = { ...store.agent(index)!, dryRun: true }
       const snap = await takeSnapshot({ chain, fox }, isWatch ? { watch: wallet.address } : { wallet }, new Date(), { matchFacts: { get: k => store.matchFacts(k), put: (k, f) => store.putMatchFacts(k, f) }, marketSales: { has: id => store.hasSale(id), put: rows => store.putSales(rows), since: iso => store.salesSince(iso), complete: () => store.salesComplete, markComplete: () => store.markSalesComplete(), markIncomplete: () => store.markSalesIncomplete() } })
       const input = { snapshot: snap, settings: agent.settings, budget: budgetView(store, index, agent.settings, true, new Date(), snap.gameDay.resetHourUtc, snap.registration.registered), recent: store.planHistory(index, 20), dryRun: true }
-      if (!cfg.anthropicApiKey) {
-        console.log('(no ANTHROPIC_API_KEY: this is the request the strategist would receive)\n')
+      // The agent's own model and effort where it has them, as the service plans it (inheritedEffort: R82A-1).
+      const choice = agentChoice(agent.settings, { ...strategistChoice(store, cfg), ownModelEffort: inheritedEffort(store) })
+      if (modelKeyGap(choice.model, aiKeys(cfg))) {
+        console.log(`(${modelKeyGap(choice.model, aiKeys(cfg))}: this is the request the strategist would receive)\n`)
         console.log(renderPlanRequest(input))
         return
       }
-      // The agent's own model and effort where it has them, as the service plans it (an own model without an effort of
-      // its own inherits inheritedEffort, R82A-1).
-      const choice = agentChoice(agent.settings, { ...strategistChoice(store, cfg), ownModelEffort: inheritedEffort(store) })
       for (const why of choice.ignored) console.log(`${agentName(index)}: ${why}`)
-      const plan = await new Strategist(cfg.anthropicApiKey, choice.model, choice.effort).plan(input)
+      const plan = await new Strategist(aiKeys(cfg), choice.model, choice.effort).plan(input)
       console.log(`PLAN: ${plan.summary}\nmodel $${plan.usage.usd.toFixed(4)}, in ${plan.usage.inputTokens} (+${plan.usage.cacheReadTokens} cached, ${plan.usage.cacheWriteTokens} written), out ${plan.usage.outputTokens}, stop ${plan.stopReason}`)
       for (const r of plan.rejected) console.log(`rejected proposal: ${r.error} ${JSON.stringify(r.raw)}`)
       const exec = new Executor({ cfg, chain, fox, store })
@@ -443,7 +442,8 @@ async function main(): Promise<void> {
       if (args.length === 1) return console.log(line(agent))
       if (args.length !== 3) throw new Error('usage: model <N> <model|same> <effort|same>')
       const [, model, effort] = args as [string, string, string]
-      if (model !== 'same' && !isKnownModel(model)) throw new Error(`unknown model ${model}: one of ${Object.keys(MODELS).join(', ')} or same`)
+      const refusal = model === 'same' ? null : isKnownModel(model) ? keyRefusal(model, aiKeys(cfg)) : `unknown model ${model}: one of ${Object.keys(MODELS).join(', ')} or same`
+      if (refusal) throw new Error(refusal)
       if (effort !== 'same' && !(EFFORTS as readonly string[]).includes(effort)) throw new Error(`unknown effort ${effort}: one of ${EFFORTS.join(', ')} or same`)
       const next = store.updateSettings(index, validateSettingsPatch({ aiModel: model === 'same' ? '' : model, aiEffort: effort === 'same' ? '' : effort }))
       const ai = agentChoice(next, all)
@@ -529,10 +529,26 @@ async function main(): Promise<void> {
       console.log(`Saved the web UI login for "${username}" in ${envFilePath()}.${GUIDED ? '' : ' Restart the service to apply it.'}`)
       return
     }
+    case 'configure-deepseek': {
+      // Apart from configure, which asks only for what every agent can use: this key is for the DeepSeek models alone.
+      if (!process.stdin.isTTY) throw new Error('configure-deepseek needs an interactive terminal (run it yourself over SSH)')
+      const key = await promptHidden('DeepSeek API key (sk-..., nothing you type is shown; Enter changes nothing): ')
+      const bad = key ? keyFormatError('DEEPSEEK_API_KEY', key) : null
+      if (bad) throw new Error(`DeepSeek API key: ${bad}. Nothing was saved.`)
+      if (key) {
+        setEnvValues(envFilePath(), { DEEPSEEK_API_KEY: key }, cfg.dataDir)
+        writeSecrets(secretsFile(cfg.dataDir), { DEEPSEEK_API_KEY: '' }) // the env file is now its source
+      }
+      console.log(key ? 'Saved: DEEPSEEK_API_KEY. Now run check-keys, then restart the service.' : 'Saved: nothing.')
+      return
+    }
     case 'check-keys': {
+      const store = new Store(cfg.dataDir)
+      const all = strategistChoice(store, cfg)
       const checks = await checkKeys({
         ...cfg,
-        ...strategistChoice(new Store(cfg.dataDir), cfg),
+        ...all,
+        alsoPlays: store.agents().map(b => agentChoice(b.settings, all).model),
         binanceKey: process.env.BINANCE_API_KEY?.trim(),
         binanceSecret: process.env.BINANCE_API_SECRET?.trim(),
       })

@@ -167,8 +167,10 @@ test('R128A-3 the manual is cached only where the chain costs no more than the p
     // The horizon, from the read price: the reads over one horizon cost at most the plain price, one more would not.
     const horizon = (S as unknown as { keepHorizonMs?: (m: string) => number }).keepHorizonMs
     assert.equal(typeof horizon, 'function', 'keepHorizonMs')
-    assert.deepEqual(Object.keys(S.MODELS).map(m => [m, horizon!(m) / MIN]), [[HAIKU, 450], [SONNET, 950], [OPUS, 950], [FABLE, 1950]])
-    for (const m of Object.keys(S.MODELS)) {
+    // The keep-alive is Claude's only: DeepSeek caches by itself (DS-11), so its models have no horizon to weigh.
+    const claude = Object.keys(S.MODELS).filter(m => S.providerOf(m) === 'anthropic')
+    assert.deepEqual(claude.map(m => [m, horizon!(m) / MIN]), [[HAIKU, 450], [SONNET, 950], [OPUS, 950], [FABLE, 1950]])
+    for (const m of claude) {
       const share = Math.max(...S.rateCards(m).map(([input, , read]) => read / input))
       const reads = horizon!(m) / (50 * MIN) + 1
       assert.ok(reads * share <= 1 + 1e-9, `${m}: ${reads} reads at ${share} of the input price`)

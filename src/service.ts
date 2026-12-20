@@ -3,7 +3,7 @@
 // executor spread over the next window, each re-checked against a fresh snapshot. Payments sent but not
 // confirmed with FoxLeague yet are confirmed again on their own timer, about every minute.
 
-import { envFilePath, loadConfig, type Config } from './config.ts'
+import { aiKeys, envFilePath, loadConfig, type Config } from './config.ts'
 import { Chain } from './chain/gateway.ts'
 import { FoxLeague } from './foxleague/api.ts'
 import { takeSnapshot, type AgentSnapshot } from './snapshot/snapshot.ts'
@@ -34,13 +34,14 @@ import { oneVOnesThisWeek, ownCreations, targetedRecord, weeklyFreeAt } from './
 import { MATCH_COOLDOWN_MS, MATCH_RUNS_MS, MAX_1V1_PER_OPPONENT_WEEK, MAX_UNANSWERED_PER_OPPONENT_WEEK, RANKED_COOLDOWN_MS } from './executor/rules.ts'
 import { casualStartsSince, gameDayStart, lastMatchStarts } from './executor/match-starts.ts'
 import { newDayHolds } from './executor/new-day.ts'
-import { MODELS, Strategist, agentChoice, currentModel, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, renderPlanRequest, strategistChoice, type Effort, type KeepWarm, type Plan } from './strategist/strategist.ts'
-import { SHADOW_KIND, SHADOW_TIMEOUT_MS, recordPlan, shadowChoices, shadowLine, shadowNote, shadowRuns, type RecordedPlan, type ShadowOutcome, type ShadowPlanRow } from './strategist/shadow.ts'
+import { MODELS, Strategist, agentChoice, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, keyRefusal, modelKeyGap, providerOf, renderPlanRequest, runEffort, strategistChoice, type Effort, type KeepWarm, type Plan } from './strategist/strategist.ts'
+import { SHADOW_KIND, SHADOW_TIMEOUT_MS, recordPlan, shadowChoices, shadowLine, shadowNote, shadowRuns, type RecordedPlan, type ShadowChoices, type ShadowOutcome, type ShadowPlanRow } from './strategist/shadow.ts'
 import { ChatBusyError, Proposals, type Proposal } from './strategist/proposals.ts'
 import { retryPendingPayments } from './executor/pending.ts'
 import { creditRefunds } from './executor/refunds.ts'
 import { ensureBadge } from './setup/badge.ts'
 import { Telegram, type OffsetStore, type TextReply } from './telegram/telegram.ts'
+import { PROVIDERS, type Provider } from './strategist/providers.ts'
 import { KEY_FIELDS, keyFormatError, maskKey, readSecrets, secretsFile, writeSecrets, type KeyName, type KeyValues } from './store/secrets.ts'
 import { checkKeys, pickOwnerChat, telegramMe, telegramRecentChats, type KeyCheck } from './setup/keys.ts'
 import { TopUps } from './topup.ts'
@@ -543,8 +544,7 @@ export class Service {
     this.chain = new Chain(cfg)
     this.fox = new FoxLeague(cfg.foxleagueUrl, cfg.foxleagueRps)
     this.telegram = this.makeTelegram()
-    const choice = strategistChoice(this.store, cfg)
-    this.strategist = cfg.anthropicApiKey ? new Strategist(cfg.anthropicApiKey, choice.model, choice.effort, this.cacheRule(), this.strategistOptions) : null
+    this.strategist = this.allAgentsStrategist()
     this.executor = new Executor({
       cfg, chain: this.chain, fox: this.fox, store: this.store,
       notify: (i, text, result) => (this.loud.has(i) || urgentResult(result) ? this.notify(text) : this.report(text)),
@@ -666,9 +666,11 @@ export class Service {
    * `model`: a 403 (permission denied) is the prober's model, which the key may not use: only the agents whose plan
    * uses that model wait, and only a plan on it ends the stop (LIFE-1, audit 2026-11-22). Null for the account itself:
    * a 401, billing, credit or a limit. One stop per model and one for the account, each with its own prober: two
-   * refused models no longer take one slot from each other (R85A-3).
+   * refused models no longer take one slot from each other (R85A-3). Each provider has an account of its own (the key
+   * `account:<provider>`): what one refuses stops no agent that plays a model of the other, and what one answers ends
+   * no stop of the other.
    */
-  private readonly accountStops = new Map<string | null, { prober: number; askedAt: number; effort: string | null }>()
+  private readonly accountStops = new Map<string, { model: string | null; provider: Provider; prober: number; askedAt: number; effort: string | null }>()
 
   /**
    * Why this agent's scheduled tick waits instead of asking the model, or null: an account stop another agent is asking
@@ -677,24 +679,31 @@ export class Service {
    */
   private accountWait(index: number): string | null {
     const agent = this.store.agent(index)
-    const keys = this.stopKeys(agent ? this.aiOf(agent).model : null)
+    if (!agent) return null
+    const keys = this.stopKeys(this.aiOf(agent).model)
     // The agent that asks for one of its stops asks: it speaks for both (a plan that works ends each one it covers).
     if (keys.some(k => this.accountStops.get(k)?.prober === index)) return null
-    for (const model of keys) {
-      const stop = this.accountStops.get(model)
+    for (const key of keys) {
+      const stop = this.accountStops.get(key)
       if (!stop) continue
       const prober = this.store.agent(stop.prober)
       const window = prober && !prober.retired ? (prober.settings.tickMinutes + prober.settings.tickJitterMinutes + 5) * 60_000 : 0
       if (Date.now() - stop.askedAt >= window) continue
-      if (model !== null) return `the AI account refuses every plan with ${this.modelLabel(model)}: ${agentName(stop.prober)} asks again at its next tick, this agent waits (no snapshot, no call)`
-      return `the AI account refuses every plan: ${agentName(stop.prober)} asks again at its next tick, this agent waits (no snapshot, no call)`
+      const account = this.playsBesides(stop.provider) ? `the ${PROVIDERS[stop.provider].name} account` : 'the AI account'
+      if (stop.model !== null) return `${account} refuses every plan with ${this.modelLabel(stop.model)}: ${agentName(stop.prober)} asks again at its next tick, this agent waits (no snapshot, no call)`
+      return `${account} refuses every plan: ${agentName(stop.prober)} asks again at its next tick, this agent waits (no snapshot, no call)`
     }
     return null
   }
 
-  /** The stops a plan on `model` falls under: the account's and that model's (the account's alone for an unknown model). */
-  private stopKeys(model: string | null): (string | null)[] {
-    return model === null ? [null] : [null, model]
+  /** The stops a plan on `model` falls under: its provider's account and that model's. */
+  private stopKeys(model: string): string[] {
+    return [`account:${providerOf(model)}`, model]
+  }
+
+  /** The other provider whose models an agent that is not paused plays, or null when every one plays this provider's. */
+  private playsBesides(provider: Provider): Provider | null {
+    return this.store.agents().filter(a => !a.paused).map(a => providerOf(this.aiOf(a).model)).find(p => p !== provider) ?? null
   }
 
   private modelLabel(model: string): string {
@@ -703,7 +712,7 @@ export class Service {
 
   /** The models refused with a 403 apart from `model`, as the owner reads them ("Opus 5.5 and Sonnet 5.5"). */
   private otherRefused(model: string): string {
-    const labels = [...this.accountStops.keys()].filter((m): m is string => m !== null && m !== model).map(m => this.modelLabel(m))
+    const labels = [...this.accountStops.values()].flatMap(s => (s.model !== null && s.model !== model ? [this.modelLabel(s.model)] : []))
     return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : (labels[0] ?? '')
   }
 
@@ -718,35 +727,42 @@ export class Service {
     // (audit 2026-11-16, BEH-1).
     let problem = alertKey(msg)
     let stopModel: string | null = null
+    const row = asked ? null : this.store.agent(index)
+    const ai = asked ?? (row ? this.aiOf(row) : null)
+    const provider = providerOf(ai?.model ?? this.allAi().model)
+    const account = `account:${provider}`
     // An account stop: this agent asked last. A failure of another kind frees the others (it may be this agent's own).
     if (isModelAccountError(err)) {
       // A 403 is the model this plan was asked from, which the key may not use (LIFE-1); any other account error is the
       // account itself.
-      const row = asked ? null : this.store.agent(index)
-      const ai = asked ?? (row ? this.aiOf(row) : null)
       const model = isModelPermissionError(err) && ai ? ai.model : null
       stopModel = model
       const effort = model !== null && ai ? ai.effort : null
       // The stops this agent asked for that answered otherwise now end (a 403 after a 401: the key works again).
-      for (const [key, stop] of this.accountStops) if (stop.prober === index && key !== model) this.accountStops.delete(key)
-      this.accountStops.set(model, { prober: index, askedAt: Date.now(), effort })
+      for (const [key, stop] of this.accountStops) if (stop.prober === index && stop.provider === provider && key !== (model ?? account)) this.accountStops.delete(key)
+      this.accountStops.set(model ?? account, { model, provider, prober: index, askedAt: Date.now(), effort })
       if (model !== null) problem = `${problem}:${model}`
-    } else for (const [key, stop] of this.accountStops) if (stop.prober === index) this.accountStops.delete(key)
+    } else for (const [key, stop] of this.accountStops) if (stop.prober === index && stop.provider === provider) this.accountStops.delete(key)
     if (isModelAccountError(err)) {
       const last = this.alertedAt.get(problem) ?? 0
       if (Date.now() - last >= 3600_000) {
         this.alertedAt.set(problem, Date.now())
         const model = stopModel
+        const { name, models, console: where } = PROVIDERS[provider]
+        const other = this.playsBesides(provider)
         if (model !== null) {
           const effort = this.accountStops.get(model)?.effort
           const label = `${this.modelLabel(model)}${effort ? ` at ${effort} effort` : ''}`
           const others = this.otherRefused(model)
-          const rest = this.accountStops.has(null)
-            ? 'The account itself refuses plans too: every agent waits.'
+          const rest = this.accountStops.has(account)
+            ? other ? `The ${name} account itself refuses plans too: every agent on a ${models} model waits.` : 'The account itself refuses plans too: every agent waits.'
             : others ? `Plans with ${others} are refused too; agents on any other model plan as usual.` : 'Agents on other models plan as usual.'
-          return this.notify(`Plans with ${label} are failing: ${msg}. The agents that play ${this.modelLabel(model)} wait until it is fixed: the API key may not use that model or the account refuses it (Keys in the dashboard or the Anthropic console). ${rest}`)
+          return this.notify(`Plans with ${label} are failing: ${msg}. The agents that play ${this.modelLabel(model)} wait until it is fixed: the API key may not use that model or the account refuses it (Keys in the dashboard or ${where}). ${rest}`)
         }
-        return this.notify(`Plans are failing: ${msg}. Every agent waits until it is fixed (Keys in the dashboard or, for credit and limits, the Anthropic console).`)
+        const fix = `(Keys in the dashboard or, for credit and limits, ${where})`
+        if (!other) return this.notify(`Plans are failing: ${msg}. Every agent waits until it is fixed ${fix}.`)
+        const rest = this.accountStops.has(`account:${other}`) ? `The ${PROVIDERS[other].name} account refuses plans too.` : `Agents on ${PROVIDERS[other].models} models plan as usual.`
+        return this.notify(`Plans with ${models} models are failing: ${msg}. The agents that play one wait until it is fixed ${fix}. ${rest}`)
       }
       return this.report(`${agentName(index)} tick failed: ${msg}`)
     }
@@ -793,14 +809,47 @@ export class Service {
     return text
   }
 
-  /** The strategist's model and effort for every agent, from the next cycle on (same API key). */
+  /**
+   * Why no plan can be asked from this model now ("no DEEPSEEK_API_KEY"), or null when it can. A strategist that runs
+   * answers for its own provider; for the other one its key decides. Never a reason to ask another provider instead.
+   */
+  strategistGap(model: string): string | null {
+    if (this.strategist && providerOf(this.strategist.model) === providerOf(model)) return null
+    return modelKeyGap(model, aiKeys(this.cfg))
+  }
+
+  /** Why the all-agents strategist is off, for the owner to read; null while it runs. */
+  strategistOff(): string | null {
+    if (this.strategist) return null
+    const { model } = this.allAi()
+    return this.strategistGap(model) ?? `no ${PROVIDERS[providerOf(model)].env} when it started`
+  }
+
+  /** The all-agents strategist for the saved choice; null while the provider of that model has no key to use. */
+  private allAgentsStrategist(): Strategist | null {
+    const choice = strategistChoice(this.store, this.cfg)
+    const keys = aiKeys(this.cfg)
+    return modelKeyGap(choice.model, keys) ? null : new Strategist(keys, choice.model, choice.effort, this.cacheRule(), this.strategistOptions)
+  }
+
+  /** The sentence that refuses a model whose provider has no key here; null when it can be chosen. */
+  modelRefusal(model: string): string | null {
+    return this.strategistGap(model) ? keyRefusal(model, aiKeys(this.cfg)) : null
+  }
+
+  /**
+   * The strategist's model and effort for every agent, from the next cycle on. A model whose provider has no key is
+   * refused and nothing changes. With a key it also starts a strategist that was off for the lack of another one.
+   */
   setStrategist(model: string, effort: Effort, by: string): string {
-    if (!this.strategist) throw new Error('the strategist is off (no ANTHROPIC_API_KEY)')
+    const gap = this.strategistGap(model)
+    if (gap) throw new Error(this.modelRefusal(model) ?? `the strategist is off (${gap})`)
     if (!isKnownModel(model)) throw new Error(`unknown model ${model}`)
     this.store.setKv('strategist_model', model)
     this.store.setKv('strategist_effort', effort)
-    this.strategist.configure(model, effort)
-    const text = `strategist ${MODELS[model]!.label}, effort ${effort}, from the next cycle (${by})`
+    if (this.strategist) this.strategist.configure(model, effort)
+    else this.strategist = this.allAgentsStrategist()
+    const text = `strategist ${MODELS[model]!.label}, effort ${runEffort(model, effort)}, from the next cycle (${by})`
     this.store.log({ agentIndex: null, kind: 'control', status: 'info', summary: text })
     this.notify(text)
     return text
@@ -812,7 +861,8 @@ export class Service {
    * are out of the chat's reach.
    */
   async discuss(message: string, source: string, defaultAgents?: number[]): Promise<{ reply: string; proposal: Proposal | null }> {
-    if (!this.strategist) throw new Error('the strategist is off (no ANTHROPIC_API_KEY)')
+    if (!this.strategist) throw new Error(`the strategist is off (${this.strategistOff()})`)
+    const provider = providerOf(this.strategist.model)
     // One answer at a time (CO-1): while the conversation holds a message still being answered, another one is turned
     // away before it is said or sent to the model. The check and the line below are made before anything is awaited,
     // so two messages that arrive together cannot both pass. An answer that comes, an answer that fails and Clear each
@@ -853,7 +903,7 @@ export class Service {
         })
       } catch (err) {
         // No answer: the message leaves the box again (below; the web UI gives the text back to retry).
-        throw new Error(describeModelError(err))
+        throw new Error(describeModelError(err, provider))
       }
       // Paid in any case, so booked first. A booking the database refuses does not fail the answer, which was written
       // and is shown: the log says which cost is missing (R68A-1).
@@ -1149,7 +1199,7 @@ export class Service {
 
   /**
    * New keys from the admin panel: checked for shape, saved in the data dir (they override the env
-   * file) and used at once: a new Anthropic client, Telegram polling restarted with the new token.
+   * file) and used at once: a new connection to that key's own AI provider, Telegram polling restarted with the new token.
    */
   updateKeys(values: KeyValues, by: string): string {
     const changed = Object.entries(values).filter(([, v]) => v) as [KeyName, string][]
@@ -1161,15 +1211,14 @@ export class Service {
     writeSecrets(secretsFile(this.cfg.dataDir), Object.fromEntries(changed))
     for (const [k, v] of changed) process.env[k] = v
     const names = changed.map(([k]) => k)
-    if (names.includes('ANTHROPIC_API_KEY')) {
-      this.cfg.anthropicApiKey = values.ANTHROPIC_API_KEY
-      for (const shadow of this.shadowStrategists.values()) shadow.setApiKey(values.ANTHROPIC_API_KEY!)
-      for (const own of this.agentStrategists.values()) own.setApiKey(values.ANTHROPIC_API_KEY!)
-      if (this.strategist) this.strategist.setApiKey(values.ANTHROPIC_API_KEY!)
-      else {
-        const choice = strategistChoice(this.store, this.cfg)
-        this.strategist = new Strategist(values.ANTHROPIC_API_KEY!, choice.model, choice.effort, this.cacheRule(), this.strategistOptions)
-      }
+    for (const provider of Object.keys(PROVIDERS) as Provider[]) {
+      const key = values[PROVIDERS[provider].env]
+      if (!key) continue
+      if (provider === 'anthropic') this.cfg.anthropicApiKey = key
+      else this.cfg.deepseekApiKey = key
+      // Each strategist is told whose key it is: it uses it only for a model of that provider.
+      for (const s of [...this.shadowStrategists.values(), ...this.agentStrategists.values(), ...(this.strategist ? [this.strategist] : [])]) s.setApiKey(key, provider)
+      this.strategist ??= this.allAgentsStrategist()
     }
     const labels = changed.map(([k]) => KEY_FIELDS.find(f => f.key === k)!.label).join(', ')
     if (names.includes('TELEGRAM_BOT_TOKEN') || names.includes('TELEGRAM_CHAT_ID')) {
@@ -1230,7 +1279,9 @@ export class Service {
   testKeys(): Promise<KeyCheck[]> {
     return checkKeys({
       anthropicApiKey: process.env.ANTHROPIC_API_KEY?.trim(),
-      model: this.strategist?.model ?? currentModel(this.cfg.model),
+      deepseekApiKey: process.env.DEEPSEEK_API_KEY?.trim(),
+      model: this.allAi().model,
+      alsoPlays: this.store.agents().map(b => this.aiOf(b).model),
       telegramToken: process.env.TELEGRAM_BOT_TOKEN?.trim(),
       telegramChatId: process.env.TELEGRAM_CHAT_ID?.trim(),
       binanceKey: process.env.BINANCE_API_KEY?.trim(),
@@ -1631,7 +1682,7 @@ export class Service {
     if (local.length) console.log(`local: ${local.join(', ')}`)
     this.notify(
       (local.length ? `local: ${local.join(', ')}\n` : '') +
-      `foxleague-agent ${VERSION} started: ${agents.length} agent(s), strategist ${this.strategist ? `${this.strategist.model} (${this.strategist.effort})` : 'OFF (no ANTHROPIC_API_KEY)'}, mode ${this.modeText()}${this.store.killSwitch ? ', KILL SWITCH ON' : ''}\n` +
+      `foxleague-agent ${VERSION} started: ${agents.length} agent(s), strategist ${this.strategist ? `${this.strategist.model} (${this.strategist.effort})` : `OFF (${this.strategistOff()})`}, mode ${this.modeText()}${this.store.killSwitch ? ', KILL SWITCH ON' : ''}\n` +
         agents.map(b => `${agentName(b.index)} ${b.address}${b.paused ? ' paused' : ''}${this.aiNote(b)}`).join('\n') +
         retiredLine(this.store.retiredAgents()),
     )
@@ -1837,9 +1888,9 @@ export class Service {
     return `${ai.model}:${ai.effort}`
   }
 
-  /** Whether a tick of this agent would ask the model now: a strategist, no kill switch, not paused, in its hours, funded. */
+  /** Whether a tick of this agent would ask the model now: a key for its model, no kill switch, not paused, in its hours, funded. */
   private plansNow(agent: AgentRow): boolean {
-    return Boolean(this.strategist) && !this.store.killSwitch && !agent.paused && this.inActiveHours(agent) && this.store.getKv(`waiting_funds:${agent.index}`) !== '1'
+    return this.strategistGap(this.aiOf(agent).model) === null && !this.store.killSwitch && !agent.paused && this.inActiveHours(agent) && this.store.getKv(`waiting_funds:${agent.index}`) !== '1'
   }
 
   /**
@@ -1863,7 +1914,12 @@ export class Service {
   private callsOf(agent: AgentRow): { model: string; effort: string }[] {
     const ai = this.aiOf(agent)
     const playing = { model: ai.model, effort: ai.effort }
-    return [playing, ...(this.cfg.anthropicApiKey ? shadowRuns(shadowChoices(this.store, playing, agent.index)) : [])]
+    return [playing, ...shadowRuns(this.shadowsOf(playing, agent.index))]
+  }
+
+  /** The shadow models next to this pair; one whose provider has no key here does not run (and never at another one). */
+  private shadowsOf(playing: { model: string; effort: string }, index: number): ShadowChoices {
+    return shadowChoices(this.store, playing, index, model => modelKeyGap(model, aiKeys(this.cfg)))
   }
 
   /**
@@ -1889,24 +1945,23 @@ export class Service {
 
   /** " · Haiku 5.5 at high" for an agent that plays another model or effort than the all-agents ones, else nothing. */
   aiNote(agent: Pick<AgentRow, 'settings'>): string {
-    if (!this.strategist) return ''
     const ai = this.aiOf(agent)
+    if (!this.strategist && this.strategistGap(ai.model)) return ''
     return ai.own ? ` · ${MODELS[ai.model]?.label ?? ai.model} at ${ai.effort}` : ''
   }
 
   /**
    * The strategist of a model: the all-agents one for its model, else one per model, made with its first plan (only a
-   * model of the list gets one). Each serves its model at every effort, so the agents of one model share its memory
-   * of the cache.
+   * model of the list gets one), also while the all-agents one is off for the lack of its own provider's key. Without a
+   * key for its model it sends nothing (Strategist). Each serves its model at every effort, so the agents of one model
+   * share its memory of the cache.
    */
   private strategistFor(model: string): Strategist {
-    const all = this.strategist
-    if (!all) throw new Error('the strategist is off (no ANTHROPIC_API_KEY)')
-    if (model === all.model) return all
-    if (!isKnownModel(model) || !this.cfg.anthropicApiKey) throw new Error(`no strategist for the model ${model}`)
+    if (model === this.strategist?.model) return this.strategist
+    if (!isKnownModel(model)) throw new Error(`no strategist for the model ${model}`)
     let own = this.agentStrategists.get(model)
     if (!own) {
-      own = new Strategist(this.cfg.anthropicApiKey, model, 'medium', this.cacheRule(), this.strategistOptions)
+      own = new Strategist(aiKeys(this.cfg), model, 'medium', this.cacheRule(), this.strategistOptions)
       this.agentStrategists.set(model, own)
     }
     return own
@@ -1975,8 +2030,9 @@ export class Service {
         return waiting
       }
       this.store.setKv(`waiting_funds:${index}`, '0')
-      if (!this.strategist) {
-        this.store.log({ agentIndex: index, kind: 'tick', status: 'info', summary: 'snapshot taken; no strategist (ANTHROPIC_API_KEY not set)', detail: { warnings: snap.warnings } })
+      const gap = this.strategistGap(this.aiOf(agent).model)
+      if (gap) {
+        this.store.log({ agentIndex: index, kind: 'tick', status: 'info', summary: `snapshot taken; no strategist (${gap})`, detail: { warnings: snap.warnings } })
         return 'snapshot only (no strategist key)'
       }
       if (this.stopping) return 'stopping'
@@ -1993,7 +2049,8 @@ export class Service {
       if (ended.length) {
         const others = this.otherRefused(asked.model)
         const still = others ? ` Plans with ${others} are still refused.` : ''
-        const what = ended.includes(null) ? 'Plans' : `Plans with ${this.modelLabel(asked.model)}`
+        const provider = providerOf(asked.model)
+        const what = !ended.includes(`account:${provider}`) ? `Plans with ${this.modelLabel(asked.model)}` : this.playsBesides(provider) ? `Plans with ${PROVIDERS[provider].models} models` : 'Plans'
         this.notify(`${what} work again: ${agentName(index)}'s plan went through. The agents that waited plan at their next tick.${still}`)
       }
       // What the plan weighed goes with its private creates: each action reads a fresh snapshot, up to 0.8 of a tick later.
@@ -2021,7 +2078,7 @@ export class Service {
       await running
       return plan.summary
     } catch (err) {
-      const msg = describeModelError(err)
+      const msg = describeModelError(err, providerOf(asked?.model ?? this.allAi().model))
       this.store.log({ agentIndex: index, kind: 'tick', status: 'error', summary: msg })
       this.tickFailed(index, err, msg, asked)
       return msg
@@ -2089,7 +2146,7 @@ export class Service {
       `${agentName(agent.index)} plan${ownerRequest ? ' (owner request)' : ''}: ${plan.summary}\n` +
       (plan.actions.length ? plan.actions.map((a, i) => `${i + 1}. ${describeAction(a.action)} (${a.reason})`).join('\n') : '(no actions)') +
       (plan.rejected.length ? `\nrejected proposals: ${plan.rejected.map(r => r.error).join('; ')}` : '') +
-      `\nmodel cost $${plan.usage.usd.toFixed(4)}${own ? `, ${MODELS[playing.model]?.label ?? playing.model} at ${playing.effort} effort` : ''} (cache read ${plan.usage.cacheReadTokens} tokens)${plan.usage.servedBy !== playing.model ? `, served by ${plan.usage.servedBy} (fallback)` : ''}`
+      `\nmodel cost $${plan.usage.usd.toFixed(4)}${own ? `, ${MODELS[playing.model]?.label ?? playing.model} at ${playing.effort} effort` : ''} (cache read ${plan.usage.cacheReadTokens} tokens)${plan.usage.servedBy !== playing.model ? providerOf(playing.model) === 'anthropic' ? `, served by ${plan.usage.servedBy} (fallback)` : `, answered as ${plan.usage.servedBy}` : ''}`
     // Counted before the plan is logged: a first count per day rebuilds from the logged plans, never twice.
     this.addModelUsd(plan.usage.usd)
     this.store.log({ agentIndex: agent.index, kind: 'plan', status: 'info', summary: cut(text, 2000), detail: { plan, stop: plan.stopReason } })
@@ -2111,8 +2168,8 @@ export class Service {
    */
   private prepareShadow(index: number, plan: Plan, request: string, playing: { model: string; effort: string }): void {
     try {
-      if (!this.strategist || !this.cfg.anthropicApiKey) return
-      const choices = shadowChoices(this.store, playing, index)
+      if (!this.cfg.anthropicApiKey && !this.cfg.deepseekApiKey) return
+      const choices = this.shadowsOf(playing, index)
       const said = shadowNote(choices)
       const note = said ? `${agentName(index)}: ${said}` : null
       if (note && note !== this.shadowSaid.get(index)) console.log(`[${new Date().toISOString()}] ${note}`)
@@ -2136,11 +2193,10 @@ export class Service {
    * efforts can be on their way at once. `effort` is its own only until then (the first one it was asked at).
    */
   private shadowStrategistFor(model: string, effort: Effort): Strategist {
-    if (!this.cfg.anthropicApiKey) throw new Error('no ANTHROPIC_API_KEY')
     if (!isKnownModel(model)) throw new Error('not a model on the list')
     let strategist = this.shadowStrategists.get(model)
     if (!strategist) {
-      strategist = new Strategist(this.cfg.anthropicApiKey, model, effort, this.cacheRule(), { ...this.strategistOptions, retries: 0 })
+      strategist = new Strategist(aiKeys(this.cfg), model, effort, this.cacheRule(), { ...this.strategistOptions, retries: 0 })
       this.shadowStrategists.set(model, strategist)
     }
     return strategist
@@ -2222,7 +2278,7 @@ export class Service {
       }
     } catch (err) {
       outcome = 'error'
-      text = `error: ${describeModelError(err)}`
+      text = `error: ${describeModelError(err, providerOf(job.model))}`
     } finally {
       clearTimeout(timer)
       this.stopSignal.signal.removeEventListener('abort', onStop)
@@ -2507,7 +2563,9 @@ export class Service {
           })
           .join('\n')
       case 'ask': {
-        if (!this.strategist) return 'no strategist (ANTHROPIC_API_KEY not set)'
+        const strategist = this.strategist
+        if (!strategist) return `no strategist (${this.strategistOff()})`
+        const provider = providerOf(strategist.model)
         const first = numberToIndex(args[0])
         const active = this.store.agents()
         if (!active.length) return 'every agent is retired: restore one in the dashboard first'
@@ -2516,7 +2574,9 @@ export class Service {
         const question = first !== undefined ? raw.slice(args[0]!.length).trim() : raw
         if (!question) return 'usage: /ask [N] question'
         const snap = await takeSnapshot({ chain: this.chain, fox: this.fox }, { wallet: this.wallet(index) })
-        const { answer, usd } = await this.strategist.ask(snap, question)
+        const { answer, usd } = await strategist.ask(snap, question).catch((err: unknown) => {
+          throw new Error(describeModelError(err, provider))
+        })
         this.addModelUsd(usd)
         return `${agentName(index)}: ${answer}`
       }
