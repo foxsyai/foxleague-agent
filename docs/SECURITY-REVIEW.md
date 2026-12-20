@@ -1847,7 +1847,8 @@ Stays open:
 - The cost of Sonnet 5 at the defaults is derived from the measured token counts, not measured on a lone agent, and
   the FAQ still names Sonnet 5 as a good default while every level recommends Opus 5.5 at high effort.
 - An agent that never ran the release in which a new release key was added refuses every release signed with it:
-  its owner pastes the install line once. `docs/RELEASING.md` says to leave that release the newest for weeks.
+  its owner pastes the install line once, since SEC-58 with `FOXAGENT_ALLOW_UNKNOWN_KEY=1` in front of `bash`.
+  `docs/RELEASING.md` says to leave that release the newest for weeks.
 - On macOS the launch agent has no limit on restarts (a `ThrottleInterval` needs a Mac to try), and `KeepAlive`
   true (UPD-22) was written from the meaning of the key, not tried on a Mac. `After=network-online.target` in the
   user unit does nothing there (harmless).
@@ -3395,17 +3396,17 @@ and none was seen used. "Hardening" marks a weakness that needs another defect f
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
 | SEC-1 | medium | A rival that lists its best cards for sale read weaker than it plays: FoxLeague leaves listed cards out of the public roster, and an auction without a bid can be cancelled before the match. Of 46 public teams read, 3 looked weaker than they are, one at 25.1 OVR instead of 33.7 | A rival's strength is never under its public best XI OVR, which counts every card it owns. A profile that cannot be read is unknown, never the roster alone |
-| SEC-2 | medium | The swap bound held the price to the pool itself: a pushed pool sold FOXSY to the agent at any price the allowance covered | A swap that pays over 15 percent more than the usual price of the last two days (the lower median, without the last 10 minutes) is refused and the next plan tries again. FOXSY rose that much in a day on 5 of 956 days |
+| SEC-2 | medium | The swap bound held the price to the pool itself: a pushed pool sold FOXSY to the agent at any price the allowance covered | A swap that could pay over 15 percent more than the usual price of the last two days (the lower median, without the last 10 minutes), its price impact and slippage included, is refused and the next plan tries again. The market price alone rose that much in a day on 5 of 956 days |
 | SEC-10 | low | Back to dry run or the agent's removal did not stop a live action already being prepared: its next payment was still signed | The agent row is read before every signature; dry run and a missing row stop it like the kill switch |
 | SEC-11 | low | A rival's tournament title quoted in a join refusal could be read as "already in this tournament", so an unseated payment was reported as seated | The words count only at the start of FoxLeague's own answer (`JOIN_SEATED`) |
 | SEC-12 | low | The retry of a paid seat took "already", "refunded", "not open for registration" or "deadline has passed" anywhere in a refusal as final, also inside a rival's title | Only FoxLeague's documented answers, matched from their first word, are final; any other keeps the hash for an hour, then the owner is told |
 | SEC-13 | low | 1v1s a rival played by taking our open challenges did not count in its two a week | The takers are read before a 1v1 join or a targeted create and counted; an unread taker counts against the rival being judged |
-| SEC-14 | low | A targeted 1v1 that waits had no protection when the agent tired or weakened its eleven | The change must keep the 10 percent and 55 percent bars against the rival, read again at that moment; unread refuses |
+| SEC-14 | low | A targeted 1v1 that waits had no protection when the agent tired or weakened its eleven | The change must keep the 10 percent and 55 percent bars against the rival, read again at that moment; unread refuses. A starter who cannot play (injured, listed, in a cooldown) counts for nothing, so replacing him is never refused as a weaker eleven |
 | SEC-16 | low | An entry left the caps on FoxLeague's word that the team had left | It is credited once the contract holds nothing for the wallet; held or unread keeps counting. Shop refunds stay open |
 | SEC-17 | low | A live sync signed a second payload without checking its network fee again | A fee above the one checked and booked is refused before the signature |
 | SEC-20 | low | A sync's data field was checked only up to the endpoint's name, so a padded one raised the network fee far over the one booked | Every part is bounded and nothing may follow the last card; the payload prepared right before the signature may not cost more network fee than the one booked |
 | SEC-21 | low (hardening) | A fusionMint burned three cards without a check of the new card FoxLeague announced | The preview must show the next rarity, the position chosen and each stat at least what the documented formula gives from the live stats. The signed bytes stay uncompared (open) |
-| SEC-22 | low | FOXSY and WEGLD came out of the list of every token in the wallet, which strangers can make too long to read, so paid actions stopped | FOXSY and WEGLD are read by token and the cards by collection; a failed read is unknown, never zero |
+| SEC-22 | low | FOXSY and WEGLD came out of the list of every token in the wallet, which strangers can make too long to read, so paid actions stopped | FOXSY and WEGLD are read by token and the cards by collection; a failed read is unknown, never zero. The API's list can be late, so a bid is given back only after the gateway said that the wallet does not hold the card |
 | SEC-23 | low | The fingerprint of FoxLeague's settings counted keys but not their length, so one long key could exhaust the memory | Every path and value is counted before it is built; past 1,000,000 characters the answer is not judged |
 | SEC-24 | low | Two wallets of one player that sold a card back and forth moved the market price of its rarity, because each trading day counted once whoever traded: 7 fake sales at 40,000 outvoted 6 real ones at 11,000 | Within a window a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; the wallets are kept with each sale, and the sales already kept are read once more for them |
 
@@ -3485,6 +3486,8 @@ Stays open:
 - **Releases (SEC-51).** The manifest has no signed expiry date: an install that was never offered a newer version cannot
   tell that one is hidden.
 - **A first install (SEC-58)** has no key to check the release with: it trusts GitHub over https, as before.
+- **The installers (SEC-55, SEC-57).** `get.ps1` still takes any answer with status 200 on `/healthz` for the agent.
+  `get.sh` still takes plain http in `FOXAGENT_RELEASES`: the fresh-install check needs it and a test pins it.
 - **The fork path (SEC-53)** was proven against a stand-in for `gh`. On the first pull request from a fork check that
   the job's token reads the issue events and that a change of base shows in them.
 - **AGENTS.md rule 6** names only the snapshot frame; it should read "a data frame of the request (the snapshot, the
