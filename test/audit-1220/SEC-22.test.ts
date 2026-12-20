@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { Chain } from '../../src/chain/gateway.ts'
 import { MAINNET } from '../../src/config.ts'
 import { neverUsedOrWhy } from '../../src/delete-agent.ts'
+import { creditRefunds } from '../../src/executor/refunds.ts'
 import { takeSnapshot } from '../../src/snapshot/snapshot.ts'
 import { Store } from '../../src/store/db.ts'
 import { wholeToAtomic } from '../../src/util/encoding.ts'
@@ -24,7 +25,7 @@ const list = (...held: [string, string, number?][]) => ok({ esdts: Object.fromEn
 /** The whole list of a wallet strangers filled: over the most an answer may hold. */
 const stuffed = () => json({}, 200, { 'content-length': String(9 * 1024 * 1024) })
 
-interface Answers { foxsy?: () => Response; wegld?: () => Response; cards?: () => Response; all?: () => Response }
+interface Answers { foxsy?: () => Response; wegld?: () => Response; cards?: () => Response; all?: () => Response; card?: () => Response }
 const FOXSY = wholeToAtomic(12_345)
 async function withWallet<T>(a: Answers, fn: (chain: Chain, asked: string[]) => Promise<T>): Promise<T> {
   const real = globalThis.fetch
@@ -37,6 +38,8 @@ async function withWallet<T>(a: Answers, fn: (chain: Chain, asked: string[]) => 
     if (path === `/address/${ADDR}/esdt/${MAINNET.foxsyToken}`) return (a.foxsy ?? (() => token(MAINNET.foxsyToken, FOXSY.toString())))()
     if (path === `/address/${ADDR}/esdt/${MAINNET.wegldToken}`) return (a.wegld ?? (() => token(MAINNET.wegldToken, '0')))()
     if (path === `/address/${ADDR}/esdt`) return (a.all ?? stuffed)()
+    if (path === `/address/${ADDR}/nft/${MAINNET.playerCollection}/nonce/4881`) return (a.card ?? down)()
+    if (path === '/vm-values/query') return ok({ data: { returnCode: 'ok', returnData: [''] } }) // no auction: settled
     if (path.startsWith(`/accounts/${ADDR}/nfts?`)) {
       const q = new URL(url).searchParams
       assert.equal(q.get('collections'), MAINNET.playerCollection, 'the cards are asked for by their collection')
@@ -117,4 +120,31 @@ test('SEC-22: an agent is deleted only when its wallet holds no token at all, an
   const none = { foxsy: () => token(MAINNET.foxsyToken, '0'), cards: () => json([]) }
   await withWallet({ ...none, all: () => list(['JUNK-123456', '9']) }, async chain => assert.rejects(neverUsedOrWhy(deps(chain), 0), /holds tokens or cards/))
   await withWallet({ ...none, all: () => list() }, async chain => assert.equal((await neverUsedOrWhy(deps(chain), 0)).address, ADDR))
+})
+
+/** One card as the gateway serves it (read on mainnet on 2026-12-20): a card not held has the balance "0" and no nonce. */
+const card = (held: boolean) => ok({ tokenData: { tokenIdentifier: MAINNET.playerCollection, ...(held ? { nonce: 4881, type: 'NonFungibleESDTv2' } : { type: 'FungibleESDT' }), balance: held ? '1' : '0' } })
+
+/** A settled bid on #4881 that the API's list of our cards lacks, 11 minutes after it was first looked at. */
+async function lateList(answer: () => Response): Promise<{ credited: number; rows: string[] }> {
+  const store = new Store('', ':memory:')
+  store.addAgent(0, ADDR)
+  store.recordSpend({ agentIndex: 0, at: new Date(Date.now() - 25 * 3600_000), gameDay: '2026-12-19', category: 'play', action: 'bid:4881', foxsyAtomic: wholeToAtomic(1000), egldAtomic: 0n, usd: 2, txHash: 'aa', dryRun: false })
+  return withWallet({ cards: () => json([nft(2)]), card: answer }, async chain => {
+    const fox = { player: async () => ({ owner_address: 'erd1seller' }), tournament: async () => { throw new Error('not asked') } }
+    const now = Date.now()
+    let credited = 0
+    for (const at of [now, now + 11 * 60_000]) credited += await creditRefunds({ store, chain, fox } as never, store.agent(0)!, false, at)
+    return { credited, rows: store.openSpend(0, 'bid:', false).map(r => r.action) }
+  })
+}
+
+test('SEC-22: a won card that the API\'s list does not show yet never gives the bid back: the gateway is asked for that card', async () => {
+  assert.deepEqual(await lateList(() => card(true)), { credited: 0, rows: ['bid:4881:won'] }, 'the bid left the caps although the agent holds the card')
+})
+
+test('SEC-22: a card the gateway does not say anything of keeps the bid counted; one it does not hold gives it back', async () => {
+  const bad: [string, () => Response][] = [['an error', down], ['no token', () => ok({})], ['no balance', () => ok({ tokenData: { tokenIdentifier: MAINNET.playerCollection } })], ['another token', () => ok({ tokenData: { tokenIdentifier: 'OTHER-123456', balance: '0' } })]]
+  for (const [name, answer] of bad) assert.deepEqual(await lateList(answer), { credited: 0, rows: ['bid:4881'] }, name)
+  assert.equal((await lateList(() => card(false))).credited, 1)
 })

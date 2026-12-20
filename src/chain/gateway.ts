@@ -280,6 +280,18 @@ export class Chain {
     }
   }
 
+  /**
+   * Whether the wallet holds this player card, from the gateway itself: the API's list of cards (cardsHeld) is an index
+   * and can be late. The gateway answers the balance "0" for a card not held; an answer without a balance throws.
+   */
+  async cardHeld(address: string, nonce: number): Promise<boolean> {
+    const path = `/address/${address}/nft/${MAINNET.playerCollection}/nonce/${nonce}`
+    const { tokenData: t } = await this.gwGet<{ tokenData?: { tokenIdentifier?: unknown; balance?: unknown } }>(path)
+    const named = typeof t?.tokenIdentifier === 'string' && (t.tokenIdentifier === MAINNET.playerCollection || t.tokenIdentifier.startsWith(`${MAINNET.playerCollection}-`))
+    if (!named || typeof t?.balance !== 'string' || !/^\d+$/.test(t.balance)) throw new Error(`gateway ${path}: no balance in the answer`)
+    return BigInt(t.balance) > 0n
+  }
+
   /** Every ESDT and NFT the wallet holds, in one call. Strangers decide how long it is: never for a balance. */
   private async everyEsdt(address: string): Promise<EsdtHolding[]> {
     const d = await this.gwGet<{ esdts: Record<string, { tokenIdentifier: string; balance: string; nonce?: number }> }>(
