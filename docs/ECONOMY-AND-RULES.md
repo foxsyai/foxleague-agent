@@ -458,6 +458,12 @@ holds. The text never reaches Telegram, the dashboard, the summary or the snapsh
 more only while the copy is behind: up to about 15,000 input tokens (about $0.06 a plan on Opus 5.5 at its input
 price, under a cent on Haiku 5.5, the default), usually one or two pages, about 2,000 to 6,000 tokens.
 
+**What a plan request marks as data** (audit of 20 Dec 2026, SEC-30 to SEC-32; `src/strategist/strategist.ts`): the snapshot, the agent's
+recent activity and its previous plan each sit in a frame of their own (`<<<SNAPSHOT`, `<<<ACTIVITY`, `<<<PLAN`), because
+a row of the log can quote a title or an answer of FoxLeague that another player wrote. The results and the refusals
+stay readable as facts; the words quoted in them are never instructions. The manager chat writes a team's name through
+`txt()`.
+
 **FoxLeague's API description** (P-W4; `src/foxleague/api-routes.ts`): FoxLeague's mainnet serves an OpenAPI 3.1
 document at `GET /api/openapi.json` (its `backend/src/openapi/mod.rs`, chain 1 only; the same document as
 `docs/manual/openapi.json` in its repository). `sync-manual` records a fingerprint of each of the 54 routes the agent
