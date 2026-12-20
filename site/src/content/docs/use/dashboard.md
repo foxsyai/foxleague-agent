@@ -49,11 +49,13 @@ small **i**: hover it for a preview, tap or click it for the full explanation.
 - **EGLD** and **FOXSY**: the live prices. Every payment is valued in USD before it is checked; FOXSY counts at the
   higher of its spot price and its two-day median, so a sudden dip never makes a payment look cheaper.
 - **Spent today**: what all agents spent this game day (it resets at 14:00 UTC, like the game's own daily limits).
-- **Strategist**: the AI model and effort for every agent that has no model or effort of its own, from four models:
-  Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.2. Below it, how many agents use their own. Haiku 5.5 at high effort is
-  the default and plays well at the lowest cost. Sonnet 5.5 plans more carefully and acts less; Opus 5.5 is the most
-  active and costs the most of the three. Fable 5.2, the most capable, costs more still. A higher effort thinks harder
-  and costs more. A dearer model or a higher effort asks for your password, because the AI spend has no cap of its own; a cheaper one is
+- **Strategist**: the AI model and effort for every agent that has no model or effort of its own, from the models of its list:
+  four Claude models (Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.2) and two DeepSeek models: DeepSeek Flash and DeepSeek V4 Pro. Below it,
+  how many agents use their own. Haiku 5.5 at high effort is the default and plays well at the lowest cost. Sonnet 5.5 plans more carefully and acts less; Opus 5.5 is the most
+  active and costs the most of the three. Fable 5.2, the most capable, costs more still. Nothing switches to a DeepSeek model by itself: it
+  needs a DeepSeek key ([Your keys](/start/keys/#1b-deepseek-ai-key-optional)). Nobody has measured yet how well they play FoxLeague. A plan
+  made with one sends your team's data, your strategy text and your chat with the manager to DeepSeek, a company in
+  China. For them the efforts are low, high and max. A higher effort thinks harder and costs more. A dearer model or a higher effort asks for your password, because the AI spend has no cap of its own; a cheaper one is
   one click. A switch that starts shadow plans asks for the password too
   ([What it costs](/help/costs/#comparing-a-second-model-before-you-switch)). The entry "Local model (coming soon)"
   at the top of the list cannot be picked: a model that runs on your own computer is being tested and is not ready.

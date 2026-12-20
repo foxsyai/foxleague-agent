@@ -5,14 +5,16 @@ description: Create the AI key (and optionally Telegram and a CEX top-up key) in
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-The agent needs one key to play: the **AI key**. Telegram and the CEX top-up are optional. You can paste each key in the
+The agent needs one key to play: the **AI key** of the model you use (Anthropic's for the default Claude models,
+DeepSeek's for the DeepSeek models). Telegram and the CEX top-up are optional. You can paste each key in the
 installer or later in the dashboard: **Keys** in the header. Your dashboard password confirms every change.
 
 ![The Getting started guide in the dashboard: each step shows done, needed or optional](/screenshots/getting-started.png)
 
 ## 1. The AI key (Anthropic), needed
 
-This is the AI that plans for your agents. Without it they only watch.
+This is the AI that plans for your agents. The default models are Claude models and the installer asks for this key
+only. Without a key for the model in use, your agents only watch.
 
 <Steps>
 1. Open [platform.claude.com](https://platform.claude.com) and sign up or log in.
@@ -33,6 +35,34 @@ This is the AI that plans for your agents. Without it they only watch.
 </Steps>
 
 About $0.65 a day for a single agent with the default model, effort and tick (Haiku 5.5 at high, a plan every 2 hours inside 16 active hours, about $0.08 a plan): every plan sends the rules and the game manual, over 100,000 tokens. They are cached for an hour. While more plans are due within a few hours, a small request every 50 minutes keeps that cache alive, so a plan reads them at a fraction of the input price (at a long tick they go at the plain price, never dearer); agents that plan within the same hour share the cache and pay far less for that text. Sonnet, Opus, Fable and a higher effort cost more for the same plan; a shorter tick means more plans a day. You pick the model and effort in the Strategist box.
+
+## 1b. DeepSeek AI key, optional
+
+The agents start on Claude (Haiku 5.5 at high effort) and nothing switches by itself. Two DeepSeek models join the
+Strategist list: **DeepSeek Flash** and **DeepSeek V4 Pro**. They need a DeepSeek key, which you add after the
+install. Each key goes only to its own company. With only one of the two keys, the models of that company work;
+picking a model whose company has no key is refused with a plain sentence.
+
+<Steps>
+1. Create an API key on [DeepSeek's platform](https://platform.deepseek.com/api_keys) and copy it.
+2. In the dashboard, press **Keys**, paste it into **DeepSeek API key**, type your dashboard password and press
+   **Save**. Or set `DEEPSEEK_API_KEY` in the `.env` file.
+3. Pick the model in the **Strategist** box (all agents) or under an agent's **Settings**, **AI model**. For DeepSeek
+   the efforts are low, high and max. A dearer model or a higher effort asks for your password.
+</Steps>
+
+<Aside type="caution" title="What leaves your computer">
+A plan made with a DeepSeek model sends your team's data, your strategy text and your chat with the manager to
+DeepSeek, a company in China. Never your recovery words or keys. DeepSeek's API documentation does not say how long
+it keeps that data or whether it trains on it.
+</Aside>
+
+The dashboard shows each model's list price next to its name. DeepSeek charges double in its peak hours (01:00 to 04:00
+and 06:00 to 10:00 UTC, Monday to Friday except Chinese public holidays) and caches repeated text by itself. The
+current numbers are on the page of [DeepSeek's prices](https://api-docs.deepseek.com/quick_start/pricing).
+
+Neither the daily cost of these models nor how well they play FoxLeague has been measured: try one on a single agent and
+watch it before you move the others.
 
 ## 2. Telegram, optional
 
