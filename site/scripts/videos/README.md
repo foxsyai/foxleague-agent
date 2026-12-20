@@ -175,62 +175,62 @@ Checked against commit d80eb2a (2026-11-22): 132 quoted lines, 0 changed.
 
 | Video | File:line | Text on screen | Check |
 |---|---|---|---|
-| windows | `get.ps1:101` | Ready? (Enter means yes, n means no): / Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
-| windows | `get.ps1:875` | Windows 1/6: checking this PC | ok |
-| windows | `get.ps1:879` | 64-bit Windows, build 26100: new enough for WSL 2. | ok |
-| windows | `get.ps1:889` | Windows 2/6: WSL, the part of Windows that runs Linux | ok |
-| windows | `get.ps1:890` | Asking Windows about WSL (this can take a minute). | ok |
-| windows | `get.ps1:892` | WSL 2 is installed. | ok |
-| windows | `get.ps1:948` | Windows 3/6: Ubuntu, the Linux the agent runs in | ok |
-| windows | `get.ps1:967` | Ubuntu is not installed yet. It is downloaded now with Microsoft's own command: wsl --install -d Ubuntu | ok |
-| windows | `get.ps1:970` | - The download can look stuck at 0%. A click into this window pauses it (Windows then selects text): | ok |
-| windows | `get.ps1:971` | press Enter once and it goes on. | ok |
-| windows | `get.ps1:972` | - A window "Welcome to WSL" may open by itself: close it, the agent does not need it. | ok |
-| windows | `get.ps1:973` | Then Ubuntu itself asks you to choose a Linux username and a password (here or in a window of its own). | ok |
-| windows | `get.ps1:974` | - They are new and yours to choose: they are not your Windows login. | ok |
-| windows | `get.ps1:975` | - Nothing shows while you type the password. That is normal. Type it, press Enter, type it again. | ok |
-| windows | `get.ps1:976` | - Remember it: Ubuntu asks for it when a command starts with sudo. This installer never sees it. | ok |
-| windows | `get.ps1:977` | - Ubuntu may also ask "Help improve Ubuntu!" (Y/n/e): either answer is fine for the agent. | ok |
-| windows | `get.ps1:978` | - When Ubuntu then shows its own prompt (a line that ends with $), type  exit  and press Enter | ok |
-| windows | `get.ps1:979` | to come back to this installer. | ok |
-| windows | `get.ps1:983` | Ready? (Enter means yes, n means no): | ok |
-| windows | `get.ps1:986` | When Ubuntu shows a line that ends with $, type  exit  and press Enter to come back here. | ok |
-| windows | `get.ps1:999` | Ubuntu is installed and has a user of its own. | ok |
-| windows | `get.ps1:1048` | Windows 4/6: Ubuntu's settings (systemd, curl) | ok |
-| windows | `get.ps1:1059` | systemd is already turned on in /etc/wsl.conf. | ok |
-| windows | `get.ps1:1096` | systemd runs in Ubuntu. | ok |
-| windows | `get.ps1:1099` | curl, tar and the certificates for https are there. | ok |
-| windows | `get.ps1:1109` | Windows 5/6: the agent's installer, inside Ubuntu | ok |
-| windows | `get.ps1:1116` | From here on it is the same installer as on Linux, with its own seven steps. Its questions are answered here. | ok |
-| windows | `get.ps1:1143` | Windows 6/6: keeping the agent running | ok |
-| windows | `get.ps1:1153` | WSL stops Ubuntu a short while after its last window closes and does not start it with Windows. | ok |
-| windows | `get.ps1:1161` | So a scheduled task of your Windows user is now there to keep it running: "FoxLeague Agent (WSL)" (started at logon and every 5 minutes). | ok |
-| windows | `get.ps1:1162` | It keeps Ubuntu up while you are logged in to Windows. The agent does not play while the PC is off or asleep. | ok |
-| windows | `get.ps1:1163` | To see the task: Start, Task Scheduler, Task Scheduler Library. To remove it, type: | ok |
-| windows | `get.ps1:1164` | Unregister-ScheduledTask -TaskName 'FoxLeague Agent (WSL)' -Confirm:$false | ok |
-| windows | `get.ps1:1174` | The task is running. | ok |
-| windows | `get.ps1:1185` | Done | ok |
-| windows | `get.ps1:1188` | Dashboard   http://localhost:8870 | ok |
-| windows | `get.ps1:1190` | The agent runs inside Ubuntu, not in Windows itself. | ok |
-| windows | `get.ps1:1191` | Its folder, from Windows Explorer: \\wsl$\Ubuntu\home\ana\foxleague-agent | ok |
-| windows | `get.ps1:1192` | Updates are one click in the dashboard (Update now). | ok |
-| windows | `get.ps1:1193` | The commands the installer listed above are typed inside Ubuntu. To open it: wsl -d Ubuntu --cd ~ | ok |
-| windows | `get.ps1:1237` | Removing what the Windows installer added | ok |
-| windows | `get.ps1:1251` | Removed the scheduled task "FoxLeague Agent (WSL)". That is all this installer added to Windows. | ok |
-| windows | `get.ps1:1255` | Stopped the hidden wsl.exe that the task had started: it kept Ubuntu running. | ok |
-| windows | `get.ps1:1266` | The agent itself runs inside Ubuntu. Your folder and wallet words stay there either way. | ok |
-| windows | `get.ps1:1267` | Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
-| windows | `get.ps1:1287` | Running ./install.sh --uninstall in /home/ana/foxleague-agent inside Ubuntu: | ok |
-| windows | `get.ps1:1290` | Done: the agent is stopped and its background service in Ubuntu is removed. | ok |
-| windows | `get.ps1:1323` | WSL, Ubuntu and the line systemd=true in Ubuntu's /etc/wsl.conf are left as they are: | ok |
-| windows | `get.ps1:1324` | other programs may use them. | ok |
-| windows | `get.ps1:1325` | Ubuntu stops a short while after its last window closes. | ok |
-| windows | `get.ps1:1329` | foxleague-agent installer for Windows | ok |
-| windows | `get.ps1:1330` | The agent runs in Ubuntu, a Linux inside Windows (WSL 2). This installer sets that up and then starts the | ok |
-| windows | `get.ps1:1331` | same guided installer as on Linux. It is safe to paste the line again at any time: it goes on where it stopped. | ok |
-| windows, mac, linux | `get.sh:175` | Downloading foxleague-agent 1.0.0 into /home/ana/foxleague-agent / Downloading foxleague-agent 1.0.0 into /Users/ana/foxleague-agent | ok |
-| windows, mac, linux | `get.sh:178` | The download matches the release's checksum. | ok |
-| windows, mac, linux | `get.sh:309` | Starting the installer | ok |
+| windows | `get.ps1:103` | Ready? (Enter means yes, n means no): / Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
+| windows | `get.ps1:881` | Windows 1/6: checking this PC | ok |
+| windows | `get.ps1:885` | 64-bit Windows, build 26100: new enough for WSL 2. | ok |
+| windows | `get.ps1:895` | Windows 2/6: WSL, the part of Windows that runs Linux | ok |
+| windows | `get.ps1:896` | Asking Windows about WSL (this can take a minute). | ok |
+| windows | `get.ps1:898` | WSL 2 is installed. | ok |
+| windows | `get.ps1:954` | Windows 3/6: Ubuntu, the Linux the agent runs in | ok |
+| windows | `get.ps1:973` | Ubuntu is not installed yet. It is downloaded now with Microsoft's own command: wsl --install -d Ubuntu | ok |
+| windows | `get.ps1:976` | - The download can look stuck at 0%. A click into this window pauses it (Windows then selects text): | ok |
+| windows | `get.ps1:977` | press Enter once and it goes on. | ok |
+| windows | `get.ps1:978` | - A window "Welcome to WSL" may open by itself: close it, the agent does not need it. | ok |
+| windows | `get.ps1:979` | Then Ubuntu itself asks you to choose a Linux username and a password (here or in a window of its own). | ok |
+| windows | `get.ps1:980` | - They are new and yours to choose: they are not your Windows login. | ok |
+| windows | `get.ps1:981` | - Nothing shows while you type the password. That is normal. Type it, press Enter, type it again. | ok |
+| windows | `get.ps1:982` | - Remember it: Ubuntu asks for it when a command starts with sudo. This installer never sees it. | ok |
+| windows | `get.ps1:983` | - Ubuntu may also ask "Help improve Ubuntu!" (Y/n/e): either answer is fine for the agent. | ok |
+| windows | `get.ps1:984` | - When Ubuntu then shows its own prompt (a line that ends with $), type  exit  and press Enter | ok |
+| windows | `get.ps1:985` | to come back to this installer. | ok |
+| windows | `get.ps1:989` | Ready? (Enter means yes, n means no): | ok |
+| windows | `get.ps1:992` | When Ubuntu shows a line that ends with $, type  exit  and press Enter to come back here. | ok |
+| windows | `get.ps1:1005` | Ubuntu is installed and has a user of its own. | ok |
+| windows | `get.ps1:1054` | Windows 4/6: Ubuntu's settings (systemd, curl) | ok |
+| windows | `get.ps1:1065` | systemd is already turned on in /etc/wsl.conf. | ok |
+| windows | `get.ps1:1102` | systemd runs in Ubuntu. | ok |
+| windows | `get.ps1:1105` | curl, tar and the certificates for https are there. | ok |
+| windows | `get.ps1:1115` | Windows 5/6: the agent's installer, inside Ubuntu | ok |
+| windows | `get.ps1:1122` | From here on it is the same installer as on Linux, with its own seven steps. Its questions are answered here. | ok |
+| windows | `get.ps1:1149` | Windows 6/6: keeping the agent running | ok |
+| windows | `get.ps1:1159` | WSL stops Ubuntu a short while after its last window closes and does not start it with Windows. | ok |
+| windows | `get.ps1:1167` | So a scheduled task of your Windows user is now there to keep it running: "FoxLeague Agent (WSL)" (started at logon and every 5 minutes). | ok |
+| windows | `get.ps1:1168` | It keeps Ubuntu up while you are logged in to Windows. The agent does not play while the PC is off or asleep. | ok |
+| windows | `get.ps1:1169` | To see the task: Start, Task Scheduler, Task Scheduler Library. To remove it, type: | ok |
+| windows | `get.ps1:1170` | Unregister-ScheduledTask -TaskName 'FoxLeague Agent (WSL)' -Confirm:$false | ok |
+| windows | `get.ps1:1180` | The task is running. | ok |
+| windows | `get.ps1:1191` | Done | ok |
+| windows | `get.ps1:1194` | Dashboard   http://localhost:8870 | ok |
+| windows | `get.ps1:1196` | The agent runs inside Ubuntu, not in Windows itself. | ok |
+| windows | `get.ps1:1197` | Its folder, from Windows Explorer: \\wsl$\Ubuntu\home\ana\foxleague-agent | ok |
+| windows | `get.ps1:1198` | Updates are one click in the dashboard (Update now). | ok |
+| windows | `get.ps1:1199` | The commands the installer listed above are typed inside Ubuntu. To open it: wsl -d Ubuntu --cd ~ | ok |
+| windows | `get.ps1:1243` | Removing what the Windows installer added | ok |
+| windows | `get.ps1:1257` | Removed the scheduled task "FoxLeague Agent (WSL)". That is all this installer added to Windows. | ok |
+| windows | `get.ps1:1261` | Stopped the hidden wsl.exe that the task had started: it kept Ubuntu running. | ok |
+| windows | `get.ps1:1272` | The agent itself runs inside Ubuntu. Your folder and wallet words stay there either way. | ok |
+| windows | `get.ps1:1273` | Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
+| windows | `get.ps1:1293` | Running ./install.sh --uninstall in /home/ana/foxleague-agent inside Ubuntu: | ok |
+| windows | `get.ps1:1296` | Done: the agent is stopped and its background service in Ubuntu is removed. | ok |
+| windows | `get.ps1:1329` | WSL, Ubuntu and the line systemd=true in Ubuntu's /etc/wsl.conf are left as they are: | ok |
+| windows | `get.ps1:1330` | other programs may use them. | ok |
+| windows | `get.ps1:1331` | Ubuntu stops a short while after its last window closes. | ok |
+| windows | `get.ps1:1335` | foxleague-agent installer for Windows | ok |
+| windows | `get.ps1:1336` | The agent runs in Ubuntu, a Linux inside Windows (WSL 2). This installer sets that up and then starts the | ok |
+| windows | `get.ps1:1337` | same guided installer as on Linux. It is safe to paste the line again at any time: it goes on where it stopped. | ok |
+| windows, mac, linux | `get.sh:190` | Downloading foxleague-agent 1.0.0 into /home/ana/foxleague-agent / Downloading foxleague-agent 1.0.0 into /Users/ana/foxleague-agent | ok |
+| windows, mac, linux | `get.sh:193` | The download matches the release's checksum. | ok |
+| windows, mac, linux | `get.sh:324` | Starting the installer | ok |
 | windows, mac, linux | `install.sh:239` | Downloading Node.js v22.22.0 (a private copy, nothing is installed system-wide) | ok |
 | windows, mac, linux | `install.sh:274` | Node.js v22.22.0 at /home/ana/foxleague-agent/.node/bin/node / Node.js v22.22.0 at /Users/ana/foxleague-agent/.node/bin/node | ok |
 | windows, mac, linux | `install.sh:775` | Removing the background service | ok |

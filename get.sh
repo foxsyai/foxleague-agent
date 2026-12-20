@@ -90,26 +90,41 @@ main() {
   # Over an install whose code pins a release key, only a release that key confirms is taken, as by the agent's own
   # update: the checksum stands in the manifest itself, so it says nothing of who made the release (SEC-58). Asked
   # before anything is written. The keys are those of the release versions/active names; with that file damaged (the line
-  # repairs it), of any release that is there. Code from before the keys has none to ask: then as for a first install.
+  # repairs it), of any release that is there. A key file that cannot be read (cut short) leaves the answer to the next
+  # one that can (R1220D-6); the first that answers decides. Code from before the keys has none to ask: then as for a
+  # first install.
   check_signature() {
-    local f cur keys='' word="To take it all the same, only when the README of github.com/$REPO announces a new release key, put FOXAGENT_ALLOW_UNKNOWN_KEY=1 in front of bash."
+    local f cur said='' files word="To take it all the same, only when the README of github.com/$REPO announces a new release key, put FOXAGENT_ALLOW_UNKNOWN_KEY=1 in front of bash."
+    local damaged="A damaged install is repaired by the line with FOXAGENT_ALLOW_UNKNOWN_KEY=1 in front of bash: the release is then held to the checksum of its manifest alone, as at a first install."
+    files=()
     cur=$(head -n 1 "$DIR/versions/active" 2>/dev/null || true)
     case "$cur" in '' | .* | *[!A-Za-z0-9._-]*) cur=none ;; esac
     for f in "$DIR/versions/$cur" "$DIR"/versions/v* "$DIR"; do
-      if [ -e "$f/src/update/keys.ts" ]; then keys="$f/src/update/keys.ts"; break; fi
+      if [ -e "$f/src/update/keys.ts" ]; then files+=("$f/src/update/keys.ts"); fi
     done
-    [ -n "$keys" ] || return 0
+    [ "${#files[@]}" -gt 0 ] || return 0
     if [ "${FOXAGENT_ALLOW_UNKNOWN_KEY:-0}" = 1 ]; then
       echo "  The signature of the release was not checked because FOXAGENT_ALLOW_UNKNOWN_KEY=1 says so."
       return 0
     fi
     # One that is not published confirms nothing: the empty file is not a signature.
     fetch "$manifest_url.sig" "$tmp/release.json.sig" 2>/dev/null || : > "$tmp/release.json.sig"
-    case "$(ask_installed_keys "$keys")" in
+    for f in "${files[@]}"; do
+      said=$(ask_installed_keys "$f")
+      [ -z "$said" ] || break
+    done
+    case "$said" in
       signed) echo "  The release is signed with a key that the installed version knows." ;;
       no-key) ;;
       unsigned) die "release $ver is not signed with a release key that the version installed in $DIR knows: nothing was changed and the agent runs as before. Paste the line again in a few minutes; if it says the same, tell the maintainers. $word" ;;
-      *) die "the signature of release $ver could not be checked, because the Node.js or the release key of the install in $DIR could not be read: nothing was changed. Run the installer that is there first, which puts its Node.js back (cd $DIR && ./install.sh), then paste the line again. $word" ;;
+      *)
+        # The installer of the install puts a missing Node.js back, but only while versions/active names a release that
+        # is there: otherwise it answers "paste the install line again" and the advice would go round in a circle.
+        if [ "$cur" != none ] && [ -d "$DIR/versions/$cur" ]; then
+          die "the signature of release $ver could not be checked, because the Node.js or the release key of the install in $DIR could not be read: nothing was changed. Run the installer that is there first, which puts its Node.js back (cd $DIR && ./install.sh), then paste the line again; if it says the same, the release key file of the install is damaged. $damaged"
+        fi
+        die "the signature of release $ver could not be checked: no Node.js that runs was found and versions/active in $DIR names no release, so the install is damaged and its installer cannot run. Nothing was changed. $damaged"
+        ;;
     esac
   }
   # True when version $1 is older than version $2 (both plain x.y.z, each part compared as a number).

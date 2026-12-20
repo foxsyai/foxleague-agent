@@ -21,12 +21,14 @@
 # background service inside Ubuntu (./install.sh --uninstall, run for you; your folder and wallet words stay):
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/foxsyai/foxleague-agent/main/get.ps1))) -Uninstall
 #
-# Switches, set in the PowerShell window before the line ($env:NAME = 'value'). The first four are get.sh's own
+# Switches, set in the PowerShell window before the line ($env:NAME = 'value'). The first five are get.sh's own
 # and are handed to it:
 #   FOXAGENT_VERSION=vX.Y.Z      a given release instead of the newest
 #   FOXAGENT_DIR                 another folder inside Ubuntu (never a Windows folder)
 #   FOXAGENT_RELEASES            another place that publishes the releases (a mirror, a test)
 #   FOXAGENT_ALLOW_DOWNGRADE=1   put an older version over a newer install
+#   FOXAGENT_ALLOW_UNKNOWN_KEY=1 over an install, take a release its key does not confirm: only when the README
+#                                announces a new release key or to repair a damaged install as get.sh says
 #   FOXAGENT_GET_URL             another address for get.sh itself (a test before a release is public)
 # The two addresses are https. Plain http is taken only from this computer itself (127.0.0.1, localhost or [::1],
 # which is Ubuntu's own side: get.sh is fetched there).
@@ -432,7 +434,7 @@ function Install-FoxLeagueAgent {
         # (SEC-57).
         $webSafe = '^https://' + '[A-Za-z0-9._~:/%+=@,-]+$'
         $webHere = '^http://' + '(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?(/[A-Za-z0-9._~:/%+=@,-]*)?$'
-        foreach ($name in @('FOXAGENT_VERSION', 'FOXAGENT_RELEASES', 'FOXAGENT_DIR', 'FOXAGENT_ALLOW_DOWNGRADE', 'FOXAGENT_GET_URL')) {
+        foreach ($name in @('FOXAGENT_VERSION', 'FOXAGENT_RELEASES', 'FOXAGENT_DIR', 'FOXAGENT_ALLOW_DOWNGRADE', 'FOXAGENT_ALLOW_UNKNOWN_KEY', 'FOXAGENT_GET_URL')) {
             $v = ''
             if ($Values.ContainsKey($name) -and $null -ne $Values[$name]) { $v = ([string]$Values[$name]).Trim() }
             if ($v -eq '') { continue }
@@ -441,6 +443,9 @@ function Install-FoxLeagueAgent {
                 if ($v -cnotmatch '^(latest|main|v[0-9]+\.[0-9]+\.[0-9]+)$') { $bad = 'FOXAGENT_VERSION must look like v1.2.3' }
             } elseif ($name -eq 'FOXAGENT_ALLOW_DOWNGRADE') {
                 if ($v -notmatch '^[01]$') { $bad = 'FOXAGENT_ALLOW_DOWNGRADE must be 1 or 0' }
+            } elseif ($name -eq 'FOXAGENT_ALLOW_UNKNOWN_KEY') {
+                # The owner's word that get.sh names for a new release key or a damaged install (R1220D-2).
+                if ($v -notmatch '^[01]$') { $bad = 'FOXAGENT_ALLOW_UNKNOWN_KEY must be 1 or 0' }
             } elseif ($name -eq 'FOXAGENT_RELEASES' -or $name -eq 'FOXAGENT_GET_URL') {
                 if ($v -notmatch $webSafe -and $v -notmatch $webHere) { $bad = $name + ' must be a web address that starts with https:// and holds no spaces or quotes (plain http only from this computer itself: 127.0.0.1, localhost or [::1])' }
             } else {
@@ -629,7 +634,8 @@ function Install-FoxLeagueAgent {
 
     function Get-FoxEnvValues {
         return @{ FOXAGENT_VERSION = $env:FOXAGENT_VERSION; FOXAGENT_RELEASES = $env:FOXAGENT_RELEASES; FOXAGENT_DIR = $env:FOXAGENT_DIR
-                  FOXAGENT_ALLOW_DOWNGRADE = $env:FOXAGENT_ALLOW_DOWNGRADE; FOXAGENT_GET_URL = $env:FOXAGENT_GET_URL }
+                  FOXAGENT_ALLOW_DOWNGRADE = $env:FOXAGENT_ALLOW_DOWNGRADE; FOXAGENT_ALLOW_UNKNOWN_KEY = $env:FOXAGENT_ALLOW_UNKNOWN_KEY
+                  FOXAGENT_GET_URL = $env:FOXAGENT_GET_URL }
     }
 
     # Starts a program and waits for it. Returns @{ ExitCode; Bytes; ErrBytes; TimedOut }.

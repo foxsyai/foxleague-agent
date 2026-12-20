@@ -102,12 +102,12 @@ test('WIN-1 no secret passes through it: of the agent\'s .env only the digits of
 test('WIN-1 what it takes for granted of get.sh and install.sh is still true of them', () => {
   const get = raw('get.sh')
   const sh = raw('install.sh')
-  // The four switches it hands on are get.sh's own.
-  for (const name of ['FOXAGENT_VERSION', 'FOXAGENT_RELEASES', 'FOXAGENT_DIR', 'FOXAGENT_ALLOW_DOWNGRADE']) {
+  // The five switches it hands on are get.sh's own (FOXAGENT_ALLOW_UNKNOWN_KEY since R1220D-2).
+  for (const name of ['FOXAGENT_VERSION', 'FOXAGENT_RELEASES', 'FOXAGENT_DIR', 'FOXAGENT_ALLOW_DOWNGRADE', 'FOXAGENT_ALLOW_UNKNOWN_KEY']) {
     assert.ok(get.includes(`\${${name}:-`), `get.sh reads ${name}`)
     assert.ok(code.includes(`'${name}'`), `get.ps1 hands ${name} on`)
   }
-  assert.match(code, /foreach \(\$name in @\('FOXAGENT_VERSION', 'FOXAGENT_RELEASES', 'FOXAGENT_DIR', 'FOXAGENT_ALLOW_DOWNGRADE', 'FOXAGENT_GET_URL'\)\)/)
+  assert.match(code, /foreach \(\$name in @\('FOXAGENT_VERSION', 'FOXAGENT_RELEASES', 'FOXAGENT_DIR', 'FOXAGENT_ALLOW_DOWNGRADE', 'FOXAGENT_ALLOW_UNKNOWN_KEY', 'FOXAGENT_GET_URL'\)\)/)
   assert.match(get, /case "\$VERSION" in v\[0-9\]\*\.\[0-9\]\*\.\[0-9\]\*\) ;; \*\) die "FOXAGENT_VERSION must look like v1\.2\.3"/)
   // The folder, the file that names the running release and the unit of the service.
   assert.match(get, /DIR=\$\{FOXAGENT_DIR:-\$HOME\/foxleague-agent\}/)

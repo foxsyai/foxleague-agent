@@ -7,9 +7,9 @@
 // Formats the lines below rely on:
 //   install.sh:40 say  = an empty line, then the text in bold yellow     install.sh:41 info = two spaces, then the text
 //   install.sh:59 ask  = "  question [default]: "                        install.sh:60 yes_no = ask "question (y/n)"
-//   get.sh:32 say      = as install.sh's                                 get.ps1:88 Write-FoxStep = empty line, yellow
-//   get.ps1:89 Write-FoxLine = two spaces, then the text                 get.ps1:91 Write-FoxNote = the same, yellow
-//   get.ps1:98 Read-FoxLine  = Read-Host, which adds ": " to the question
+//   get.sh:32 say      = as install.sh's                                 get.ps1:90 Write-FoxStep = empty line, yellow
+//   get.ps1:91 Write-FoxLine = two spaces, then the text                 get.ps1:93 Write-FoxNote = the same, yellow
+//   get.ps1:100 Read-FoxLine = Read-Host, which adds ": " to the question
 
 import { Q, V, X, seg } from './timeline.mjs'
 import { VALUES } from './values.mjs'
@@ -50,9 +50,9 @@ export function texts(os) {
 
     // ---------------- get.sh, then the start of install.sh ----------------
     download: () => [
-      '', [gs(175, 'Downloading foxleague-agent $ver into $DIR', 'y')],
-      [gs(178, "  The download matches the release's checksum.")],
-      '', [gs(309, 'Starting the installer', 'y')],
+      '', [gs(190, 'Downloading foxleague-agent $ver into $DIR', 'y')],
+      [gs(193, "  The download matches the release's checksum.")],
+      '', [gs(324, 'Starting the installer', 'y')],
       ...say(886, 'foxleague-agent installer'),
       info(887, 'It sets up local agents that manage FoxLeague teams for you, with a dashboard on this machine.'),
       info(888, 'Nothing is shared with anyone: your wallet words and keys stay in this folder.'),
@@ -169,31 +169,31 @@ export function texts(os) {
       installLine: () => [seg('irm', 'cmd', { f: 'site/src/content/docs/start/install-windows.mdx', l: 40, frags: [PS_LINE] }), seg(' https://raw.githubusercontent.com/foxsyai/foxleague-agent/main/get.ps1 '), seg('|', 'op'), seg(' '), seg('iex', 'cmd')],
       uninstallLine: () => [seg('&', 'op', { f: 'site/src/content/docs/start/install-windows.mdx', l: 201, frags: [PS_UNINSTALL] }), seg(' (['), seg('scriptblock'), seg(']::Create(('), seg('irm', 'cmd'), seg(' https://raw.githubusercontent.com/foxsyai/foxleague-agent/main/get.ps1))) '), seg('-Uninstall', 'op')],
       start: () => [
-        ...psStep(1329, 'foxleague-agent installer for Windows'),
-        psLine(1330, 'The agent runs in Ubuntu, a Linux inside Windows (WSL 2). This installer sets that up and then starts the'),
-        psLine(1331, 'same guided installer as on Linux. It is safe to paste the line again at any time: it goes on where it stopped.'),
-        ...psStep(875, 'Windows 1/6: checking this PC'),
-        psLine(879, ['64-bit Windows, build ', V(String(VALUES.windowsBuild)), ': new enough for WSL 2.']),
-        ...psStep(889, 'Windows 2/6: WSL, the part of Windows that runs Linux'),
-        psLine(890, 'Asking Windows about WSL (this can take a minute).'),
+        ...psStep(1335, 'foxleague-agent installer for Windows'),
+        psLine(1336, 'The agent runs in Ubuntu, a Linux inside Windows (WSL 2). This installer sets that up and then starts the'),
+        psLine(1337, 'same guided installer as on Linux. It is safe to paste the line again at any time: it goes on where it stopped.'),
+        ...psStep(881, 'Windows 1/6: checking this PC'),
+        psLine(885, ['64-bit Windows, build ', V(String(VALUES.windowsBuild)), ': new enough for WSL 2.']),
+        ...psStep(895, 'Windows 2/6: WSL, the part of Windows that runs Linux'),
+        psLine(896, 'Asking Windows about WSL (this can take a minute).'),
       ],
-      wslReady: () => [psLine(892, 'WSL 2 is installed.')],
+      wslReady: () => [psLine(898, 'WSL 2 is installed.')],
       ubuntu: () => [
-        ...psStep(948, 'Windows 3/6: Ubuntu, the Linux the agent runs in'),
-        psLine(967, "Ubuntu is not installed yet. It is downloaded now with Microsoft's own command: wsl --install -d Ubuntu"),
-        psLine(970, '- The download can look stuck at 0%. A click into this window pauses it (Windows then selects text):'),
-        psLine(971, '  press Enter once and it goes on.'),
-        psLine(972, '- A window "Welcome to WSL" may open by itself: close it, the agent does not need it.'),
-        psLine(973, 'Then Ubuntu itself asks you to choose a Linux username and a password (here or in a window of its own).'),
-        psLine(974, '- They are new and yours to choose: they are not your Windows login.'),
-        psLine(975, '- Nothing shows while you type the password. That is normal. Type it, press Enter, type it again.'),
-        psLine(976, '- Remember it: Ubuntu asks for it when a command starts with sudo. This installer never sees it.'),
-        psLine(977, '- Ubuntu may also ask "Help improve Ubuntu!" (Y/n/e): either answer is fine for the agent.'),
-        psLine(978, '- When Ubuntu then shows its own prompt (a line that ends with $), type  exit  and press Enter'),
-        psLine(979, '  to come back to this installer.'),
+        ...psStep(954, 'Windows 3/6: Ubuntu, the Linux the agent runs in'),
+        psLine(973, "Ubuntu is not installed yet. It is downloaded now with Microsoft's own command: wsl --install -d Ubuntu"),
+        psLine(976, '- The download can look stuck at 0%. A click into this window pauses it (Windows then selects text):'),
+        psLine(977, '  press Enter once and it goes on.'),
+        psLine(978, '- A window "Welcome to WSL" may open by itself: close it, the agent does not need it.'),
+        psLine(979, 'Then Ubuntu itself asks you to choose a Linux username and a password (here or in a window of its own).'),
+        psLine(980, '- They are new and yours to choose: they are not your Windows login.'),
+        psLine(981, '- Nothing shows while you type the password. That is normal. Type it, press Enter, type it again.'),
+        psLine(982, '- Remember it: Ubuntu asks for it when a command starts with sudo. This installer never sees it.'),
+        psLine(983, '- Ubuntu may also ask "Help improve Ubuntu!" (Y/n/e): either answer is fine for the agent.'),
+        psLine(984, '- When Ubuntu then shows its own prompt (a line that ends with $), type  exit  and press Enter'),
+        psLine(985, '  to come back to this installer.'),
       ],
-      ready: () => [V('  '), ps(983, 'Ready?'), V(' '), ps(101, '(Enter means yes, n means no)'), V(': ')],
-      exitNote: () => [[V('  ', 'y'), ps(986, 'When Ubuntu shows a line that ends with $, type  exit  and press Enter to come back here.', 'y')]],
+      ready: () => [V('  '), ps(989, 'Ready?'), V(' '), ps(103, '(Enter means yes, n means no)'), V(': ')],
+      exitNote: () => [[V('  ', 'y'), ps(992, 'When Ubuntu shows a line that ends with $, type  exit  and press Enter to come back here.', 'y')]],
       // WSL's and Ubuntu's own lines (not in the repository): as the real PC printed them (Microsoft Store WSL
       // 3.0.1.0, Ubuntu 26.04), with the example user. After the password: "usermod: no changes", no sudo hint.
       wslDownload: () => [[X('Downloading: Ubuntu', null, 'WSL, as on the real PC')]],
@@ -213,47 +213,47 @@ export function texts(os) {
       ],
       // Ubuntu's shell starts in the Windows folder the PowerShell window was in (C:\Users\ana).
       ubuntuPrompt: () => prompt(`/mnt/c/Users/${user}`),
-      ubuntuReady: () => [psLine(999, 'Ubuntu is installed and has a user of its own.')],
+      ubuntuReady: () => [psLine(1005, 'Ubuntu is installed and has a user of its own.')],
       settings: () => [
-        ...psStep(1048, "Windows 4/6: Ubuntu's settings (systemd, curl)"),
-        psLine(1059, 'systemd is already turned on in /etc/wsl.conf.'),
-        psLine(1096, 'systemd runs in Ubuntu.'),
-        psLine(1099, 'curl, tar and the certificates for https are there.'),
+        ...psStep(1054, "Windows 4/6: Ubuntu's settings (systemd, curl)"),
+        psLine(1065, 'systemd is already turned on in /etc/wsl.conf.'),
+        psLine(1102, 'systemd runs in Ubuntu.'),
+        psLine(1105, 'curl, tar and the certificates for https are there.'),
       ],
       inner: () => [
-        ...psStep(1109, "Windows 5/6: the agent's installer, inside Ubuntu"),
-        psLine(1116, 'From here on it is the same installer as on Linux, with its own seven steps. Its questions are answered here.'),
+        ...psStep(1115, "Windows 5/6: the agent's installer, inside Ubuntu"),
+        psLine(1122, 'From here on it is the same installer as on Linux, with its own seven steps. Its questions are answered here.'),
       ],
       keepAlive: () => [
-        ...psStep(1143, 'Windows 6/6: keeping the agent running'),
-        psLine(1153, 'WSL stops Ubuntu a short while after its last window closes and does not start it with Windows.'),
-        psLine(1161, ['So a scheduled task of your Windows user is now there to keep it running: "', V('FoxLeague Agent (WSL)'), '" (started at ', V('logon and every 5 minutes'), ').']),
-        psLine(1162, 'It keeps Ubuntu up while you are logged in to Windows. The agent does not play while the PC is off or asleep.'),
-        psLine(1163, 'To see the task: Start, Task Scheduler, Task Scheduler Library. To remove it, type:'),
-        psLine(1164, ["  Unregister-ScheduledTask -TaskName '", V('FoxLeague Agent (WSL)'), "' -Confirm:$false"]),
-        psLine(1174, 'The task is running.'),
+        ...psStep(1149, 'Windows 6/6: keeping the agent running'),
+        psLine(1159, 'WSL stops Ubuntu a short while after its last window closes and does not start it with Windows.'),
+        psLine(1167, ['So a scheduled task of your Windows user is now there to keep it running: "', V('FoxLeague Agent (WSL)'), '" (started at ', V('logon and every 5 minutes'), ').']),
+        psLine(1168, 'It keeps Ubuntu up while you are logged in to Windows. The agent does not play while the PC is off or asleep.'),
+        psLine(1169, 'To see the task: Start, Task Scheduler, Task Scheduler Library. To remove it, type:'),
+        psLine(1170, ["  Unregister-ScheduledTask -TaskName '", V('FoxLeague Agent (WSL)'), "' -Confirm:$false"]),
+        psLine(1180, 'The task is running.'),
       ],
       done: () => [
-        ...psStep(1185, 'Done'),
-        psLine(1188, ['Dashboard   ', V(`http://localhost:${VALUES.port}`)]),
-        psLine(1190, 'The agent runs inside Ubuntu, not in Windows itself.'),
-        psLine(1191, ['Its folder, from Windows Explorer: ', V(`\\\\wsl$\\Ubuntu\\home\\${user}\\foxleague-agent`)]),
-        psLine(1192, 'Updates are one click in the dashboard (Update now).'),
-        psLine(1193, ['The commands the installer listed above are typed inside Ubuntu. To open it: wsl -d ', V('Ubuntu'), ' --cd ~']),
+        ...psStep(1191, 'Done'),
+        psLine(1194, ['Dashboard   ', V(`http://localhost:${VALUES.port}`)]),
+        psLine(1196, 'The agent runs inside Ubuntu, not in Windows itself.'),
+        psLine(1197, ['Its folder, from Windows Explorer: ', V(`\\\\wsl$\\Ubuntu\\home\\${user}\\foxleague-agent`)]),
+        psLine(1198, 'Updates are one click in the dashboard (Update now).'),
+        psLine(1199, ['The commands the installer listed above are typed inside Ubuntu. To open it: wsl -d ', V('Ubuntu'), ' --cd ~']),
       ],
       uninstall: () => [
-        ...psStep(1237, 'Removing what the Windows installer added'),
-        psLine(1251, ['Removed the scheduled task "', V('FoxLeague Agent (WSL)'), '". That is all this installer added to Windows.']),
-        psLine(1255, 'Stopped the hidden wsl.exe that the task had started: it kept Ubuntu running.'),
-        psLine(1266, 'The agent itself runs inside Ubuntu. Your folder and wallet words stay there either way.'),
+        ...psStep(1243, 'Removing what the Windows installer added'),
+        psLine(1257, ['Removed the scheduled task "', V('FoxLeague Agent (WSL)'), '". That is all this installer added to Windows.']),
+        psLine(1261, 'Stopped the hidden wsl.exe that the task had started: it kept Ubuntu running.'),
+        psLine(1272, 'The agent itself runs inside Ubuntu. Your folder and wallet words stay there either way.'),
       ],
-      uninstallAsk: () => [V('  '), ps(1267, 'Also stop the agent and remove its background service in Ubuntu?'), V(' '), ps(101, '(Enter means yes, n means no)'), V(': ')],
-      uninstallRun: () => [psLine(1287, ['Running ./install.sh --uninstall in ', V(ROOT), ' inside Ubuntu:'])],
+      uninstallAsk: () => [V('  '), ps(1273, 'Also stop the agent and remove its background service in Ubuntu?'), V(' '), ps(103, '(Enter means yes, n means no)'), V(': ')],
+      uninstallRun: () => [psLine(1293, ['Running ./install.sh --uninstall in ', V(ROOT), ' inside Ubuntu:'])],
       uninstallEnd: () => [
-        psLine(1290, 'Done: the agent is stopped and its background service in Ubuntu is removed.'),
-        psLine(1323, "WSL, Ubuntu and the line systemd=true in Ubuntu's /etc/wsl.conf are left as they are:"),
-        psLine(1324, 'other programs may use them.'),
-        psLine(1325, 'Ubuntu stops a short while after its last window closes.'),
+        psLine(1296, 'Done: the agent is stopped and its background service in Ubuntu is removed.'),
+        psLine(1329, "WSL, Ubuntu and the line systemd=true in Ubuntu's /etc/wsl.conf are left as they are:"),
+        psLine(1330, 'other programs may use them.'),
+        psLine(1331, 'Ubuntu stops a short while after its last window closes.'),
       ],
     },
   }
