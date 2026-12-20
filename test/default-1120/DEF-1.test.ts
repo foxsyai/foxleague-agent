@@ -73,8 +73,9 @@ test('DEF-1 a model saved in the dashboard without an effort keeps medium: the u
       store.setKv('strategist_model', kept)
       return strategistChoice(store, cfg, () => undefined)
     }
-    // Every model of the list, the default one too: medium, what it played before this version.
-    for (const model of Object.keys(MODELS)) assert.deepEqual(choose(model), { model, effort: 'medium' }, `${model} saved, no effort saved`)
+    // Every Claude model of the list, the default one too: medium, what it played before this version. A DeepSeek model
+    // runs a medium as its high, so that is what it says.
+    for (const model of Object.keys(MODELS)) assert.deepEqual(choose(model), { model, effort: model.startsWith('claude-') ? 'medium' : 'high' }, `${model} saved, no effort saved`)
     // A model that left the list runs its successor, still a model that was picked.
     for (const [old, next] of Object.entries(SUCCESSORS)) assert.deepEqual(choose(old), { model: next, effort: 'medium' }, `${old} saved, no effort saved`)
     // A saved id nobody knows is never used: the install plays the default pair, as one that picked nothing.
@@ -128,10 +129,11 @@ test('DEF-1 the password rule around the default: Sonnet, Opus and Fable from it
   }
   // A higher effort on the default model asks; a lower one is one click.
   for (const effort of EFFORTS) assert.equal(web.raisesAiSpend(def, pair(def.model, effort)), EFFORTS.indexOf(effort) > EFFORTS.indexOf(def.effort as Effort), `${def.model} at ${effort}`)
-  // The default itself never asks: picked again, or from any model of the list at its effort or above.
+  // The default itself never asks: picked again, or from any Claude model of the list at its effort or above. (From a
+  // DeepSeek model it asks: the dearer card of Haiku 5.5 is above the off-peak price of both.)
   assert.equal(web.allAgentsAiNeedsPassword(def, def, follower), false)
   assert.equal(web.agentAiNeedsPassword(def, def, []), false)
-  for (const model of Object.keys(MODELS)) {
+  for (const model of Object.keys(MODELS).filter(id => id.startsWith('claude-'))) {
     for (const effort of EFFORTS.slice(EFFORTS.indexOf(def.effort as Effort))) {
       assert.equal(web.raisesAiSpend(pair(model, effort), pair(def.model, def.effort)), false, `${model} at ${effort} to the default`)
     }

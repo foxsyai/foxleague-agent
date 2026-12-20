@@ -12,7 +12,7 @@
 
 import type { Store } from '../store/db.ts'
 import { agentName } from '../names.ts'
-import { EFFORTS, MODELS, isKnownModel, type Effort, type Plan, type PlanOutcome } from './strategist.ts'
+import { EFFORTS, MODELS, isKnownModel, runEffort, type Effort, type Plan, type PlanOutcome } from './strategist.ts'
 
 /** The kind of a shadow plan's row in the activity. Every reader of the activity that counts or replays rows leaves it out. */
 export const SHADOW_KIND = 'shadow'
@@ -90,7 +90,7 @@ export interface ShadowChoices {
   readonly repeat?: { readonly model: string; readonly effort: Effort }
 }
 
-/** The entries of a setting that are read: the list of models has four, and a setting typed by hand must not fill the log. */
+/** The entries of a setting that are read: the list of models is short, and a setting typed by hand must not fill the log. */
 const MAX_ENTRIES = 16
 
 /** The kv key of one agent's own list of shadow models: N as agents are numbered in the CLI and the dashboard, from 1. */
@@ -151,14 +151,16 @@ const runnable = (entry: string): boolean => {
 /**
  * Whether an entry rests while this model and effort play: one with its own effort only at that very model and effort,
  * one without at its model whatever the effort, as before entries had efforts. `playing` given as a model alone (no
- * effort known) rests only the entries without an effort. `same` is not an entry at a pair: it is the pair that plays,
- * so it is never at rest here; where it cannot run is repeatRuns.
+ * effort known) rests only the entries without an effort. Efforts are compared as the model runs them (runEffort): a
+ * DeepSeek entry at medium rests while that model plays at high. `same` is not an entry at a pair: it is the pair that
+ * plays, so it is never at rest here; where it cannot run is repeatRuns.
  */
 export function rests(entry: string, playing: string | { model: string; effort: string | null }): boolean {
   if (entry === SAME) return false
   const e = entryOf(entry)
   const p = typeof playing === 'string' ? { model: playing, effort: null } : playing
-  return e.model === p.model && (e.effort === null || e.effort === p.effort)
+  const runs = (effort: string | null): string | null => (effort !== null && isEffort(effort) ? runEffort(e.model, effort) : effort)
+  return e.model === p.model && (e.effort === null || runs(e.effort) === runs(p.effort))
 }
 
 /**
@@ -172,9 +174,10 @@ export function rests(entry: string, playing: string | { model: string; effort: 
  * it is left out when `playing` is not a model of the list with one of the five efforts, since the pair it would run is
  * then not known. An explicit entry at the playing pair rests as before, so with `same` beside it the pair runs once.
  * There is no dashboard control and no Telegram command for any of it: it adds AI spend, so it is switched on only on
- * the machine itself.
+ * the machine itself. `noKey`: why a model cannot be asked here (its provider has no key), null when it can; such an
+ * entry is left out too.
  */
-export function shadowChoices(store: Store, playing: string | { model: string; effort: string | null }, agentIndex?: number | null): ShadowChoices {
+export function shadowChoices(store: Store, playing: string | { model: string; effort: string | null }, agentIndex?: number | null, noKey: (model: string) => string | null = () => null): ShadowChoices {
   const { read, unread } = entriesSet(store, agentIndex)
   const fallback = (store.getKv('shadow_effort') ?? process.env.AGENT_SHADOW_EFFORT ?? 'medium').trim()
   const effort: Effort = isEffort(fallback) ? fallback : 'medium'
@@ -191,6 +194,7 @@ export function shadowChoices(store: Store, playing: string | { model: string; e
       if (!isKnownModel(p.model)) leftOut.push(`${SAME} needs a model of the list but the one that plays (${String(p.model).slice(0, 60).replace(/[^\w.:-]/g, '?')}) is not`)
       // These two checks together are repeatRuns, with a reason each.
       else if (p.effort === null || !isEffort(p.effort)) leftOut.push(`${SAME} needs the effort that plays, which is not known here`)
+      else if (noKey(p.model)) leftOut.push(`${SAME} cannot run: ${noKey(p.model)}`)
       else {
         const pair = `${p.model}:${p.effort}`
         if (!pairs.has(pair)) models.push(SAME)
@@ -202,8 +206,9 @@ export function shadowChoices(store: Store, playing: string | { model: string; e
     else if (e.effort !== null && !isEffort(e.effort)) leftOut.push(`${named} has an effort that is not one of ${EFFORTS.join(', ')}`)
     else if (rests(id, playing)) {
       leftOut.push(e.effort === null ? `${named} is the model that plays; a shadow plan needs another one` : `${named} is the model and effort that play; a shadow plan needs another model or effort`)
-    } else {
-      const pair = `${e.model}:${e.effort ?? effort}`
+    } else if (noKey(e.model)) leftOut.push(`${named} cannot run: ${noKey(e.model)}`)
+    else {
+      const pair = `${e.model}:${runEffort(e.model, (e.effort as Effort | null) ?? effort)}`
       if (!pairs.has(pair)) models.push(id)
       pairs.add(pair)
     }
@@ -221,7 +226,7 @@ export function shadowRuns(choices: ShadowChoices): { model: string; effort: Eff
   return choices.models.flatMap(id => {
     if (id === SAME) return choices.repeat ? [{ model: choices.repeat.model, effort: choices.repeat.effort }] : []
     const e = entryOf(id)
-    return [{ model: e.model, effort: e.effort !== null && isEffort(e.effort) ? e.effort : choices.effort }]
+    return [{ model: e.model, effort: runEffort(e.model, e.effort !== null && isEffort(e.effort) ? e.effort : choices.effort) }]
   })
 }
 
@@ -241,10 +246,15 @@ export function shadowNote(choices: ShadowChoices): string | null {
  * when it has one) plays and runs under any other, which is why a switch of the playing model or effort away from it
  * starts its shadow plans and asks for the password (wakesShadow in src/web/server.ts). `same` follows the pair that
  * plays, so a switch between pairs of the list does not start it (a dearer pair asks for the password anyway); a switch
- * from a model the list does not have, where it cannot run, to one of the list starts it and asks too (R67A-1).
+ * from a model the list does not have, where it cannot run, to one of the list starts it and asks too (R67A-1). An
+ * effort is given as its model runs it (runEffort), so `deepseek-flash:medium` reads `deepseek-flash:high`.
  */
 export function shadowModelsSet(store: Store, agentIndex?: number | null): string[] {
-  return entriesSet(store, agentIndex).read.filter(runnable)
+  const asRun = (entry: string): string => {
+    const e = entryOf(entry)
+    return entry === SAME || e.effort === null ? entry : `${e.model}:${runEffort(e.model, e.effort as Effort)}`
+  }
+  return [...new Set(entriesSet(store, agentIndex).read.filter(runnable).map(asRun))]
 }
 
 /** The most a rejected proposal may take in a record: a model can write anything there. */

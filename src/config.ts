@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { applySecretOverrides } from './store/secrets.ts'
 import { DEFAULT_AI } from './store/settings.ts'
+import type { AiKeys } from './strategist/providers.ts'
 
 /** MultiversX mainnet identifiers (docs/FOXLEAGUE-INTEGRATION.md section 1.2). */
 export const MAINNET = {
@@ -58,6 +59,8 @@ export interface Config {
   apiRps: number
   foxleagueRps: number
   anthropicApiKey: string | undefined
+  /** Needed only by the DeepSeek models; never sent anywhere else (strategist/providers.ts). */
+  deepseekApiKey?: string | undefined
   model: string
   telegramToken: string | undefined
   telegramChatId: string | undefined
@@ -77,6 +80,9 @@ export interface Config {
    */
   manualCheck?: boolean
 }
+
+/** The AI keys by provider: whatever asks a model takes them from here, never one key for all. */
+export const aiKeys = (cfg: Config): AiKeys => ({ anthropic: cfg.anthropicApiKey, deepseek: cfg.deepseekApiKey })
 
 function num(name: string, fallback: number): number {
   const raw = process.env[name]
@@ -114,6 +120,7 @@ export function loadConfig(): Config {
     apiRps: num('MVX_API_RPS', 1.8),
     foxleagueRps: num('FOXLEAGUE_RPS', 5),
     anthropicApiKey: process.env.ANTHROPIC_API_KEY?.trim() || undefined,
+    deepseekApiKey: process.env.DEEPSEEK_API_KEY?.trim() || undefined,
     // The default of a new install (Haiku 5.5 since the owner's decision of 2026-11-20, Sonnet 5.5 before: DEFAULT_AI). A
     // model that left the list is moved to its successor where the choice is read (strategistChoice), so the env file of
     // an older install still works.

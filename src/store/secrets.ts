@@ -7,6 +7,7 @@ import { join } from 'node:path'
 
 export const KEY_FIELDS = [
   { key: 'ANTHROPIC_API_KEY', label: 'Anthropic API key', secret: true },
+  { key: 'DEEPSEEK_API_KEY', label: 'DeepSeek API key', secret: true },
   { key: 'TELEGRAM_BOT_TOKEN', label: 'Telegram token', secret: true },
   { key: 'TELEGRAM_CHAT_ID', label: 'Telegram chat id', secret: false },
   { key: 'BINANCE_API_KEY', label: 'Binance API key', secret: true },
@@ -56,6 +57,9 @@ export function keyFormatError(key: KeyName, v: string): string | null {
   switch (key) {
     case 'ANTHROPIC_API_KEY':
       return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(v) ? null : 'expected sk-ant-…'
+    case 'DEEPSEEK_API_KEY':
+      // Anthropic's keys have the same beginning: one pasted here would otherwise be sent to DeepSeek.
+      return /^sk-(?!ant-)[A-Za-z0-9_-]{16,}$/.test(v) ? null : 'expected sk-… from platform.deepseek.com (sk-ant-… is an Anthropic key)'
     case 'TELEGRAM_BOT_TOKEN':
       return /^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(v) ? null : 'expected 123456789:AA… from BotFather'
     case 'TELEGRAM_CHAT_ID':

@@ -24,7 +24,7 @@ const REPO = resolve(import.meta.dirname, '..')
 const html = readFileSync(join(REPO, 'src/web/dashboard.html'), 'utf8')
 const { MODELS, Strategist, usd, strategistChoice, isKnownModel } = strategist
 type Price = [number, number, number]
-type Rates = { price: Price; long?: { over: number; price: Price } }
+type Rates = { price: Price; long?: { over: number; price: Price }; peak?: Price }
 const PRICES = (strategist as unknown as { PRICES: Record<string, Rates> }).PRICES
 const tokens = (input: number, output = 0, read = 0, write = 0) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: write, cache_creation: null })
 const usage = (u: object, iterations: object[] | null = null) => ({ ...u, iterations }) as unknown as Anthropic.Beta.BetaUsage
@@ -35,9 +35,9 @@ const priced = (model: string, u: Anthropic.Beta.BetaUsage) => {
   return { value, said }
 }
 
-test('LIST-1 the owner chooses among four models, from the least to the most capable', () => {
-  assert.deepEqual(Object.keys(MODELS), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
-  assert.deepEqual(Object.values(MODELS).map(m => m.label), ['Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2'])
+test('LIST-1 the owner chooses among four Claude models, from the least to the most capable, then the two of DeepSeek', () => {
+  assert.deepEqual(Object.keys(MODELS), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'deepseek-flash', 'deepseek-v4-pro'])
+  assert.deepEqual(Object.values(MODELS).map(m => m.label), ['Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2', 'DeepSeek Flash', 'DeepSeek V4 Pro'])
   for (const gone of ['claude-sonnet-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-opus-4-8', 'local', 'constructor', '']) assert.equal(isKnownModel(gone), false, gone)
 })
 
@@ -53,8 +53,8 @@ test('LIST-2 every model a request can be served by keeps its price: the four, a
     // 1M in, 1M out, 1M read from the cache and 1M written to the one-hour cache (twice the input price).
     assert.equal(priced(id, usage(tokens(1e6, 1e6, 1e6, 1e6))).value, price[0] + price[1] + price[2] + 2 * price[0], `${id}: what a request costs`)
   }
-  for (const id of Object.keys(MODELS)) assert.deepEqual({ price: MODELS[id]!.price, ...((MODELS[id] as Rates).long ? { long: (MODELS[id] as Rates).long } : {}) }, PRICES[id], `${id}: the list shows the price that is booked`)
-  assert.deepEqual(Object.keys(PRICES).sort(), ['claude-fable-5-1', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5'])
+  for (const id of Object.keys(MODELS)) assert.deepEqual({ price: MODELS[id]!.price, ...((MODELS[id] as Rates).long ? { long: (MODELS[id] as Rates).long } : {}), ...((MODELS[id] as Rates).peak ? { peak: (MODELS[id] as Rates).peak } : {}) }, PRICES[id], `${id}: the list shows the price that is booked`)
+  assert.deepEqual(Object.keys(PRICES).sort(), ['claude-fable-5-1', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5', 'deepseek-flash', 'deepseek-v4-pro'])
 })
 
 test('LIST-3 a fallback is booked at the price of the model that served it, also one that is not on the list', () => {
@@ -154,7 +154,8 @@ test('LIST-6 a new install plays on Haiku 5.5 (Sonnet 5.5 until DEF-1 of 2026-11
 
 test('LIST-7 the password rule over the list: a switch that can raise any price asks, a retired model counts as its successor', () => {
   const raises = (from: string, to: string, effort: [string, string] = ['medium', 'medium']) => web.raisesAiSpend({ model: from, effort: effort[0] }, { model: to, effort: effort[1] as 'medium' })
-  const order = Object.keys(MODELS)
+  // The Claude models, each dearer than the one before it (DeepSeek's two rate cards: test/deepseek/DS-4.test.ts).
+  const order = Object.keys(MODELS).filter(id => id.startsWith('claude-'))
   for (const [i, from] of order.entries()) {
     for (const [j, to] of order.entries()) assert.equal(raises(from, to), j > i, `${from} to ${to}: ${j > i ? 'dearer, the password' : 'one click'}`)
   }
@@ -235,7 +236,7 @@ test('LIST-9 the dashboard gets the four with their cards, and an install that s
     assert.ok(svc.store.activity(null, 10).some(r => r.kind === 'control' && /claude-opus-5 is no longer on the list: the strategist now runs its successor claude-opus-5-5/.test(r.summary)), 'the move is in the activity')
     const { instance } = await state()
     assert.equal(instance.model, 'claude-opus-5-5')
-    assert.deepEqual(instance.models.map(m => m.id), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
+    assert.deepEqual(instance.models.map(m => m.id), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'deepseek-flash', 'deepseek-v4-pro'])
     assert.deepEqual(instance.models[0], { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: [0.1, 0.5, 0.01], long: { over: 100_000, price: [0.5, 2.5, 0.05] }, cheapest: [0.1, 0.5, 0.01], dearest: [0.5, 2.5, 0.05] })
     assert.deepEqual(instance.models[1], { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: [2, 10, 0.1], cheapest: [2, 10, 0.1], dearest: [2, 10, 0.1] })
   } finally {
@@ -245,7 +246,7 @@ test('LIST-9 the dashboard gets the four with their cards, and an install that s
 
 test('LIST-10 the dashboard asks for the password by the server\'s rule, two cards included', () => {
   const models = Object.entries(MODELS).map(([id, m]) => {
-    const cards = [m.price, ...((m as Rates).long ? [(m as Rates).long!.price] : [])]
+    const cards = [m.price, ...((m as Rates).long ? [(m as Rates).long!.price] : []), ...((m as Rates).peak ? [(m as Rates).peak!] : [])]
     return { id, label: m.label, price: m.price, cheapest: [0, 1, 2].map(i => Math.min(...cards.map(c => c[i]!))), dearest: [0, 1, 2].map(i => Math.max(...cards.map(c => c[i]!))) }
   })
   const efforts = ['low', 'medium', 'high', 'xhigh', 'max']
