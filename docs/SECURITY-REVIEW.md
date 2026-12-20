@@ -3386,9 +3386,10 @@ Stays open:
 ## Security audit of the whole code (2026-12-20)
 
 A full audit of the code (Cloudflare's security-audit skill: read unit by unit, then across the units), run by
-contributors. A second model checked every finding on the code. Four are medium, the rest low; none is critical or high,
-and none was seen used. "Hardening" marks a weakness that needs another defect first. Each finding below has a test of its name in `test/audit-1220/` that fails on `main` at 45d40ff
-and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
+contributors. Every finding was checked a second time on the code. Four are medium, the rest low; none is critical or
+high, and none was seen used. "Hardening" marks a weakness that needs another defect first. Each row has a test of its
+name in `test/audit-1220/` that fails on `main` at 45d40ff and passes now. Fixes by Claude Opus 5.5. No existing test was
+changed.
 
 ### Money and the chain
 
@@ -3404,7 +3405,7 @@ and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
 | SEC-16 | low | An entry left the caps on FoxLeague's word that the team had left | It is credited once the contract holds nothing for the wallet; held or unread keeps counting. Shop refunds stay open |
 | SEC-17 | low | A live sync signed a second payload without checking its network fee again | A fee above the one checked and booked is refused before the signature |
 | SEC-20 | low | A sync's data field was checked only up to the endpoint's name, so a padded one raised the network fee far over the one booked | Every part is bounded and nothing may follow the last card; the payload prepared right before the signature may not cost more network fee than the one booked |
-| SEC-21 | low | A fusionMint burned three cards without a check of the new card FoxLeague announced | The preview must show the next rarity, the position chosen and each stat at least what the documented formula gives from the live stats. The signed bytes stay uncompared (open) |
+| SEC-21 | low (hardening) | A fusionMint burned three cards without a check of the new card FoxLeague announced | The preview must show the next rarity, the position chosen and each stat at least what the documented formula gives from the live stats. The signed bytes stay uncompared (open) |
 | SEC-22 | low | FOXSY and WEGLD came out of the list of every token in the wallet, which strangers can make too long to read, so paid actions stopped | FOXSY and WEGLD are read by token and the cards by collection; a failed read is unknown, never zero |
 | SEC-23 | low | The fingerprint of FoxLeague's settings counted keys but not their length, so one long key could exhaust the memory | Every path and value is counted before it is built; past 1,000,000 characters the answer is not judged |
 | SEC-24 | low | Two wallets of one player that sold a card back and forth moved the market price of its rarity, because each trading day counted once whoever traded: 7 fake sales at 40,000 outvoted 6 real ones at 11,000 | Within a window a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; the wallets are kept with each sale, and the sales already kept are read once more for them |
@@ -3417,11 +3418,11 @@ and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
 | SEC-31 | low | The previous plan came back as plain text ("your own words"), with any title the model had quoted in it | The previous plan sits in a frame of its own (`<<<PLAN`). The order of the request is unchanged |
 | SEC-32 | low | The manager chat wrote the team name as FoxLeague served it, next to the owner's strategy: a line break in it could write a false owner's message | The name goes through `txt()`, 20 characters at most. One that cannot be read says so, never "no team yet" |
 | SEC-33 | low | The digest printed served numbers without a type check: a text in one of 84 fields opened a line of its own, a false heading of the owner among them | A served number is printed only when it is one, else `unknown`. The flags of the registration line print as true, false or `?`. No value can start a line |
-| SEC-34 | low | `txt()` swapped only the ASCII double quote, so a title with a typographic one seemed to close its quotes and write the fields after it | Every kind of double quote, its look-alikes and doubled single quotes become an apostrophe |
+| SEC-34 | low (hardening) | `txt()` swapped only the ASCII double quote, so a title with a typographic one seemed to close its quotes and write the fields after it | Every kind of double quote, its look-alikes and doubled single quotes become an apostrophe |
 | SEC-35 | low | A FoxLeague refusal can quote a title another player wrote. The service log got it raw, so escape codes ran in the terminal that shows the log and a line break forged a log line | The log uses the filter Telegram uses (`printable`), and text that can quote a title stays on one line |
 | SEC-36 | low | `cli log`, `dry-run`, `simulate-as` and `plan` printed the same text raw to the owner's terminal | Every CLI output that can quote a title goes through the same filter. A result or an activity row other than a plan stays on one line |
-| SEC-37 | low | Links, @names and /commands in a title were tappable in the owner's chat: one tap on "/pause" pauses every agent | The parts of a message others can have written get a space after the slash, the @ or the dot. The bot's own commands and explorer links are unchanged |
-| SEC-38 | low | The check that a tournament title does not imitate FoxLeague was passed with look-alike letters, digits or a folded dot | The title is judged as it is read, look-alike digits and letters included. Letters of another alphabet are refused and accents are fine |
+| SEC-37 | low (hardening) | Links, @names and /commands in a title were tappable in the owner's chat: one tap on "/pause" pauses every agent | The parts of a message others can have written get a space after the slash, the @ or the dot. The bot's own commands and explorer links are unchanged |
+| SEC-38 | low (hardening) | The check that a tournament title does not imitate FoxLeague was passed with look-alike letters, digits or a folded dot | The title is judged as it is read, look-alike digits and letters included. Letters of another alphabet are refused and accents are fine |
 
 ### Sign-in, link and dashboard
 
@@ -3443,7 +3444,7 @@ and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
 | SEC-3 | low | `setup` wrote the recovery words into an existing `.env` in place, before its mode was narrowed: one made by hand and readable by others showed them | The words go into a new file of mode 600 that takes the place of the old one; a link stays a link and the owner stays the owner |
 | SEC-50 | medium | Two updates started from different processes wrote the same archive and the SHA-256 was computed on the bytes from the network. A release source could have foreign code unpacked and run | One update at a time from before the download, a file of its own for each download and a second hash on the disk right before the unpack |
 | SEC-51 | low | A release source could hide new versions by serving an old signed manifest: the agent said that it runs the newest version | The newest signed version offered is kept. A source that goes below it is reported to the owner once and at every check |
-| SEC-52 | low | The release tool signed whatever commit the local tag named, also one that nobody reviewed | The tag is resolved once, its commit must be on the main of origin and the tool names it before the passphrase |
+| SEC-52 | low (hardening) | The release tool signed whatever commit the local tag named, also one that nobody reviewed | The tag is resolved once, its commit must be on the main of origin and the tool names it before the passphrase |
 | SEC-53 | low | A fork's CI run for a pull request into another branch could turn the required status of main green | A fork's run counts only when every pull request from its branch is into main and was never moved there |
 | SEC-55 | low | The installer took any answer on `/healthz` for the agent's own dashboard, also one of another user of the machine that had taken the port, and opened the browser there | The installer looks at whose program listens on the port. Another user's is named with a warning and opens no browser; what cannot be seen is said, not confirmed |
 | SEC-56 | low (hardening) | A private copy of Node.js was kept as long as it was 22.18 or later, so a release that raises the pinned version for a security fix never reached an existing install | The copy is kept only when it is at least the pinned version |
