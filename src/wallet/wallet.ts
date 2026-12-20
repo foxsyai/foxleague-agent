@@ -3,7 +3,8 @@
 // team brings its own key instead (wallet/imported.ts). A secret key never leaves the wallet except to
 // sign, and the strategist never sees it.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, chownSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import {
   Address,
@@ -125,9 +126,27 @@ export function generateMnemonicInto(envFile: string): { created: boolean } {
     const line = `AGENT_MNEMONIC="${words}"\n`
     next = existing && !existing.endsWith('\n') ? `${existing}\n${line}` : existing + line
   }
-  writeFileSync(envFile, next, { mode: 0o600 })
-  chmodSync(envFile, 0o600)
+  replacePrivately(envFile, next)
   return { created: true }
+}
+
+/**
+ * Puts a new file of mode 600 in the place of `file`: an .env made by hand may be readable by others, and a write into it
+ * would show the words to whoever has it open before the mode is narrowed (audit 2026-12-20, SEC-3). A link stays a link
+ * and the owner stays the owner, so a service that runs as another user than the one at the terminal still reads it.
+ */
+function replacePrivately(file: string, content: string): void {
+  const before = existsSync(file) ? statSync(file) : null
+  const target = before ? realpathSync(file) : file
+  const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    writeFileSync(tmp, content, { mode: 0o600, flag: 'wx' })
+    if (before && before.uid !== process.getuid?.()) chownSync(tmp, before.uid, before.gid)
+    renameSync(tmp, target)
+  } catch (err) {
+    rmSync(tmp, { force: true })
+    throw err
+  }
 }
 
 /**
