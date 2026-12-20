@@ -897,11 +897,17 @@ export class Executor {
 
   // ---- live ----
 
-  /** The kill switch, a pause or a graceful stop while an action was being prepared stops it before the signature. */
-  /** Why nothing more may be signed or asked for this agent now (the kill switch, a pause, a stop), or null. */
+  /**
+   * Why nothing more may be signed or asked for this agent now (the kill switch, its removal, a pause, Back to dry run, a
+   * stop), or null. Only the live path asks: its action began live, so a row in dry run now means the owner took the
+   * right to sign back since (audit 2026-12-20, SEC-10). A row that is gone is no "not paused".
+   */
   private stopReason(agentIndex: number): string | null {
     if (this.d.store.killSwitch) return 'the kill switch was turned on'
-    if (this.d.store.agent(agentIndex)?.paused) return 'the agent was paused'
+    const row = this.d.store.agent(agentIndex)
+    if (!row) return 'the agent was removed'
+    if (row.paused) return 'the agent was paused'
+    if (row.dryRun) return 'the platform went back to dry run'
     if (this.d.stopping?.()) return 'the service is stopping (a restart or a deploy)'
     return null
   }
@@ -1437,7 +1443,7 @@ export class Executor {
         }
         let lost = 0
         for (let i = 0; !created; i++) {
-          // After the organizer payment nothing more is asked under the kill switch, a pause or a stop: a payment no create
+          // After the organizer payment nothing more is asked under the kill switch, a pause, dry run or a stop: a payment no create
           // uses is refunded by FoxLeague, a tournament with no seat keeps the deposit when unfilled (audit of PR #51, R52A-M2b).
           const stop = organizerHash ? this.stopReason(agent.index) : null
           if (stop) {

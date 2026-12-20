@@ -215,6 +215,8 @@ while one of them has no block for more than 60 s (100 rounds), while one cannot
 60 s ahead of the computer's clock, and says so ("the MultiversX network has produced no block since ... : nothing is
 signed, the next plan tries again"). The check runs in the executor before anything is booked or prepared (a dry run
 too) and once more right before each signature (`send`, the registration relay), where a refusal releases the booking.
+The kill switch, a pause, the agent's removal, Back to dry run and a stop of the service are read there too, right before
+each signature (`stopReason`, SEC-10).
 Right before a signature a status that could not be read is asked once more after 5 s (`HALT_REREAD_MS`, R80A-1): the
 seat of a created tournament is signed up to a minute after its organizer payment; one gateway blip there left the
 tournament without its seat. Never more than once and never for a block that is too old (a halt). An action that signs nothing (lineups, training, a casual game, a free seat) does not wait on the chain. FoxLeague's
