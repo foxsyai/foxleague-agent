@@ -11,7 +11,7 @@ import { accessSync, chmodSync, closeSync, constants, existsSync, mkdirSync, ope
 import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { RELEASE_NAME, UpdateError, parseVersion, type Manifest } from './release.ts'
+import { RELEASE_NAME, UpdateError, parseVersion, sha256File, type Manifest } from './release.ts'
 
 /** The folder of the code that is running (where package.json is). */
 export const CODE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -82,7 +82,7 @@ function currentUser(): string | null {
   }
 }
 
-/** A lock older than this was left by an update that was killed (preparing takes at most 15 minutes). */
+/** A lock older than this was left by an update that was killed (a download ends within 10 minutes, the rest within 20). */
 const LOCK_STALE_MS = 30 * 60_000
 /**
  * Whether a lock made at `mtimeMs` is held by an update that runs now: within LOCK_STALE_MS either side of the clock.
@@ -223,23 +223,11 @@ function plainLines(text: string): string[] {
 }
 
 /**
- * Unpacks a verified archive into versions/v<version> and has the new release prepare itself (its own
- * `install.sh --prepare`: Node, dependencies, the recovery words check, the launcher). Returns the folder's name.
- * Throws UpdateError when a step fails, or the file system's own error (a full disk, a folder that cannot be
- * written), and leaves nothing behind either way: no staging folder and no lock (R69A-1).
+ * Takes versions/update.lock, or throws UpdateError while another update holds it: one update at a time on an install,
+ * since the dashboard, Telegram and a terminal may all ask. The call that is returned releases it.
  */
-export async function stage(layout: Layout, manifest: Manifest, archive: string, o: { run?: Runner; env?: Record<string, string>; /** Left out: wslDistro(). */ wsl?: string | null } = {}): Promise<string> {
-  if (!layout.managed) throw new UpdateError('this install cannot update itself')
-  if (!parseVersion(manifest.version)) throw new UpdateError('the release has no plain version')
-  const exec = o.run ?? run
-  const env = o.env ?? childEnv(layout.root)
-  const versions = join(layout.root, 'versions')
-  const name = `v${manifest.version}`
-  const target = join(versions, name)
-  const staging = join(versions, `.staging-${name}`)
-  if (resolve(target) === resolve(layout.code)) throw new UpdateError('that release is the one already running')
-  // One update at a time on an install: the dashboard, Telegram and a terminal may all ask.
-  const lock = join(versions, 'update.lock')
+export function takeUpdateLock(layout: Layout): () => void {
+  const lock = join(layout.root, 'versions', 'update.lock')
   try {
     closeSync(openSync(lock, 'wx', 0o600))
   } catch {
@@ -252,7 +240,28 @@ export async function stage(layout: Layout, manifest: Manifest, archive: string,
     if (fresh) throw new UpdateError('another update is being installed right now')
     writeFileSync(lock, '', { mode: 0o600 }) // left by an update that was killed: taken over
   }
-  // From here the lock is this call's. Every way out releases it (R69A-1): a refusal, a file call that throws (a full
+  return () => rmSync(lock, { force: true })
+}
+
+/**
+ * Unpacks a verified archive into versions/v<version> and has the new release prepare itself (its own
+ * `install.sh --prepare`: Node, dependencies, the recovery words check, the launcher). Returns the folder's name.
+ * Throws UpdateError when a step fails, or the file system's own error (a full disk, a folder that cannot be
+ * written), and leaves nothing behind either way: no staging folder and no lock (R69A-1). The archive is hashed here
+ * once more, on the disk and right before it is unpacked: what was checked before is what came from the network (SEC-50).
+ */
+export async function stage(layout: Layout, manifest: Manifest, archive: string, o: { run?: Runner; env?: Record<string, string>; /** Left out: wslDistro(). */ wsl?: string | null; /** The caller holds the update lock, from before its download on. */ locked?: boolean } = {}): Promise<string> {
+  if (!layout.managed) throw new UpdateError('this install cannot update itself')
+  if (!parseVersion(manifest.version)) throw new UpdateError('the release has no plain version')
+  const exec = o.run ?? run
+  const env = o.env ?? childEnv(layout.root)
+  const versions = join(layout.root, 'versions')
+  const name = `v${manifest.version}`
+  const target = join(versions, name)
+  const staging = join(versions, `.staging-${name}`)
+  if (resolve(target) === resolve(layout.code)) throw new UpdateError('that release is the one already running')
+  const release = o.locked ? () => undefined : takeUpdateLock(layout)
+  // From here the lock is this call's or its caller's. Every way out releases it (R69A-1): a refusal, a file call that throws (a full
   // disk, a folder that cannot be written) and success alike. Before, a throw outside the refusals left it, and every
   // update for the next 30 minutes was refused as "another update is being installed right now".
   const clean = (): void => rmSync(staging, { recursive: true, force: true })
@@ -268,6 +277,7 @@ export async function stage(layout: Layout, manifest: Manifest, archive: string,
     const kinds = await exec('tar', ['-tvzf', archive], { cwd: versions, env, timeoutMs: 60_000 })
     if (kinds.code !== 0) return fail('the archive could not be read')
     if (!archiveOnlyFilesAndFolders(kinds.out)) return fail('the archive holds something that is not a plain file or folder (a link or a special file)')
+    if (sha256File(archive) !== manifest.sha256) return fail('the archive is not the one that was signed (its SHA-256 differs): it was refused')
     mkdirSync(staging, { recursive: true, mode: 0o700 })
     // In the C language whatever the owner's: tar's reason is read below.
     const unpack = await exec('tar', ['-xzf', archive, '-C', staging, '--strip-components=1'], { cwd: versions, env: { ...env, LC_ALL: 'C' }, timeoutMs: 120_000 })
@@ -302,7 +312,7 @@ export async function stage(layout: Layout, manifest: Manifest, archive: string,
     } catch (err) {
       console.error('the staging folder of the update could not be removed:', err)
     }
-    rmSync(lock, { force: true })
+    release()
   }
 }
 

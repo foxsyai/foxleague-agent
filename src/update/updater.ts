@@ -3,10 +3,11 @@
 // say how it went. It never installs by itself. The checks that decide what may be installed are in release.ts
 // (signature, version, archive) and install.ts (disk); this file only orders them.
 
-import { mkdirSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_SOURCE, UpdateError, archiveName, downloadArchive, fetchRelease, isNewer, type FetchLike, type Manifest } from './release.ts'
-import { activate, confirmStart, refreshLauncher, selfUpdateRefusal, stage, startNote, waitingRelease, type Layout, type Runner } from './install.ts'
+import { activate, confirmStart, refreshLauncher, selfUpdateRefusal, stage, startNote, takeUpdateLock, waitingRelease, type Layout, type Runner } from './install.ts'
 
 export const CHECK_EVERY_MS = 10 * 60_000
 /**
@@ -75,6 +76,47 @@ export interface UpdateView {
 const NO_SERVICE = 'No background service runs this agent, so nothing starts it again by itself'
 const KV_NOTIFIED = 'update_notified'
 const KV_LAST = 'update_last'
+
+/**
+ * Downloads, checks, prepares and switches to the release a verified manifest names. The install's update lock is held
+ * from before the download until the switch, and the archive goes into a file of this call's own: two updates started
+ * from different processes wrote the same file, so one could unpack what the other had put there (SEC-50).
+ */
+async function takeRelease(o: { layout: Layout; source: string; manifest: Manifest; dataDir: string; fetch?: FetchLike; run?: Runner; preparing(): void }): Promise<void> {
+  const release = takeUpdateLock(o.layout)
+  try {
+    const dir = join(o.dataDir, 'update')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    clearDownloads(dir)
+    const archive = join(dir, `${randomUUID()}-${archiveName(o.manifest.version)}`)
+    try {
+      await downloadArchive(o.source, o.manifest, archive, { fetch: o.fetch })
+      o.preparing()
+      activate(o.layout, await stage(o.layout, o.manifest, archive, { run: o.run, locked: true }))
+    } finally {
+      rmSync(archive, { force: true })
+    }
+  } finally {
+    release()
+  }
+}
+
+/**
+ * Removes the archives that updates which were killed left in the download folder; the update lock is held, so none is
+ * in use. An archive's name on anything but a plain file (a link, a folder) is not an update's doing: refused, not removed.
+ */
+function clearDownloads(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (!e.name.endsWith('.tar.gz')) continue
+    if (!e.isFile()) throw new UpdateError(`${join(dir, e.name)} is not a download of the agent (a link or a folder): look at it and remove it`)
+    try {
+      rmSync(join(dir, e.name), { force: true })
+    } catch (err) {
+      // It costs only room; a folder that may not be written to is told by the download that follows.
+      console.error('an old download could not be removed:', err)
+    }
+  }
+}
 
 export class Updater {
   private readonly d: UpdaterDeps
@@ -281,17 +323,11 @@ export class Updater {
   }
 
   private async install(version: string, by: string): Promise<void> {
-    const dir = join(this.d.dataDir, 'update')
-    const archive = join(dir, archiveName(version))
     try {
       // Asked again and verified again, for exactly the version the owner saw: nothing is taken from memory.
       const rel = await fetchRelease(this.source, this.d.keys, { fetch: this.d.fetch, version })
       if (!isNewer(rel.manifest.version, this.d.installed)) throw new UpdateError('that release is not newer than the running one')
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
-      await downloadArchive(this.source, rel.manifest, archive, { fetch: this.d.fetch })
-      this.state = 'preparing'
-      const name = await stage(this.d.layout, rel.manifest, archive, { run: this.d.run })
-      activate(this.d.layout, name)
+      await takeRelease({ layout: this.d.layout, source: this.source, manifest: rel.manifest, dataDir: this.d.dataDir, fetch: this.d.fetch, run: this.d.run, preparing: () => void (this.state = 'preparing') })
       if (!this.restarts) {
         // Nothing would start the agent again: it plays on with the release it runs, and its owner starts the new one.
         this.state = 'idle'
@@ -307,8 +343,6 @@ export class Updater {
       this.setLast('failed', version, message, err instanceof UpdateError && err.terminal)
       this.state = 'idle'
       this.d.notify(message)
-    } finally {
-      rmSync(archive, { force: true })
     }
   }
 }
@@ -325,16 +359,7 @@ export async function terminalUpdate(o: { layout: Layout; installed: string; key
   if (!isNewer(rel.manifest.version, o.installed)) return null
   o.say(`Version ${rel.manifest.version} is out (you run ${o.installed}); its signature is good.`)
   if (rel.manifest.notes.trim()) o.say(rel.manifest.notes.trim())
-  const dir = join(o.dataDir, 'update')
-  const archive = join(dir, archiveName(rel.manifest.version))
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  try {
-    o.say('Downloading it')
-    await downloadArchive(source, rel.manifest, archive, { fetch: o.fetch })
-    o.say('Preparing it next to the running version (Node.js and dependencies)')
-    activate(o.layout, await stage(o.layout, rel.manifest, archive, { run: o.run }))
-  } finally {
-    rmSync(archive, { force: true })
-  }
+  o.say('Downloading it')
+  await takeRelease({ layout: o.layout, source, manifest: rel.manifest, dataDir: o.dataDir, fetch: o.fetch, run: o.run, preparing: () => o.say('Preparing it next to the running version (Node.js and dependencies)') })
   return rel.manifest.version
 }
