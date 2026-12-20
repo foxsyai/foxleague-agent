@@ -353,6 +353,59 @@ test('R128A-2 a new API key drops the pending keep-alive: the next real call sta
   r.s.stopKeepAlive()
 })
 
+test('R128A-5 a request on its way when the owner saves a new API key arms no keep-alive: the next real call starts the chain under that key', async t => {
+  // Re-review of 5a1ec06 (low): setApiKey drops the pending keep-alives, but a plan or a keep-alive already on its way
+  // armed one when its answer came. With no real call in the next 50 minutes that keep-alive was the first request with
+  // the new key: it wrote the cache at twice the input price, the pair was given up and the owner was told so.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  t.mock.method(console, 'log', () => undefined)
+  type Client = { beta: { messages: { stream: (p: Sent) => { finalMessage: () => Promise<unknown> }; create: (p: Sent) => Promise<unknown> } } }
+  const usage: { keepAlive: Usage } = { keepAlive: { write: 90_000 } }
+  const r = recording(() => true, usage, 'claude-sonnet-5-5', 'medium')
+  const client = (r.s as unknown as { client: Client }).client
+  // setApiKey makes a new connection; the test keeps its recorder in its place (no request leaves this computer).
+  const newKey = () => {
+    r.s.setApiKey('another-test-key')
+    ;(r.s as unknown as { client: unknown }).client = client
+  }
+
+  // A plan whose answer comes only after the key was saved.
+  const stream = client.beta.messages.stream
+  let answerPlan!: () => void
+  const planHeld = new Promise<void>(res => { answerPlan = res })
+  client.beta.messages.stream = (p: Sent) => ({ finalMessage: async () => { await planHeld; return stream(p).finalMessage() } })
+  const asked = r.s.ask(snapshot(), 'one')
+  await settle()
+  newKey()
+  answerPlan()
+  await asked
+  t.mock.timers.tick(50 * 60_000)
+  await settle()
+  assert.equal(r.plain.length, 0, 'the plan on its way armed no keep-alive for the new key')
+  assert.deepEqual(r.told, [], 'nothing given up')
+
+  // A keep-alive whose answer comes after the key was saved arms no next one and gives nothing up.
+  client.beta.messages.stream = stream
+  usage.keepAlive = { read: 60_000 }
+  await r.s.ask(snapshot(), 'two')
+  const create = client.beta.messages.create
+  let answerKeepAlive!: () => void
+  const keepAliveHeld = new Promise<void>(res => { answerKeepAlive = res })
+  client.beta.messages.create = async (p: Sent) => { await keepAliveHeld; return create(p) }
+  t.mock.timers.tick(50 * 60_000)
+  await settle()
+  newKey()
+  answerKeepAlive()
+  await settle()
+  assert.equal(r.plain.length, 1, 'the keep-alive on its way was answered')
+  usage.keepAlive = { write: 90_000 }
+  t.mock.timers.tick(50 * 60_000)
+  await settle()
+  assert.equal(r.plain.length, 1, 'and armed no next one for the new key')
+  assert.deepEqual(r.told, [], 'nothing given up')
+  r.s.stopKeepAlive()
+})
+
 test('KEEP-9 a keep-alive whose timer fires late (the computer slept past the hour) is not sent: the cache is gone, nothing is refused', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const r = recording(() => true, { keepAlive: { write: 90_000 } }, 'claude-haiku-5-5', 'medium')

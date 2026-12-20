@@ -598,6 +598,8 @@ const keepAliveFailed = new Set<string>()
 
 export class Strategist {
   private client: Anthropic
+  /** Counts setApiKey: an answer to a request sent under an earlier key arms no keep-alive and gives nothing up (R128A-5). */
+  private keyEpoch = 0
   model: string
   effort: Effort
   /** Models whose API refused the fallbacks parameter: asked without it from then on. */
@@ -641,6 +643,7 @@ export class Strategist {
    */
   setApiKey(apiKey: string): void {
     this.client = new Anthropic({ apiKey, maxRetries: this.retries, timeout: 180_000 })
+    this.keyEpoch++
     this.stopKeepAlive()
   }
 
@@ -696,9 +699,11 @@ export class Strategist {
     // The cache is written or renewed when the request is processed, at its start: a long answer must not move it on.
     const sent = Date.now()
     const cached = this.cacheManual(model, effort, sent)
+    const epoch = this.keyEpoch
     const response = await this.create({ ...params, system: this.manualSystem(cached) }, cancel)
-    // Warm only when the cache really served or stored it (a request below the cache minimum does neither).
-    if (cached && ((response.usage?.cache_read_input_tokens ?? 0) > 0 || (response.usage?.cache_creation_input_tokens ?? 0) > 0)) this.armKeepAlive(model, effort, sent)
+    // Warm only when the cache really served or stored it (a request below the cache minimum does neither), under the
+    // key it was sent with: a key saved meanwhile starts its chain at its own next call (R128A-5).
+    if (cached && epoch === this.keyEpoch && ((response.usage?.cache_read_input_tokens ?? 0) > 0 || (response.usage?.cache_creation_input_tokens ?? 0) > 0)) this.armKeepAlive(model, effort, sent)
     return response
   }
 
@@ -767,6 +772,7 @@ export class Strategist {
    */
   private async keepAlive(model: string, effort: Effort): Promise<void> {
     const key = `${model}:${effort}`
+    let epoch = this.keyEpoch
     const giveUp = (why: string): void => {
       keepAliveFailed.add(key)
       this.say(`AI cost: the game manual's cache for ${MODELS[model]?.label ?? model} at ${effort} effort cannot be kept alive (${why}). Until the service restarts the manual is cached only when another call is due within the hour; other plans pay the plain input price for it.`)
@@ -774,6 +780,7 @@ export class Strategist {
     try {
       if (model !== this.model || keepAliveFailed.has(key) || !this.keepWarm?.(model, effort, keepHorizonMs(model))) return
       const sent = Date.now()
+      epoch = this.keyEpoch
       const response = await this.create({
         max_tokens: 0,
         thinking: { type: 'adaptive' },
@@ -792,6 +799,8 @@ export class Strategist {
       const read = response.usage?.cache_read_input_tokens ?? 0
       const written = response.usage?.cache_creation_input_tokens ?? 0
       console.log(`[${new Date().toISOString()}] cache keep-alive ${model} at ${effort}: read ${read}, written ${written}, $${cost.toFixed(4)}`)
+      // A key saved while it was on its way: the next real call starts the chain under that key (R128A-5).
+      if (epoch !== this.keyEpoch) return
       if (read > 0) this.armKeepAlive(model, effort, sent)
       else if (written > 0) giveUp(`a keep-alive wrote ${written} tokens instead of reading them`)
     } catch (err) {
@@ -799,7 +808,7 @@ export class Strategist {
       console.error(`[${new Date().toISOString()}] cache keep-alive ${model} at ${effort} failed (${message}): the cache is left to expire`)
       // A reached usage limit or an empty credit balance is a 400 too: the account stops every request, not the keep-alive
       // for what it is. The next plan that works starts the chain again (R128A-1).
-      if (err instanceof Anthropic.BadRequestError && !isModelAccountError(err)) giveUp(`the API refused the keep-alive: ${cut(message, 300)}`)
+      if (err instanceof Anthropic.BadRequestError && !isModelAccountError(err) && epoch === this.keyEpoch) giveUp(`the API refused the keep-alive: ${cut(message, 300)}`)
     }
   }
 
