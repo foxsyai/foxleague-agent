@@ -3582,6 +3582,30 @@ Stays open:
   place an env file of mode 644 and narrows it to 600 afterwards (B3 in `test/review-web.test.ts` pins it), where setup
   refuses such a file. The owner's decision.
 
+### After the pull request (#131)
+
+CI failed on pull request #131 (run 50675522229, Node.js 22.18) and the agent review of its head f3881e5 raised two
+lows in `deploy.sh`. Each has a test of its name that fails on f3881e5 and passes now on Node.js 22.18 and 22.22.0:
+CI131-1 fails only under Node.js 22.18, where the bug was. Fixes by Claude Opus 5.5. The fixtures `freshInstall` and
+`running` of `test/audit-1111/install-helpers.ts` and the private copies of INS-2, INS-U6, R2I-9, FRESH-4 and FRESH-12
+now use `privateNode`; the deploy tests of SEC-59 note chmod and still run the real one. No test was weakened.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| CI131-1 | low (tests only) | CI runs the tests on Node.js 22.18, the oldest one the agent supports: 86 of 2275 failed there and all passed on 22.22.0. Each ran the installer over a test install whose private Node.js was the Node.js of the tests. SEC-56 keeps a private copy only when it is at least the pinned v22.22.0, so on 22.18 the installer went to download Node.js, which no test reaches ("Node.js could not be downloaded from nodejs.org" or a SHA-256 that is not the pinned one). The installer was right; the fixtures were not | `privateNode` gives the test installs a private copy that runs the Node.js of the tests and says it is the pinned version when that one is older, as the copy an install downloaded would. The installers, the shipped files and CI's Node.js 22.18 are unchanged. SEC-56's own tests keep their copies that say the versions they test: an outdated copy is still downloaded again and a current one kept. `test/audit-1220/CI131-1.test.ts` fails on f3881e5 under Node.js 22.18 |
+| R131A-1 | low | R1220E-4 and SEC-59: the first step of `deploy.sh` made the code root:root and only took away go-w; the group read of the service user came in the third step, after npm and the copy. On a server deployed until now from a checkout made under umask 077 (files 600, folders 700) the service user could not read its code from the first step on. When npm then failed it stayed so ("the server runs what it ran") and the next restart ended in EACCES | `readable` is defined first and runs on the code folder in the first step. It takes the tree for root, takes away go-w and only then gives it to the group of the service user: in the first step the service user may still own the code and could give its group write again between a chmod and the chown that hands that group the code. The third step and the dependencies use the same `readable`. "R131A-1: code copied under umask 077 ..." in `test/audit-1220/SEC-59.test.ts` fails on f3881e5 |
+| R131A-2 | low | SEC-59: `install -d -o foxleague-agent -g foxleague-agent -m 700 /opt/foxleague-agent/.npm` follows a link to a folder. On a server set up before SEC-59 code running as the service user could leave `.npm` as a link to a folder of root (such as `/etc/systemd/system`), which the takeover deploy then gave to the service user. A link in the place of `app` was refused, one in the place of `.npm` was not | A link in the place of `.npm` stops the deploy as one in the place of `app` does, in the same words, before anything is copied or handed over. "R131A-2: a link in the place of npm's cache ..." in `test/audit-1220/SEC-59.test.ts` fails on f3881e5 |
+
+Read again and holding: the other names in `/opt/foxleague-agent` that the deploy acts on as root. `.deps-next` is
+removed with `rm -rf` (a link goes, not the folder it names) and made again; the work folders are new ones of
+`mktemp`. `docs/SERVER.md` says what a deploy does now.
+
+Stays open:
+- **The tests on an older Node.js (CI131-1).** Where the tests run on a Node.js older than the pin, the test installs
+  run that Node.js while it says it is the pinned one: a difference between the two versions themselves is not tested
+  there. A new test that runs `install.sh` over a private copy of its own needs `privateNode` (or a copy at the pin)
+  to pass on CI's Node.js 22.18.
+
 ## DeepSeek models next to Claude (2026-12-20)
 
 Two models of DeepSeek join the list the owner picks from, DeepSeek Flash and DeepSeek V4 Pro. The default does not
