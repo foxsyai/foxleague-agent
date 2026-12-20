@@ -8,7 +8,7 @@ import { whitelisted } from '../cex/binance.ts'
 import { DEFAULT_AI } from '../store/settings.ts'
 import { aiClient, keyGap, redactKeys } from '../strategist/providers.ts'
 import { MODELS, providerOf } from '../strategist/strategist.ts'
-import { rewriteInPlace, writeNewDurably, type EnvWriteIo } from '../util/env-file.ts'
+import { linkTarget, rewriteInPlace, writeNewDurably, type EnvWriteIo } from '../util/env-file.ts'
 
 export type { EnvWriteIo }
 
@@ -48,9 +48,11 @@ export function promptHidden(question: string): Promise<string> {
 
 /**
  * Sets KEY=value lines in an env file (mode 600), replacing existing ones. `backupDir` (the data directory) holds the
- * copy of the old file while it is rewritten in place, when its own directory refuses a new file.
+ * copy of the old file while it is rewritten in place, when its own directory refuses a new file. An env file that is
+ * a link stays one: the file it names is written, also one not made yet, as setup writes the words (R1220M-1).
  */
-export function setEnvValues(file: string, values: Record<string, string>, backupDir = resolve(process.env.AGENT_DATA_DIR ?? 'data'), io: EnvWriteIo = {}): void {
+export function setEnvValues(envFile: string, values: Record<string, string>, backupDir = resolve(process.env.AGENT_DATA_DIR ?? 'data'), io: EnvWriteIo = {}): void {
+  const file = linkTarget(envFile)
   let text = existsSync(file) ? readFileSync(file, 'utf8') : ''
   for (const [k, v] of Object.entries(values)) {
     if (!/^[A-Z0-9_]+$/.test(k)) throw new Error(`bad key ${k}`)

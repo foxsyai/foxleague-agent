@@ -1,9 +1,29 @@
-// Writing the env file that holds the recovery words: a new file synced to disk and the rewrite in place for a folder
-// that takes no new file (a server built by deploy/bootstrap.sh). setEnvValues (src/setup/keys.ts) and the words of
-// setup (src/wallet/wallet.ts, R1220D-1) both use it.
+// Writing the env file that holds the recovery words: a new file synced to disk, the rewrite in place for a folder
+// that takes no new file (a server built by deploy/bootstrap.sh) and the file a linked env file names. setEnvValues
+// (src/setup/keys.ts) and the words of setup (src/wallet/wallet.ts, R1220D-1) both use it.
 
-import { chmodSync, closeSync, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, closeSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, writeSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+
+/**
+ * The file `file` names: the file itself or the one its links lead to, also one a link names that is not made yet
+ * (R1220D-5: the link stays and that file is made). The words of setup and every key setEnvValues saves go there
+ * (R1220M-1).
+ */
+export function linkTarget(file: string): string {
+  let at = file
+  for (let links = 0; links < 40; links++) {
+    let link: boolean
+    try {
+      link = lstatSync(at).isSymbolicLink()
+    } catch {
+      return at // nothing there yet: made where the last link points
+    }
+    if (!link) return realpathSync(at)
+    at = resolve(dirname(at), readlinkSync(at))
+  }
+  throw new Error(`${file}: too many links in a row`)
+}
 
 /** The write that puts new content into an open env file and the mode change after it (a test passes failing ones). */
 export interface EnvWriteIo {

@@ -4,7 +4,7 @@
 // sign, and the strategist never sees it.
 
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, existsSync, fchownSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fchownSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import {
   Address,
@@ -18,7 +18,7 @@ import {
   type UserSecretKey,
 } from '@multiversx/sdk-core'
 import { agentName } from '../names.ts'
-import { rewriteInPlace } from '../util/env-file.ts'
+import { linkTarget, rewriteInPlace } from '../util/env-file.ts'
 
 export interface AgentWallet {
   index: number
@@ -171,25 +171,6 @@ function replacePrivately(file: string, content: string): void {
     rmSync(tmp, { force: true })
     throw err
   }
-}
-
-/**
- * The file `file` names: the file itself or the one its links lead to, also one a link names that is not made yet
- * (R1220D-5: the link stays and that file is made).
- */
-function linkTarget(file: string): string {
-  let at = file
-  for (let links = 0; links < 40; links++) {
-    let link: boolean
-    try {
-      link = lstatSync(at).isSymbolicLink()
-    } catch {
-      return at // nothing there yet: made where the last link points
-    }
-    if (!link) return realpathSync(at)
-    at = resolve(dirname(at), readlinkSync(at))
-  }
-  throw new Error(`${file}: too many links in a row`)
 }
 
 /**

@@ -3552,6 +3552,36 @@ Stays open:
 - **The fork branch rule (SEC-53, R1220E-3).** A contributor still sees only a check that waits. A posted status would
   be a change of `.github/`, checked by hand.
 
+### The fixes and the DeepSeek path (after the merge of PR #128 and PR #129)
+
+The security branch took `main` at 37e2067 (PR #128, the manual's cache kept alive) and PR #129 (DeepSeek Flash and
+DeepSeek V4 Pro with a key of their own, `DEEPSEEK_API_KEY`) by a merge, so 7452667 and the commits after it keep their
+hashes. Every fix above that touches the AI keys, the env file, the logs and error text, the request and its frames, the
+Telegram text, the CLI key prompts or the strategist was read again against the DeepSeek path. One gap, with a test of
+its name in `test/audit-1220/` that fails on the merge and passes now. Fix by Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| R1220M-1 | low | SEC-3 and R1220D-5 keep a linked `.env` a link only for the words of setup. `configure-deepseek` (PR #129) writes `DEEPSEEK_API_KEY` through `setEnvValues`, as `configure` and `set-web-password` write theirs: its new file was renamed over the link, so the words stood in a second file and the file the link named never got the key | `setEnvValues` writes the file the link names (also one not made yet) and the link stays. `linkTarget` moved from `src/wallet/wallet.ts` to `src/util/env-file.ts`, where both writers of the env file take it |
+
+Read again and already holding on the DeepSeek path: the frames of SEC-30, SEC-31 and SEC-32 and the text rules of
+SEC-33 and SEC-34 (a DeepSeek request carries the same rendered words as a Claude one); `printable` of SEC-35 and SEC-36
+(the log lines and CLI output the DeepSeek path adds go through `notify`, `report` or `print`); `untappable` of SEC-37
+(a plan, `/ask`, `/plan`, `/log` and a chat reply, whichever model wrote it); the allowances of SEC-47 and R1220C-2
+(they count calls, whichever provider answers); the new mode-600 file of SEC-3 and the rewrite in place of R1220D-1
+(`setEnvValues` makes both for the DeepSeek key); the environment an update hands on (`childEnv` passes no key of
+either provider). No fix of the audit takes the Anthropic key out of a text: taking both keys out of errors is PR
+#129's own (`redactKeys`, DS-8). The comment on the SEC-47 allowances now names the provider's own limit, not only
+Anthropic's.
+
+Stays open:
+- **The owner of the env file (SEC-3).** `setEnvValues` keeps the link, not the owner: root that saves a key with
+  `configure` or `configure-deepseek` leaves a file of root's that a service of another user cannot read. setup keeps
+  the owner. A server built by `bootstrap.sh` does not meet it: `agentctl.sh` runs as the service user.
+- **A file others may read (SEC-3, R1220D-1).** Where the folder takes no new file, `setEnvValues` still rewrites in
+  place an env file of mode 644 and narrows it to 600 afterwards (B3 in `test/review-web.test.ts` pins it), where setup
+  refuses such a file. The owner's decision.
+
 ## DeepSeek models next to Claude (2026-12-20)
 
 Two models of DeepSeek join the list the owner picks from, DeepSeek Flash and DeepSeek V4 Pro. The default does not
