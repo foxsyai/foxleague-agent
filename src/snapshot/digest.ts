@@ -18,10 +18,13 @@ import type { PrizeSplit, ShopStatus, Tournament } from '../foxleague/types.ts'
 
 /**
  * What reads as a double quote after asSeen: the ASCII one, the typographic ones, guillemets, the marks of other scripts
- * and their look-alikes, and two or more single quotes or primes in a row (asSeen writes a double prime as two). A list
- * made by hand: Unicode names no class for "looks like a double quote". One single quote stays as it is.
+ * and their look-alikes, and two or more single quotes, primes, accents or apostrophe-like letters in a row (asSeen
+ * writes a double prime as two and an acute accent as a space and a combining one; R1220B-3 added U+2760, U+05F2, U+02F6
+ * and the doubled grave and acute accents, modifier accents, turned and reversed commas, Hebrew geresh, saltillos and
+ * heavy comma ornaments). A list made by hand and partial: Unicode names no class for "looks like a double quote", and
+ * the frame is the real guard. One single quote stays as it is.
  */
-const DOUBLE_QUOTES = /["\u201c-\u201f\u00ab\u00bb\u301d-\u301f\u3003\u2e42\u275d\u275e\u{1f676}-\u{1f678}\u02ba\u02ee\u05f4]| \u030b|['\u2018-\u201b\u2032\u2035\u02b9\u02bc]{2,}/gu
+const DOUBLE_QUOTES = /["\u201c-\u201f\u00ab\u00bb\u301d-\u301f\u3003\u2e42\u275d\u275e\u2760\u{1f676}-\u{1f678}\u02ba\u02ee\u02f6\u05f2\u05f4]| \u030b|(?: \u0301){2,}|['`\u00b4\u2018-\u201b\u2032\u2035\u02b9\u02bb\u02bc\u02bd\u02c8\u02ca\u02cb\u05f3\ua78b\ua78c\u275b\u275c\u275f]{2,}/gu
 
 /**
  * Text written by other players or servers (titles, team, card and listing names, error messages) as
