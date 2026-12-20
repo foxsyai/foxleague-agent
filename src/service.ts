@@ -546,7 +546,8 @@ export class Service {
     this.executor = new Executor({
       cfg, chain: this.chain, fox: this.fox, store: this.store,
       notify: (i, text, result) => {
-        const said = result ? resultText(i, result) : foreign(text)
+        // A result without its words (none from the executor): the text as a whole, its own link too, has nothing to tap.
+        const said = typeof result?.summary === 'string' ? resultText(i, result) : foreign(text)
         return this.loud.has(i) || urgentResult(result) ? this.notify(said) : this.report(said)
       },
       // A graceful stop: an action still being prepared signs nothing (one already sent finishes and is booked).
@@ -2595,7 +2596,7 @@ export class Service {
 
 /** An action's result as the owner reads it: what FoxLeague answered can quote another player's title, so it stays on its line and has nothing to tap (SEC-35, SEC-37). */
 function resultText(index: number, r: ExecutionResult): string {
-  return formatResult(index, { ...r, summary: foreign(r.summary), reason: foreign(r.reason) })
+  return formatResult(index, { ...r, summary: foreign(r.summary), reason: foreign(r.reason ?? '') })
 }
 
 /** One line naming the retired agents for /status and the start message (empty without any). */
