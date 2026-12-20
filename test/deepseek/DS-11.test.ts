@@ -5,6 +5,8 @@
 // keeps its keep-alive as PR #128 says; the DeepSeek agents' plans never count toward its horizon.
 // DS-11 failed on d89593a (PR #129 rebased onto PR #128, before this fix): every DeepSeek plan asked the schedule and
 // started a keep-alive to DeepSeek; a DeepSeek key saved in the dashboard ended the Claude keep-alive.
+// The fourth case came with R128A-5 (a Claude answer under an earlier key arms nothing): it failed while setApiKey
+// counted a DeepSeek key as a new key too.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -183,4 +185,46 @@ test('DS-11 the plans of DeepSeek agents never count toward a Claude pair\'s hor
   } finally {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('DS-11 a DeepSeek key saved while a Claude plan is on its way leaves that plan its keep-alive; a new Anthropic key does not (R128A-5)', async t => {
+  t.mock.method(console, 'log', () => undefined)
+  t.mock.method(console, 'error', () => undefined)
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-21T12:00:00Z') })
+  // The plan's answer waits until the test lets it go, so a key can be saved while the request is on its way.
+  let gate: Promise<void> | null = null
+  await wire(async r => {
+    if (gate && body(r).max_tokens > 0) await gate
+    return answer(r)
+  }, async sent => {
+    const onItsWay = async (provider: 'anthropic' | 'deepseek', key: string): Promise<Strategist> => {
+      const s = new Strategist({ anthropic: CLAUDE_KEY, deepseek: DEEP_KEY }, HAIKU, 'high', () => true)
+      let release!: () => void
+      gate = new Promise<void>(res => (release = res))
+      const before = sent.length
+      const plan = s.plan(planInput())
+      while (sent.length === before) await new Promise(res => setImmediate(res))
+      assert.ok(breakpoint(sent.at(-1)!), 'the plan carries the breakpoint and writes the cache')
+      s.setApiKey(key, provider)
+      release()
+      await plan
+      gate = null
+      return s
+    }
+
+    const deep = await onItsWay('deepseek', DEEP_KEY_2)
+    t.mock.timers.tick(50 * MIN)
+    await settle()
+    assert.equal(keepAlives(sent, ANTHROPIC).length, 1, 'a DeepSeek key saved meanwhile: the Claude plan keeps its keep-alive')
+    assert.equal(keepAlives(sent, ANTHROPIC)[0]!.headers['x-api-key'], CLAUDE_KEY)
+    deep.stopKeepAlive()
+
+    // A new Anthropic key saved meanwhile: the answer arms nothing, the next real call starts the chain (R128A-5).
+    const claude = await onItsWay('anthropic', CLAUDE_KEY_2)
+    t.mock.timers.tick(50 * MIN)
+    await settle()
+    assert.equal(keepAlives(sent, ANTHROPIC).length, 1, 'no keep-alive after a new Anthropic key')
+    assert.deepEqual(keepAlives(sent, DEEPSEEK), [])
+    claude.stopKeepAlive()
+  })
 })

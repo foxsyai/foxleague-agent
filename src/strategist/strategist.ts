@@ -696,7 +696,10 @@ export class Strategist {
   private client: Anthropic | null
   private provider: Provider
   private readonly keys: AiKeys
-  /** Counts setApiKey: an answer to a request sent under an earlier key arms no keep-alive and gives nothing up (R128A-5). */
+  /**
+   * Counts the Anthropic keys setApiKey was given: an answer to a request sent under an earlier key arms no keep-alive and
+   * gives nothing up (R128A-5). A DeepSeek key does not count (DS-11).
+   */
   private keyEpoch = 0
   model: string
   effort: Effort
@@ -744,14 +747,15 @@ export class Strategist {
    * A new key from the admin panel, used from the next call: the key of `provider`, by default this model's. Its pending
    * keep-alives are dropped: the key can belong to another workspace, which holds no cache of the manual, so a
    * keep-alive would write it there and give the pair up; the next real call starts the chain under the new key
-   * (R128A-2). Only a new Anthropic key does that: the cache kept alive is Anthropic's and a DeepSeek key has no say
-   * over it (DS-11).
+   * (R128A-2). An answer to a request sent before it arms none either (R128A-5). Only a new Anthropic key does that:
+   * the cache kept alive is Anthropic's and a DeepSeek key has no say over it (DS-11).
    */
   setApiKey(apiKey: string, provider: Provider = this.provider): void {
     this.keys[provider] = apiKey
     if (provider === this.provider) this.client = this.connect()
+    if (provider !== 'anthropic') return
     this.keyEpoch++
-    if (provider === 'anthropic') this.stopKeepAlive()
+    this.stopKeepAlive()
   }
 
   /** Takes effect from the next call (the web UI's model and effort picker). Another provider's model gets its own connection. */
