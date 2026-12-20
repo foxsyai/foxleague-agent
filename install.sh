@@ -202,6 +202,9 @@ live_default() {
 # package.json "engines" names the same range.
 NODE_RULE='const [a,b]=process.versions.node.split(".").map(Number);process.exit((a===22&&b>=18)||(a===24&&b>=2)||a>24?0:1)'
 node_ok() { [ -x "$1" ] && "$1" -e "$NODE_RULE" 2>/dev/null; }
+# The private copy must also be at least NODE_VERSION: a release raises that for a fix in Node.js itself, and a copy
+# that only had to be in the range above was never replaced (SEC-56).
+node_current() { node_ok "$1" && "$1" -e 'const n=v=>v.split(".").map(Number),a=n(process.versions.node),b=n(process.argv[1]);for(const i of [0,1,2])if(a[i]!==b[i])process.exit(a[i]>b[i]?0:1)' "${NODE_VERSION#v}" 2>/dev/null; }
 # The SHA-256 of the four archives of NODE_VERSION, read from https://nodejs.org/dist/v22.22.0/SHASUMS256.txt on
 # 2026-11-11. They are written here and not fetched with the download: a checksum list from the server that
 # serves the archive proves nothing when that server, or the way to it, hands out another program.
@@ -226,10 +229,11 @@ put_file() { # put_file <dest> <mode> ; content on stdin
 ensure_node() {
   local sys
   sys=$(command -v node 2>/dev/null || true)
-  if node_ok "$ROOT/.node/bin/node"; then
+  if node_current "$ROOT/.node/bin/node"; then
     NODE="$ROOT/.node/bin/node"
-  elif [ -n "$sys" ] && node_ok "$sys" && [ -x "$(dirname "$sys")/npm" ]; then
-    # Only with npm beside it: some systems package npm apart, and the dependencies are installed with it.
+  elif ! node_ok "$ROOT/.node/bin/node" && [ -n "$sys" ] && node_ok "$sys" && [ -x "$(dirname "$sys")/npm" ]; then
+    # Only with npm beside it: some systems package npm apart, and the dependencies are installed with it. Not in place
+    # of an outdated private copy: an update finds that very copy on its PATH.
     NODE=$sys
   else
     info "Downloading Node.js $NODE_VERSION (a private copy, nothing is installed system-wide)"

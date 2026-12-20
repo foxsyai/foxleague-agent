@@ -90,6 +90,9 @@ the newer version added are then not applied.
 - **`install.sh --prepare` touches only the new release's own folder and Node.js.** It is run by the old release
   before the switch, without the agent's keys in its environment: it never writes to the running release, the
   database or the service, and it has 15 minutes.
+- **A fix in Node.js itself reaches installed agents with a release that raises `NODE_VERSION`** in `install.sh`
+  (with its four SHA-256 values) and in `deploy/bootstrap.sh`. The install's private copy is replaced when it is older
+  than that and kept when it is the same or newer (SEC-56). A Node.js of the owner's own system is theirs to update.
 - **The service definition is not rewritten by an update.** The systemd unit and the macOS launch agent are written
   by the guided installer only. A release that needs a changed one says so in its notes (run `./install.sh` again).
   One exception, in a terminal only: `./install.sh --update` takes the line `RestrictSUIDSGID=true`, which the
