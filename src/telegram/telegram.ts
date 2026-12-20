@@ -221,15 +221,23 @@ export function forTelegram(text: string): string {
 
 /**
  * Text with nothing Telegram makes tappable: a space after the slash of a `/command` and of `https://`, after the `@`
- * of a name and after the dot of an address (evil. com, 203. 0.113.7). In a message of the owner's own bot a tap on
- * "/pause" in a rival's title would pause every agent, and a link there would look like the agent's (SEC-37). Only for
- * the part of a message others can have written: the bot's own commands and links go out as they are.
+ * of a name and after the dot of an address (evil. com, 203. 0.113.7). In a message of the owner's own Telegram account
+ * for the agent a tap on "/pause" in a rival's title would pause every agent, and a link there would look like the
+ * agent's (SEC-37). Only for the part of a message others can have written: the agent's own commands and links go out
+ * as they are.
+ *
+ * Telegram's own code (tdlib, "remove vertical lines") takes U+030A, U+0333 and U+033F out of a message before it
+ * looks for links, so a mark between the `@` or the dot and the name would vanish there and leave it tappable. Those
+ * three are dropped here first (a letter that has a composed form keeps its ring: NFC) and the space goes in before any
+ * mark, so the text is safe whether Telegram drops them or not (R1220B-2).
  */
 export function untappable(text: string): string {
   return text
+    .normalize('NFC')
+    .replace(/[\u030a\u0333\u033f]/g, '')
     .replace(/(?<![A-Za-z0-9])\/(?=[^\s/])/g, '/ ')
-    .replace(/@(?=\w)/g, '@ ')
-    .replace(/\.(?=\p{L}[\p{L}\p{M}\p{N}-]|\d+\.\d+\.\d)/gu, '. ')
+    .replace(/@(?=\p{M}*\w)/gu, '@ ')
+    .replace(/\.(?=\p{M}*(?:\p{L}[\p{L}\p{M}\p{N}-]|\d+\.\d+\.\d))/gu, '. ')
 }
 
 /** What FoxLeague answered or served, which can quote a title another player wrote, as a part of a message to the owner. */

@@ -1,6 +1,6 @@
 // SEC-37 (audit 2026-12-20): a title another player wrote reached the owner's chat with its links, @names and
-// /commands as Telegram makes them tappable: a lure in a message of the owner's own bot, and one tap on "/pause" in a
-// title pauses every agent. The bot's own commands and its explorer links stay tappable.
+// /commands as Telegram makes them tappable: a lure in a message of the agent's Telegram account, and one tap on "/pause" in a
+// title pauses every agent. The agent's own commands and its explorer links stay tappable.
 
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -38,7 +38,7 @@ const svc = new Service({
 svc.ensureAgents()
 svc.store.setKv('telegram_updates', 'all')
 
-/** What Telegram's sendMessage receives while `run` runs, until `n` messages came (each with a bot of its own: no pause between them). */
+/** What Telegram's sendMessage receives while `run` runs, until `n` messages came (each with a Telegram account of its own: no pause between them). */
 async function sent(n: number, run: () => unknown, updates: unknown[] = []): Promise<string[]> {
   const out: string[] = []
   const real = globalThis.fetch
@@ -66,7 +66,7 @@ async function sent(n: number, run: () => unknown, updates: unknown[] = []): Pro
   }
 }
 
-/** The bot's answer to what the owner types. */
+/** The agent's answer to what the owner types. */
 const answer = async (text: string): Promise<string> =>
   (await sent(1, () => undefined, [{ update_id: 7, message: { chat: { id: 42 }, from: { id: 42 }, date: Math.floor(Date.now() / 1000), text } }]))[0] ?? ''
 
@@ -157,7 +157,7 @@ test('SEC-37: a plan, /plan, /ask and the manager that repeat the title have not
   assert.deepEqual(tappable(manager), [], manager)
 })
 
-test("SEC-37: the bot's own commands stay tappable and ordinary words stay as written", async () => {
+test("SEC-37: the agent's own commands stay tappable and ordinary words stay as written", async () => {
   const help = await answer('/help')
   for (const c of ['/status', '/pause', '/resume', '/kill', '/upgrade']) assert.ok(tappable(help).includes(c), `${c} in /help`)
   const { untappable } = await import('../../src/telegram/telegram.ts')
