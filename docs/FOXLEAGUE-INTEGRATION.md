@@ -355,6 +355,7 @@ Public (`backend/src/routes/leaderboard.rs:17`, `:437-477`). Returns `UserPublic
 | `team_name`, `badge` | **`team_name` null means not registered** (`frontend/src/App.tsx:304-313`) |
 | `verified`, `tournament_wins`, `active_title`, `player_count` | Checkmark, titles, roster size |
 | `is_developer`, `developer_team_name` | Developer-mode team, if any |
+| `best_xi_ovr` | The team's best XI OVR, one decimal (the average OVR of its best eleven, chosen from every card it owns, listed ones too); null when FoxLeague's own read of it failed (`leaderboard.rs:677` at 157c5e2af). The agent reads a rival's strength never under it (`rivalStrength` in `src/foxleague/api.ts`, SEC-1); null leaves the roster alone |
 
 Errors: `User not found` (no login yet), `DB error`.
 
