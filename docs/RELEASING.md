@@ -35,9 +35,10 @@ install line again, which brings the code that pins a new key. Keep the backup.
 4. **The notes.** Write a file, for example `notes.txt`, that says in plain words what is new: at most 1,500
    characters, no em dashes, nothing only a developer understands. Every owner reads them in the dashboard and on
    Telegram before they update.
-5. **Build and sign.** `node scripts/release/release.ts build X.Y.Z --notes notes.txt`. It packs the tag exactly as
-   git holds it (the website's sources stay out), writes the manifest, asks for the passphrase and signs. The three
-   files are in `dist/release/vX.Y.Z/`, a folder git ignores.
+5. **Build and sign.** `node scripts/release/release.ts build X.Y.Z --notes notes.txt`. It names the commit of the
+   tag, which must be on the `main` of `origin`: check that it is the one of step 3 before you type the passphrase.
+   It packs that commit exactly as git holds it (the website's sources stay out), writes the manifest and signs. The
+   three files are in `dist/release/vX.Y.Z/`, a folder git ignores.
 6. **Publish.** Run the `gh release create vX.Y.Z ...` line the tool prints, with exactly the three files it names:
    `foxleague-agent-vX.Y.Z.tar.gz`, `release.json` and `release.json.sig`. Publish it as the latest release, not
    as a draft or a pre-release: the installer and the agents read `releases/latest/download/`.
@@ -53,7 +54,7 @@ From the moment of step 6 every running agent sees the release within about 10 m
 |---|---|
 | A version that is not plain `major.minor.patch` | Agents compare versions as three numbers; anything else is never newer. |
 | Notes that are empty or longer than 1,500 characters | They are shown to every owner, and an agent refuses a manifest with longer notes. |
-| A tag `vX.Y.Z` that does not exist, or whose `package.json` holds another version | The archive is the tag, and an agent refuses an archive whose version differs from its manifest. |
+| A tag `vX.Y.Z` that does not exist, whose commit is not on the `main` of `origin` or whose `package.json` holds another version | The archive is the tag's commit. Anybody who may push can make a tag and only `main` holds reviewed code. An agent refuses an archive whose version differs from its manifest. |
 | A tag that pins no key in `src/update/keys.ts` | Agents on that release could never update again. |
 | An archive larger than 64 MB | Agents refuse a larger one. |
 | A key that the tag itself does not pin | The release would be refused by its own code at the next update. |
@@ -79,6 +80,10 @@ release only stops new installs and new updates to it. So publish a higher versi
 usual way. An owner who must go back at once can do it by hand, with
 `curl -fsSL .../get.sh | FOXAGENT_VERSION=vX.Y.Z FOXAGENT_ALLOW_DOWNGRADE=1 bash`, knowing that the settings and limits
 the newer version added are then not applied.
+
+An agent keeps the newest signed version it was offered. When `releases/latest` goes back below it, the agent tells its
+owner once that the newer release was withdrawn or is being hidden, offers nothing older and says so at every check
+until a higher version is out: one more reason to publish that version soon.
 
 ## Rules for every release
 
