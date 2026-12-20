@@ -121,6 +121,7 @@ async function service(o: { agents?: number; all?: string; own?: Record<number, 
   const { Service } = await import('../src/service.ts')
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-pam-')), o.all))
   svc.ensureAgents()
+  ;(svc as unknown as { started: boolean }).started = true // as start() sets it: the cache rule reads the schedule (R128A-4)
   const inner = svc as unknown as Inner
   for (let i = 1; i < (o.agents ?? 1); i++) svc.store.addAgent(i, inner.wallet(i).address)
   for (const [i, own] of Object.entries(o.own ?? {})) svc.store.updateSettings(Number(i), own as Partial<AgentSettings>)

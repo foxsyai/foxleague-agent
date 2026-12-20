@@ -81,6 +81,7 @@ async function lone(o: { model: string; tick: number; hours?: [number, number] }
   const dir = mkdtempSync(join(tmpdir(), 'foxagent-r128a3-'))
   const svc = new Service(config(dir))
   svc.ensureAgents()
+  ;(svc as unknown as { started: boolean }).started = true // as start() sets it: the cache rule reads the schedule (R128A-4)
   svc.store.updateSettings(0, { activeHoursUtc: o.hours ?? [6, 22], tickMinutes: o.tick, tickJitterMinutes: 10, aiModel: o.model, aiEffort: 'medium' })
   const inner = svc as unknown as Inner
   const st = inner.strategistFor(o.model)

@@ -484,6 +484,7 @@ test('the service keeps a cache alive while a call of its pair is due within the
   const { Service } = await import('../src/service.ts')
   const svc = new Service({ ...testConfig(mkdtempSync(join(tmpdir(), 'foxagent-'))), anthropicApiKey: 'sk-ant-not-a-real-key-for-this-test-only' } as Config)
   svc.ensureAgents()
+  ;(svc as unknown as { started: boolean }).started = true // as start() sets it: the cache rule reads the schedule (R128A-4)
   const inner = svc as unknown as { nextAt: Map<number, number>; stopping: boolean; cacheRule(): (m: string, e: string, within: number, calls?: number) => boolean; aiOf(a: unknown): { model: string; effort: string } }
   const now = Date.now()
   svc.store.updateSettings(0, { activeHoursUtc: [0, 24], tickMinutes: 60, tickJitterMinutes: 5 })

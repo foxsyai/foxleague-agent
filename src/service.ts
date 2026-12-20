@@ -512,6 +512,11 @@ export class Service {
   /** Import team, step 1 checked the key and the team; step 2 (with the password) takes it by this token. */
   private readonly pendingImports = new Map<string, { key: UserSecretKey; address: string; team: string; expires: number }>()
   private stopping = false
+  /**
+   * Set by start(): only a service that runs its schedule knows when its next plans come. One that was never started
+   * (`cli tick`) ticks once and ends, so its cache rule says no and the manual goes at the plain price (R128A-4).
+   */
+  private started = false
   private readonly stopSignal = new AbortController()
   /** The pending-payment retry: its own timer, one pass at a time (a test shortens the interval). */
   private pendingRetryMs = PENDING_RETRY_MS
@@ -1617,6 +1622,7 @@ export class Service {
     // time (the per-agent lock, the busy set and the schedule live in one process) and take the file (EDGE-8).
     const other = otherServiceRunning(this.cfg.dataDir)
     if (other !== null) throw new AlreadyRunningError(other, join(this.cfg.dataDir, SERVICE_PID_FILE))
+    this.started = true
     // A stop marker left by an agent that was killed while it stopped says nothing of this one.
     rmSync(join(this.cfg.dataDir, SERVICE_STOPPING_FILE), { force: true })
     writeFileSync(join(this.cfg.dataDir, SERVICE_PID_FILE), String(process.pid), { mode: 0o600 })
@@ -1842,7 +1848,7 @@ export class Service {
    * service stops.
    */
   private cacheRule(): KeepWarm {
-    return (model, effort, within, calls = 1) => !this.stopping && this.callExpectedWithin(within, Date.now(), { model, effort }, calls)
+    return (model, effort, within, calls = 1) => this.started && !this.stopping && this.callExpectedWithin(within, Date.now(), { model, effort }, calls)
   }
 
   /** What every strategist of the service is made with: a keep-alive's cost goes to the AI spend, its trouble to the owner. */
