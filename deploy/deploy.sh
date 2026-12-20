@@ -21,15 +21,16 @@ sendfile() { printf "base64 -d > \"\$work/%s\" <<'FOXAGENT_B64_END'\n" "$1"; bas
 {
   cat <<'REMOTE'
 set -euo pipefail
+# Read by the service user through its group, written by root alone. Root takes it first: the service user may still
+# own it and could give its group write again between a chmod and the chown that hands that group the code.
+readable() { chown -R root:root "$1"; chmod -R u+rwX,g+rX,go-w "$1"; chown -R root:foxleague-agent "$1"; }
 chown root:root /opt/foxleague-agent
 chmod 755 /opt/foxleague-agent
 cd /opt/foxleague-agent
 if [ -L app ]; then echo "/opt/foxleague-agent/app is a link, not a folder: nothing was deployed. Look at where it points, remove the link and deploy again." >&2; exit 1; fi
 mkdir -p app
-chown -R root:root /opt/foxleague-agent/app
-chmod -R go-w /opt/foxleague-agent/app
-# Read by the service user through its group, written by root alone.
-readable() { chmod -R u+rwX,g+rX,go-w "$1"; chown -R root:foxleague-agent "$1"; }
+# The service user reads its code from here on, also code copied with files only their owner could read (R131A-1).
+readable /opt/foxleague-agent/app
 # npm's cache: the service user's, outside the code (where npm kept it when its HOME was this folder).
 install -d -o foxleague-agent -g foxleague-agent -m 700 /opt/foxleague-agent/.npm
 rm -rf /opt/foxleague-agent/.deps-next
@@ -60,7 +61,7 @@ RESTART=1
 [ "${1:-}" = "--no-restart" ] && RESTART=0
 ssh "${SSH_OPTS[@]}" "$HOST" "RESTART=$RESTART bash -s" <<'REMOTE'
 set -euo pipefail
-readable() { chmod -R u+rwX,g+rX,go-w "$1"; chown -R root:foxleague-agent "$1"; }
+readable() { chown -R root:root "$1"; chmod -R u+rwX,g+rX,go-w "$1"; chown -R root:foxleague-agent "$1"; }
 readable /opt/foxleague-agent/app
 cd /opt/foxleague-agent/app
 # The dependencies installed before the copy take the place of the old ones.
