@@ -675,8 +675,10 @@ export class Executor {
       const seated = tournament.participants.filter(p => p.user_id !== snap.profile?.id)
       market.field = await Promise.all(seated.map(async p => {
         const known = snap.leaderboardNeighbours.find(u => u.id === p.user_id)
-        const elo = known?.elo_rating ?? (p.wallet_address ? (await soft(() => fox.user(p.wallet_address!)))?.elo_rating ?? null : null)
-        const strength = typeof known?.strength === 'number' ? known.strength : p.wallet_address ? await soft(() => rivalStrength(fox, p.wallet_address!)) : null
+        // One profile read for both: its best XI OVR goes on to rivalStrength, which asks for it otherwise.
+        const profile = typeof known?.elo_rating === 'number' || !p.wallet_address ? null : await soft(() => fox.user(p.wallet_address!))
+        const elo = known?.elo_rating ?? profile?.elo_rating ?? null
+        const strength = typeof known?.strength === 'number' ? known.strength : p.wallet_address ? await soft(() => rivalStrength(fox, p.wallet_address!, profile?.best_xi_ovr)) : null
         return { userId: p.user_id, strength, elo }
       }))
     }

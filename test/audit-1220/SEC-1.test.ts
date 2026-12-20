@@ -49,6 +49,15 @@ test('SEC-1: a tournament field of rivals that hide their best cards is judged a
   assert.equal((await join(18)).status, 'dry_run', 'nothing hidden: entered as before')
 })
 
+test('SEC-1: each seated rival\'s profile is read once, for its ELO and its strength together', async () => {
+  const seats = [901, 902, 903, 904].map(id => ({ user_id: id, wallet_address: `erd1seat${id}` }))
+  const read: string[] = []
+  const answer = profile(18).user as (...a: unknown[]) => Promise<unknown>
+  const m = setup({ fox: { tournament: async () => tournament(570, {}, seats), ...rivalSquad(18), user: async (...a: unknown[]) => { read.push(String(a[0])); return answer(...a) } } })
+  assert.equal((await m.exec.run(m.agent(), dryWallet, snapshot(), act({ type: 'join_tournament', tournament_id: 570 })))[0]!.status, 'dry_run')
+  assert.deepEqual(read.filter(a => a.startsWith('erd1seat')).sort(), seats.map(s => s.wallet_address))
+})
+
 test('SEC-1: a rival whose public profile cannot be read is unknown, never as weak as its roster', async () => {
   const fox = { ...oneVOne, ...rivalSquad(18), user: async () => { throw new Error('HTTP 502') } }
   await assert.rejects(rivalStrength(fox as never, STRANGER))
