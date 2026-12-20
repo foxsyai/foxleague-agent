@@ -73,7 +73,13 @@ The dashboard answers the sign-in only at `/login`, written exactly so: another 
 
 The dashboard keeps its own lock on wrong passwords, per IPv4 address and per /64 for IPv6: 5 wrong passwords, then a
 pause that doubles from 30 seconds up to an hour. A whole IPv6 /48 has the same kind of lock after 20 wrong passwords.
-The lock of a /48 never holds back a /64 you signed in from since the agent started.
+The lock of a /48 never holds back a /64 you signed in from since the agent started. A browser you signed in with before
+has a count of its own, so strangers cannot lock it out, whatever address they use. The password a change asks for again
+counts per session, the same way.
+
+Other programs on the server can reach port 8870 without nginx and write any address in `X-Real-IP`. They cannot lock out
+such a browser or a signed-in session, but the limit per address does not slow their guesses. Do not let people or
+programs you do not trust run on that server.
 
 The 443 block also sends `Strict-Transport-Security` for a year, so a browser that opened the dashboard once asks it
 over https only; on a server set up from an older template add

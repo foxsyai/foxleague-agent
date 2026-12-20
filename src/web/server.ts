@@ -77,7 +77,8 @@ export function cookies(req: IncomingMessage): Record<string, string> {
  * The peer's address. X-Real-IP is honoured only behind our own proxy: WEB_UI_TRUST_PROXY=1 and the
  * request coming from this machine (nginx on a server sets the header from $remote_addr). Anywhere
  * else the header is attacker-controlled and the socket address is used, so a forged header cannot
- * dodge the per-address login lockout.
+ * dodge the per-address login lockout. Behind the proxy another process of the same machine can still write the header:
+ * what must not depend on it counts by the browser's mark or by the session (SEC-44).
  */
 function clientIp(req: IncomingMessage): string {
   const socket = req.socket.remoteAddress || '?'
@@ -110,6 +111,9 @@ function crossOrigin(req: IncomingMessage): boolean {
 
 /** The sign-in page's mark: a SameSite=Strict cookie, which a browser sends only with requests from the dashboard's own site. */
 const LOGIN_MARK = 'foxagent_login'
+
+/** The mark of a browser that signed in before (Sessions.markBrowser): sent to the sign-in page only. */
+const BROWSER_MARK = 'foxagent_browser'
 
 /**
  * Whether a POST /login comes from another website (ATTACK-2). The sign-in is a plain form, and the dashboard's pages
@@ -172,7 +176,7 @@ async function readBody(req: IncomingMessage, limit = 64 * 1024): Promise<string
   return Buffer.concat(chunks).toString('utf8')
 }
 
-function send(res: ServerResponse, status: number, body: string, type: string, extra: Record<string, string> = {}): void {
+function send(res: ServerResponse, status: number, body: string, type: string, extra: Record<string, string | string[]> = {}): void {
   res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': type, ...extra })
   res.end(body)
 }
@@ -336,16 +340,20 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   const loginWork = new BoundedQueue()
   const secureCookie = process.env.WEB_UI_INSECURE_COOKIE !== '1'
   const cookieFlags = `HttpOnly; SameSite=Lax; Path=/${secureCookie ? '; Secure' : ''}`
-  /** The password again for a sensitive change, under the login's lockout (throws 429 or 403). */
+  /**
+   * The password again for a sensitive change, under a lockout like the login's (throws 429 or 403). It counts for the
+   * session, never for the address: a stranger who names the owner's address cannot block it, and a stolen session
+   * gets no more tries by naming others (SEC-44).
+   */
   const recheckPassword = (req: IncomingMessage, password: unknown): void => {
-    const ip = clientIp(req)
-    const gate = throttle.check(ip, undefined, { global: false }) // behind a session: only this address's own failures count
+    const client = `session:${sessions.csrfFor(cookies(req)[COOKIE_NAME] ?? '')}`
+    const gate = throttle.check(client, undefined, { global: false })
     if (!gate.ok) throw new HttpFail(429, `too many attempts; try again in ${gate.waitS} s`)
     if (!verifyPassword(String(password ?? ''), creds.passwordHash)) {
-      throttle.recordFailure(ip)
+      throttle.recordFailure(client)
       throw new HttpFail(403, 'wrong password')
     }
-    throttle.recordSuccess(ip)
+    throttle.recordSuccess(client)
   }
 
   /**
@@ -463,7 +471,8 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   }
 
   // Every showing of the sign-in page renews its mark (see foreignLogin); it holds nothing and opens nothing.
-  const loginMark = `${LOGIN_MARK}=1; Max-Age=${30 * 86_400}; HttpOnly; SameSite=Strict; Path=/login${secureCookie ? '; Secure' : ''}`
+  const loginOnly = (days: number) => `Max-Age=${days * 86_400}; HttpOnly; SameSite=Strict; Path=/login${secureCookie ? '; Secure' : ''}`
+  const loginMark = `${LOGIN_MARK}=1; ${loginOnly(30)}`
   const loginPage = (res: ServerResponse, status: number, error: string) => sendPage(res, status, PAGES.login.replace('{{ERROR}}', escapeHtml(error)), { 'set-cookie': loginMark })
 
   const server = createServer(async (req, res) => {
@@ -494,7 +503,11 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         // browser must not count wrong passwords against the owner's own address (ATTACK-2).
         if (foreignLogin(req)) return loginPage(res, 403, 'That sign-in did not come from this page. Try again here.')
         const ip = clientIp(req)
-        const gate = throttle.check(ip)
+        // A browser that signed in before answers for itself, not for its address (SEC-44).
+        const browser = sessions.browserOf(cookies(req)[BROWSER_MARK])
+        const client = browser ?? clientKey(ip)
+        const lock = () => throttle.check(client, undefined, { global: !browser })
+        const gate = lock()
         if (!gate.ok) return loginPage(res, 429, `Too many attempts. Try again in ${gate.waitS} s.`)
         const form = new URLSearchParams(await readBody(req, 4096))
         const username = form.get('username') ?? ''
@@ -504,19 +517,19 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         // The lock is read again when this attempt's turn comes, and the attempt is counted before the next one's turn:
         // requests opened while the address was still clean cannot get past the lock together (SEC-40).
         const turn = await loginWork.run(async () => {
-          const now = throttle.check(ip)
+          const now = lock()
           if (!now.ok) return { ...now, signedIn: false }
           const passOk = await verifyPasswordAsync(password, creds.passwordHash)
           const userOk = username.length === creds.username.length && username === creds.username
           const signedIn = passOk && userOk
-          if (signedIn) throttle.recordSuccess(ip)
-          else throttle.recordFailure(ip)
+          if (!signedIn) throttle.recordFailure(client)
+          else for (const c of new Set([client, clientKey(ip)])) throttle.recordSuccess(c)
           return { ...now, signedIn }
-        }, clientKey(ip))
+        }, client, browser !== null)
         if (turn === null) return loginPage(res, 429, 'Busy: too many sign-in attempts at once. Try again in a few seconds.')
         if (!turn.ok) return loginPage(res, 429, `Too many attempts. Try again in ${turn.waitS} s.`)
         if (!turn.signedIn) return loginPage(res, 401, 'Wrong username or password.')
-        return send(res, 303, '', 'text/plain', { location: '/', 'set-cookie': `${COOKIE_NAME}=${sessions.issue(username)}; Max-Age=${SESSION_TTL_S}; ${cookieFlags}` })
+        return send(res, 303, '', 'text/plain', { location: '/', 'set-cookie': [`${COOKIE_NAME}=${sessions.issue(username)}; Max-Age=${SESSION_TTL_S}; ${cookieFlags}`, `${BROWSER_MARK}=${sessions.markBrowser()}; ${loginOnly(365)}`] })
       }
 
       if (!user) {

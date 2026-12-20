@@ -45,7 +45,8 @@ export function verifyPasswordAsync(password: string, stored: string): Promise<b
  * Three bounds, null = turned away (answer 429): `maxPerKey` for one client (`clientKey`) and `maxPerNetwork` for all the
  * clients of one IPv6 /48 (`networkOf`), so a single source cannot take the queue, and `maxInSystem` overall, large
  * enough that a flood adds seconds of latency rather than locking the owner out, small enough that the wait stays
- * short. The login throttle still counts every failed attempt per address.
+ * short. The login throttle still counts every failed attempt per address. A browser that signed in before (`known`)
+ * gets its turn also when the queue is full.
  */
 export class BoundedQueue {
   private inSystem = 0
@@ -60,9 +61,9 @@ export class BoundedQueue {
     this.maxPerNetwork = maxPerNetwork
   }
 
-  run<T>(job: () => Promise<T>, key = ''): Promise<T | null> {
+  run<T>(job: () => Promise<T>, key = '', known = false): Promise<T | null> {
     const network = networkOf(key)
-    if (this.inSystem >= this.maxInSystem || (this.perKey.get(key) ?? 0) >= this.maxPerKey) return Promise.resolve(null)
+    if ((!known && this.inSystem >= this.maxInSystem) || (this.perKey.get(key) ?? 0) >= this.maxPerKey) return Promise.resolve(null)
     if (network && (this.perKey.get(network) ?? 0) >= this.maxPerNetwork) return Promise.resolve(null)
     const holders = network ? [key, network] : [key]
     this.inSystem++
@@ -184,6 +185,22 @@ export class Sessions {
     const o = d as { u?: unknown; exp?: unknown }
     if (typeof o.exp !== 'number' || o.exp < now / 1000) return null
     return typeof o.u === 'string' ? o.u : null
+  }
+
+  /**
+   * The mark a browser keeps once it gave the right password (SEC-44). It opens nothing: its wrong passwords count for
+   * the browser and not for its address, so nobody who uses or names that address can lock it out. It ends with the key
+   * of the sessions, like a new password.
+   */
+  markBrowser(): string {
+    const id = randomBytes(8).toString('hex')
+    return `${id}.${this.sign(`browser:${id}`)}`
+  }
+
+  /** The client a browser's mark stands for in the sign-in lock, null without a mark of ours. */
+  browserOf(mark: string | undefined): string | null {
+    const [id, sig, more] = (mark ?? '').split('.')
+    return id && sig && more === undefined && safeEqual(sig, this.sign(`browser:${id}`)) ? `browser:${id}` : null
   }
 
   /** CSRF token bound to the session: every state-changing request must carry it. */
