@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Mnemonic } from '@multiversx/sdk-core'
-import { LOGIN_LINES, REPO, answers, pack, realTree, sh, stubs, tmp, type Stubs } from '../audit-1111/install-helpers.ts'
+import { LOGIN_LINES, REPO, answers, pack, privateNode, realTree, sh, stubs, tmp, type Stubs } from '../audit-1111/install-helpers.ts'
 
 /** An install as the installers made them before 2026-11-11, with the user unit they wrote, and its owner's files. */
 function flatInstall(s: Stubs): { home: string; dir: string; unit: string; env: Record<string, string> } {
@@ -24,11 +24,7 @@ function flatInstall(s: Stubs): { home: string; dir: string; unit: string; env: 
   writeFileSync(join(dir, 'install.sh'), '#!/usr/bin/env bash\necho "the old installer"\n', { mode: 0o755 })
   writeFileSync(join(dir, '.env'), `AGENT_MNEMONIC="${Mnemonic.generate().getWords().join(' ')}"\n${LOGIN_LINES}`, { mode: 0o600 })
   // Its private Node.js, which shows the words only to a terminal: here it says that it showed them (as freshInstall's).
-  writeFileSync(
-    join(dir, '.node', 'bin', 'node'),
-    ['#!/usr/bin/env bash', 'for a in "$@"; do if [ "$a" = backup-words ]; then echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done', `exec ${JSON.stringify(process.execPath)} "$@"`, ''].join('\n'),
-    { mode: 0o755 },
-  )
+  privateNode(join(dir, '.node', 'bin'), ['for a in "$@"; do if [ "$a" = backup-words ]; then echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done'])
   writeFileSync(join(dir, '.node', 'bin', 'npm'), readFileSync(join(s.dir, 'npm')), { mode: 0o755 })
   const unit = join(home, '.config', 'systemd', 'user', 'foxleague-agent.service')
   mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true })

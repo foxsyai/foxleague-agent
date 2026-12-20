@@ -38,6 +38,53 @@ export function stubs(o: { node?: boolean; npm?: boolean } = {}): Stubs {
   return { dir, stub, calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []) }
 }
 
+/** The Node.js version install.sh pins (NODE_VERSION), without its v. */
+export const PINNED_NODE = /^NODE_VERSION=v(\d+\.\d+\.\d+)$/m.exec(readFileSync(join(REPO, 'install.sh'), 'utf8'))![1]!
+
+const preloads = new Map<string, string>()
+/** A file for --require that makes a Node.js older than `pin` say it is `pin`; a newer one says what it is. */
+function atLeast(pin: string): string {
+  let file = preloads.get(pin)
+  if (file) return file
+  file = join(tmp('fox-node-version-'), `at-least-${pin}.cjs`)
+  writeFileSync(
+    file,
+    [
+      `const pin = ${JSON.stringify(pin)}`,
+      "const a = process.versions.node.split('.').map(Number), b = pin.split('.').map(Number)",
+      'const i = [0, 1, 2].find(n => a[n] !== b[n])',
+      "if (i !== undefined && a[i] < b[i]) {",
+      "  Object.defineProperty(process, 'versions', { value: Object.freeze({ ...process.versions, node: pin }) })",
+      "  Object.defineProperty(process, 'version', { value: `v${pin}` })",
+      '}',
+      '',
+    ].join('\n'),
+  )
+  preloads.set(pin, file)
+  return file
+}
+
+/**
+ * A stand-in for the private Node.js of an install (CI131-1): a bash script that runs the given lines, then the
+ * Node.js of the tests. The installer keeps a private copy only when it is at least the version it pins and downloads
+ * that version otherwise (SEC-56); CI runs the tests on the oldest Node.js the agent supports (22.18), which is older.
+ * There the copy says it is the pinned version, as the copy that an install downloaded would; on a Node.js at the pin
+ * or newer it says what it is. Everything else is the Node.js of the tests as it is.
+ */
+export function nodeStandIn(lines: string[] = [], o: { pin?: string } = {}): string {
+  const node = JSON.stringify(process.execPath)
+  const pre = JSON.stringify(atLeast(o.pin ?? PINNED_NODE))
+  return ['#!/usr/bin/env bash', ...lines, `[ "\${1:-}" != --version ] || exec ${node} --require ${pre} -p process.version`, `exec ${node} --require ${pre} "$@"`, ''].join('\n')
+}
+
+/** Writes <bin>/node as the private Node.js of an install (nodeStandIn) and returns its path. */
+export function privateNode(bin: string, lines: string[] = []): string {
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'node'), nodeStandIn(lines))
+  chmodSync(join(bin, 'node'), 0o755)
+  return join(bin, 'node')
+}
+
 /** The system's tools without any Node.js or npm: a folder of links to /usr/bin and /bin, for a PATH of its own. */
 export function systemTools(): string {
   const dir = tmp('fox-sys-')
@@ -140,9 +187,9 @@ export interface Install {
 
 /**
  * An install as get.sh leaves it before the installer runs: root/versions/v<version> with the real code,
- * versions/active and a private Node.js in root/.node. That Node.js is the real one behind a wrapper with one
- * difference: `backup-words` (which prints only to a terminal, and a test has none) notes that the words were
- * shown instead of printing them.
+ * versions/active and a private Node.js in root/.node. That Node.js is the real one behind a wrapper (privateNode)
+ * with one difference: `backup-words` (which prints only to a terminal and a test has none) notes that the words
+ * were shown instead of printing them.
  */
 export function freshInstall(version = '3.1.0', o: { service?: boolean } = {}): Install {
   const s = stubs()
@@ -152,12 +199,7 @@ export function freshInstall(version = '3.1.0', o: { service?: boolean } = {}): 
   symlinkSync(join(REPO, 'node_modules'), join(code, 'node_modules'))
   writeFileSync(join(root, 'versions', 'active'), `v${version}\n`)
   const shownLog = join(home, 'words-shown.log')
-  mkdirSync(join(root, '.node', 'bin'), { recursive: true })
-  writeFileSync(
-    join(root, '.node', 'bin', 'node'),
-    ['#!/usr/bin/env bash', `for a in "$@"; do if [ "$a" = backup-words ]; then echo shown >> ${JSON.stringify(shownLog)}; echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done`, `exec ${JSON.stringify(process.execPath)} "$@"`, ''].join('\n'),
-  )
-  chmodSync(join(root, '.node', 'bin', 'node'), 0o755)
+  privateNode(join(root, '.node', 'bin'), [`for a in "$@"; do if [ "$a" = backup-words ]; then echo shown >> ${JSON.stringify(shownLog)}; echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done`])
   cpSync(join(s.dir, 'npm'), join(root, '.node', 'bin', 'npm'))
   if (o.service) {
     mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true })
@@ -270,8 +312,7 @@ export function running(s: Stubs, o: { service?: boolean } = {}): { home: string
   writeFileSync(join(root, 'versions', 'active'), 'v3.1.0\n')
   for (const f of ['run.sh', 'cli.sh', 'get.sh']) cpSync(join(code, f), join(root, f))
   writeFileSync(join(root, 'install.sh'), INSTALL_SHIM, { mode: 0o755 })
-  mkdirSync(join(root, '.node', 'bin'), { recursive: true })
-  symlinkSync(process.execPath, join(root, '.node', 'bin', 'node'))
+  privateNode(join(root, '.node', 'bin'))
   cpSync(join(s.dir, 'npm'), join(root, '.node', 'bin', 'npm'))
   const unit = join(home, '.config', 'systemd', 'user', 'foxleague-agent.service')
   if (o.service !== false) {

@@ -6,9 +6,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { LOGIN_LINES, REPO, freshInstall, guided, tmp, type Install } from './install-helpers.ts'
+import { LOGIN_LINES, REPO, freshInstall, guided, privateNode, tmp, type Install } from './install-helpers.ts'
 
 /**
  * The install's Node.js with a stand-in for `set-web-password` (the real one reads a terminal, a test has none):
@@ -16,25 +16,18 @@ import { LOGIN_LINES, REPO, freshInstall, guided, tmp, type Install } from './in
  */
 function passwordStandIn(i: Install, failures: number[]): { calls: () => number } {
   const count = join(i.home, 'password-calls')
-  writeFileSync(
-    join(i.root, '.node', 'bin', 'node'),
-    [
-      '#!/usr/bin/env bash',
-      'for a in "$@"; do',
-      `  if [ "$a" = backup-words ]; then echo shown >> ${JSON.stringify(i.shownLog)}; echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi`,
-      '  if [ "$a" = set-web-password ]; then',
-      `    n=$(cat ${JSON.stringify(count)} 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > ${JSON.stringify(count)}`,
-      `    set -- ${failures.join(' ')}`,
-      '    if [ "$n" -le "$#" ]; then eval "rc=\\${$n}"; echo "password too short: use at least 12 characters" >&2; exit "$rc"; fi',
-      `    printf '%s' ${JSON.stringify(LOGIN_LINES)} >> "$AGENT_ENV_FILE"`,
-      '    echo "Saved the web UI login."; exit 0',
-      '  fi',
-      'done',
-      `exec ${JSON.stringify(process.execPath)} "$@"`,
-      '',
-    ].join('\n'),
-  )
-  chmodSync(join(i.root, '.node', 'bin', 'node'), 0o755)
+  privateNode(join(i.root, '.node', 'bin'), [
+    'for a in "$@"; do',
+    `  if [ "$a" = backup-words ]; then echo shown >> ${JSON.stringify(i.shownLog)}; echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi`,
+    '  if [ "$a" = set-web-password ]; then',
+    `    n=$(cat ${JSON.stringify(count)} 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > ${JSON.stringify(count)}`,
+    `    set -- ${failures.join(' ')}`,
+    '    if [ "$n" -le "$#" ]; then eval "rc=\\${$n}"; echo "password too short: use at least 12 characters" >&2; exit "$rc"; fi',
+    `    printf '%s' ${JSON.stringify(LOGIN_LINES)} >> "$AGENT_ENV_FILE"`,
+    '    echo "Saved the web UI login."; exit 0',
+    '  fi',
+    'done',
+  ])
   return { calls: () => (existsSync(count) ? Number(readFileSync(count, 'utf8')) : 0) }
 }
 
