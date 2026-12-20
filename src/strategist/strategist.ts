@@ -614,9 +614,14 @@ export class Strategist {
     this.say = o.say ?? (text => console.error(`[${new Date().toISOString()}] ${text}`))
   }
 
-  /** A new key from the admin panel, used from the next call. */
+  /**
+   * A new key from the admin panel, used from the next call. Its pending keep-alives are dropped: the key can belong to
+   * another workspace, which holds no cache of the manual, so a keep-alive would write it there and give the pair up;
+   * the next real call starts the chain under the new key (R128A-2).
+   */
   setApiKey(apiKey: string): void {
     this.client = new Anthropic({ apiKey, maxRetries: this.retries, timeout: 180_000 })
+    this.stopKeepAlive()
   }
 
   /** Takes effect from the next call (the web UI's model and effort picker). */
@@ -699,7 +704,7 @@ export class Strategist {
     keepAlives.set(key, { timer, owner: this })
   }
 
-  /** Drops the pending keep-alives this strategist owns (the service stops). */
+  /** Drops the pending keep-alives this strategist owns (the service stops, a new key). */
   stopKeepAlive(): void {
     for (const [key, k] of keepAlives) {
       if (k.owner !== this) continue

@@ -314,6 +314,34 @@ test('R128A-1 a keep-alive stopped by the account (a usage limit reached, no cre
   }
 })
 
+test('R128A-2 a new API key drops the pending keep-alive: the next real call starts the chain under that key, nothing is given up', async t => {
+  // Agent review of PR #128 (low): the owner saves a key of another workspace while a keep-alive is pending. No plan
+  // follows by itself, so the keep-alive was the first request with the new key: that workspace holds no cache entry,
+  // it wrote the whole prefix at twice the input price and the pair was given up until a restart.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  t.mock.method(console, 'log', () => undefined)
+  const usage: { keepAlive: Usage } = { keepAlive: { write: 90_000 } }
+  const r = recording(() => true, usage, 'claude-sonnet-5-5', 'medium')
+  await r.s.ask(snapshot(), 'one')
+  // setApiKey makes a new connection; the test keeps its recorder in its place (no request leaves this computer).
+  const client = (r.s as unknown as { client: unknown }).client
+  r.s.setApiKey('another-test-key')
+  ;(r.s as unknown as { client: unknown }).client = client
+  t.mock.timers.tick(50 * 60_000)
+  await settle()
+  assert.equal(r.plain.length, 0, 'no keep-alive is the first request with the new key')
+  assert.deepEqual(r.told, [], 'nothing given up')
+  // The next real call writes the cache under the new key, and its keep-alive reads it.
+  usage.keepAlive = { read: 60_000 }
+  t.mock.timers.tick(10 * 60_000)
+  await r.s.ask(snapshot(), 'two')
+  t.mock.timers.tick(50 * 60_000)
+  await settle()
+  assert.equal(r.plain.length, 1, 'the chain starts again from that call')
+  assert.deepEqual(r.told, [])
+  r.s.stopKeepAlive()
+})
+
 test('KEEP-9 a keep-alive whose timer fires late (the computer slept past the hour) is not sent: the cache is gone, nothing is refused', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const r = recording(() => true, { keepAlive: { write: 90_000 } }, 'claude-haiku-5-5', 'medium')
