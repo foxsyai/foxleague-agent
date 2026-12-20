@@ -61,7 +61,9 @@ release's checksum.
 
 Your agent also remembers the newest version it was offered. If the release server later names an older one as the
 newest, the agent tells you once that the newer release was withdrawn or is being hidden from it. **Check for updates**
-says the same until a higher version is out. The older one is never taken for the newest.
+says the same until a higher version is out. The older one is never taken for the newest. If it is still newer than the
+version you run, the install line pasted again takes it (the line checks its signature too); if not, there is nothing to
+do and the next release is offered as usual.
 
 ### If the new version does not start
 

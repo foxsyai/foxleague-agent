@@ -93,15 +93,26 @@ function seenNewer(kv: UpdaterDeps['kv'], offered: string): string | null {
   return null
 }
 
-const wentBack = (offered: string, seen: string): string =>
-  `the release server names ${offered} as the newest release although ${seen} was out before: the newer one was withdrawn or is being hidden from this agent`
+/**
+ * The refusal of SEC-51, with what the owner can do (R1220D-3). The install line keeps no record of what was seen, so
+ * pasted again it takes the release the source names, its signature checked over an install (SEC-58). The running
+ * version, when the caller knows it, says whether that would be a step forward at all.
+ */
+const wentBack = (offered: string, seen: string, installed?: string): string => {
+  const why = `the release server names ${offered} as the newest release although ${seen} was out before: the newer one was withdrawn or is being hidden from this agent`
+  const wait = 'wait for the next release, which is offered here as usual'
+  const paste = `paste the install line again (it checks the release's signature too), else ${wait}`
+  if (installed === undefined) return `${why}. If ${offered} is newer than the version you run, to take it now ${paste}`
+  if (isNewer(offered, installed)) return `${why}. You run ${installed}: to take ${offered} now ${paste}`
+  return `${why}. You run ${installed}, which is not older: nothing to do but ${wait}`
+}
 
 /**
  * The newest release a source names, for a command in a terminal. UpdateError when the agent whose data folder this is
  * was offered a newer one before. An install that never ran has no database yet. One that cannot be opened does not
  * stop an update, which may be what mends it: it is said instead.
  */
-export async function newestRelease(source: string, keys: readonly string[], dataDir: string, o: { fetch?: FetchLike } = {}): Promise<{ manifest: Manifest }> {
+export async function newestRelease(source: string, keys: readonly string[], dataDir: string, o: { fetch?: FetchLike; installed?: string } = {}): Promise<{ manifest: Manifest }> {
   const rel = await fetchRelease(source, keys, o)
   if (!existsSync(join(dataDir, 'agent.db'))) return rel
   let store: Store
@@ -112,7 +123,7 @@ export async function newestRelease(source: string, keys: readonly string[], dat
     return rel
   }
   const seen = seenNewer({ get: k => store.getKv(k) ?? null, set: (k, v) => store.setKv(k, v) }, rel.manifest.version)
-  if (seen !== null) throw new UpdateError(wentBack(rel.manifest.version, seen))
+  if (seen !== null) throw new UpdateError(wentBack(rel.manifest.version, seen, o.installed))
   return rel
 }
 
@@ -302,10 +313,10 @@ export class Updater {
       const seen = seenNewer(this.d.kv, rel.manifest.version)
       if (seen !== null) {
         // Told once for each version that is gone, unlike a server that is down: the page shows it only when asked.
-        const why = wentBack(rel.manifest.version, seen)
+        const why = wentBack(rel.manifest.version, seen, this.d.installed)
         if (this.d.kv.get(KV_GONE_TOLD) !== seen) {
           this.d.kv.set(KV_GONE_TOLD, seen)
-          this.d.notify(`foxleague-agent: ${why}. You run ${this.d.installed} and nothing was installed.`)
+          this.d.notify(`foxleague-agent: ${why}. Nothing was installed.`)
         }
         throw new UpdateError(why)
       }
@@ -404,7 +415,7 @@ export async function terminalUpdate(o: { layout: Layout; installed: string; key
   const how = selfUpdateRefusal(o.layout, { isServer: o.isServer })
   if (how !== null) throw new UpdateError(how)
   const source = o.source ?? DEFAULT_SOURCE
-  const rel = await newestRelease(source, o.keys, o.dataDir, { fetch: o.fetch })
+  const rel = await newestRelease(source, o.keys, o.dataDir, { fetch: o.fetch, installed: o.installed })
   if (!isNewer(rel.manifest.version, o.installed)) return null
   o.say(`Version ${rel.manifest.version} is out (you run ${o.installed}); its signature is good.`)
   if (rel.manifest.notes.trim()) o.say(rel.manifest.notes.trim())

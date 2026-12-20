@@ -86,7 +86,9 @@ the newer version added are then not applied.
 
 An agent keeps the newest signed version it was offered. When `releases/latest` goes back below it, the agent tells its
 owner once that the newer release was withdrawn or is being hidden, offers nothing older and says so at every check
-until a higher version is out: one more reason to publish that version soon.
+until a higher version is out: one more reason to publish that version soon. The message says what the owner can do
+(R1220D-3): when the release named is newer than the running one, the install line pasted again takes it (get.sh keeps
+no record of what was seen and checks the signature over an install); else the next release is offered as usual.
 
 ## Rules for every release
 

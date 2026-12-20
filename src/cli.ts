@@ -164,7 +164,7 @@ async function main(): Promise<void> {
       const installed = installedVersion()
       try {
         if (cmd === 'update-check') {
-          const rel = await newestRelease(cfg.updateUrl ?? DEFAULT_SOURCE, RELEASE_KEYS, cfg.dataDir)
+          const rel = await newestRelease(cfg.updateUrl ?? DEFAULT_SOURCE, RELEASE_KEYS, cfg.dataDir, { installed })
           console.log(isNewer(rel.manifest.version, installed) ? `Version ${rel.manifest.version} is out (you run ${installed}).\n${rel.manifest.notes.trim()}` : `You run ${installed}, the newest version.`)
           return
         }
