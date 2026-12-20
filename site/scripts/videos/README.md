@@ -233,58 +233,58 @@ Checked against commit d80eb2a (2026-11-22): 132 quoted lines, 0 changed.
 | windows, mac, linux | `get.sh:309` | Starting the installer | ok |
 | windows, mac, linux | `install.sh:239` | Downloading Node.js v22.22.0 (a private copy, nothing is installed system-wide) | ok |
 | windows, mac, linux | `install.sh:274` | Node.js v22.22.0 at /home/ana/foxleague-agent/.node/bin/node / Node.js v22.22.0 at /Users/ana/foxleague-agent/.node/bin/node | ok |
-| windows, mac, linux | `install.sh:749` | Removing the background service | ok |
-| windows, mac, linux | `install.sh:763` | Stopped. Your folder, your wallet words (.env), your data and your PEM files are untouched. | ok |
-| windows, mac, linux | `install.sh:770` | The agent wallets may still hold funds. Keep the recovery words; delete the folder | ok |
-| windows, mac, linux | `install.sh:771` | only when the wallets are empty. | ok |
-| windows, linux | `install.sh:775` | Background services of ana still start without a login (linger). | ok |
-| windows, linux | `install.sh:776` | To turn that off: loginctl disable-linger ana | ok |
-| windows, mac, linux | `install.sh:860` | foxleague-agent installer | ok |
-| windows, mac, linux | `install.sh:861` | It sets up local agents that manage FoxLeague teams for you, with a dashboard on this machine. | ok |
-| windows, mac, linux | `install.sh:862` | Nothing is shared with anyone: your wallet words and keys stay in this folder. | ok |
-| windows, mac, linux | `install.sh:876` | 1/7 Node.js and dependencies | ok |
-| windows, mac, linux | `install.sh:884` | 2/7 Your wallet | ok |
-| windows, mac, linux | `install.sh:893` | (empty line) | ok |
-| windows, mac, linux | `install.sh:896` | A new wallet was created. Its recovery words are the ONLY way to get your funds back. | ok |
-| windows, mac, linux | `install.sh:901` | Write them down on paper now. Never type them into a website, a chat or a screenshot. | ok |
-| windows, mac, linux | `install.sh:902` | (empty line) | ok |
-| windows, mac, linux | `install.sh:904` | (empty line) | ok |
-| windows, mac, linux | `install.sh:909` | Type yes when the words are written down: | ok |
-| windows, mac, linux | `install.sh:918` | Good. The words stay in /home/ana/foxleague-agent/.env (readable only by you). / Good. The words stay in /Users/ana/foxleague-agent/.env (readable only by you). | ok |
-| windows, mac, linux | `install.sh:919` | To see them again later: cd /home/ana/foxleague-agent && ./cli.sh backup-words / To see them again later: cd /Users/ana/foxleague-agent && ./cli.sh backup-words | ok |
-| windows, mac, linux | `install.sh:926` | 3/7 Dashboard login | ok |
-| windows, mac, linux | `install.sh:930` | Choose the username and password for the dashboard. | ok |
-| windows, mac, linux | `install.sh:959` | Dashboard port on this machine [8870]: | ok |
-| windows, mac, linux | `install.sh:984` | 4/7 Keys (you can skip any of them now and add it later in the dashboard: Getting started, then Keys) | ok |
-| windows, mac, linux | `install.sh:987` | 1. AI key (Anthropic), needed for the agents to play. About 5 minutes: | ok |
-| windows, mac, linux | `install.sh:988` | a. Sign up or log in:                 https://platform.claude.com | ok |
-| windows, mac, linux | `install.sh:989` | b. Add credit ($10, about two weeks): https://platform.claude.com/settings/billing | ok |
-| windows, mac, linux | `install.sh:990` | c. Set a monthly limit ($60):         https://platform.claude.com/settings/limits | ok |
-| windows, mac, linux | `install.sh:991` | d. Create key (Somewhere else), name foxleague-agent, Expires Never, copy it (once): | ok |
-| windows, mac, linux | `install.sh:992` | https://platform.claude.com/settings/keys | ok |
-| windows, mac, linux | `install.sh:994` | 2. Telegram, optional (a morning summary of every agent, talk to your manager): | ok |
-| windows, mac, linux | `install.sh:1001` | 3. CEX top-up, optional (EGLD top-ups from an exchange, each one approved by you on Telegram). | ok |
-| windows, mac, linux | `install.sh:1010` | Nothing you paste is shown on screen. Press Enter at any key to skip it. | ok |
-| windows, mac, linux | `install.sh:1016` | Enter keys now? (y/n) [y]: | ok |
-| windows, mac, linux | `install.sh:1027` | 5/7 Settings | ok |
-| windows, mac, linux | `install.sh:1030` | A new install starts in DRY RUN: the agents plan and simulate, nothing is signed. | ok |
-| windows, mac, linux | `install.sh:1031` | When you are happy, press Go LIVE in the dashboard. This machine still has to allow it: | ok |
-| windows, mac, linux | `install.sh:1033` | Allow this machine to sign real transactions once you press Go LIVE? (y/n) [y]: | ok |
-| windows, mac, linux | `install.sh:1040` | 6/7 PEM files (to log into FoxLeague as your agents' teams and watch them) | ok |
-| windows, mac, linux | `install.sh:1043` | Each new agent you add in the dashboard gets its own pem/agentN.pem automatically. | ok |
-| windows, mac, linux | `install.sh:1056` | 7/7 Background service | ok |
-| windows, mac, linux | `install.sh:1069` | Running. | ok |
-| windows, mac, linux | `install.sh:1073` | Done | ok |
-| windows, mac, linux | `install.sh:1076` | Dashboard     http://localhost:8870   (user: ana) | ok |
-| windows, mac, linux | `install.sh:1077` | Open that address in your browser (in most terminals: hold Ctrl and click it; on a Mac, Cmd). | ok |
-| windows, mac, linux | `install.sh:1078` | Agent 1       erd1gupzwzfxh2lk2gwk7s7lfa9jqtm98h88m6z0dsfg49d8552jlckacd4d5s | ok |
-| windows, mac, linux | `install.sh:1079` | PEM files     /home/ana/foxleague-agent/pem / PEM files     /Users/ana/foxleague-agent/pem | ok |
-| windows, mac, linux | `install.sh:1081` | Next steps | ok |
-| windows, mac, linux | `install.sh:1082` | 1. Open the dashboard. Its Getting started guide walks you through the rest, step by step. | ok |
-| windows, mac, linux | `install.sh:1083` | 2. Send EGLD to agent 1's wallet above (MultiversX network), enough to cover this: | ok |
-| windows, mac, linux | `install.sh:1084` | part of it buys the 5,000 FOXSY registration, 1 stays as the gas reserve, the rest pays the first games. | ok |
-| windows, mac, linux | `install.sh:1099` | Keep your recovery words safe. Anyone with them controls the agent wallets. | ok |
-| windows, mac, linux | `install.sh:1105` | Open the dashboard in your browser now? (y/n) [y]: | ok |
+| windows, mac, linux | `install.sh:775` | Removing the background service | ok |
+| windows, mac, linux | `install.sh:789` | Stopped. Your folder, your wallet words (.env), your data and your PEM files are untouched. | ok |
+| windows, mac, linux | `install.sh:796` | The agent wallets may still hold funds. Keep the recovery words; delete the folder | ok |
+| windows, mac, linux | `install.sh:797` | only when the wallets are empty. | ok |
+| windows, linux | `install.sh:801` | Background services of ana still start without a login (linger). | ok |
+| windows, linux | `install.sh:802` | To turn that off: loginctl disable-linger ana | ok |
+| windows, mac, linux | `install.sh:886` | foxleague-agent installer | ok |
+| windows, mac, linux | `install.sh:887` | It sets up local agents that manage FoxLeague teams for you, with a dashboard on this machine. | ok |
+| windows, mac, linux | `install.sh:888` | Nothing is shared with anyone: your wallet words and keys stay in this folder. | ok |
+| windows, mac, linux | `install.sh:902` | 1/7 Node.js and dependencies | ok |
+| windows, mac, linux | `install.sh:910` | 2/7 Your wallet | ok |
+| windows, mac, linux | `install.sh:919` | (empty line) | ok |
+| windows, mac, linux | `install.sh:922` | A new wallet was created. Its recovery words are the ONLY way to get your funds back. | ok |
+| windows, mac, linux | `install.sh:927` | Write them down on paper now. Never type them into a website, a chat or a screenshot. | ok |
+| windows, mac, linux | `install.sh:928` | (empty line) | ok |
+| windows, mac, linux | `install.sh:930` | (empty line) | ok |
+| windows, mac, linux | `install.sh:935` | Type yes when the words are written down: | ok |
+| windows, mac, linux | `install.sh:944` | Good. The words stay in /home/ana/foxleague-agent/.env (readable only by you). / Good. The words stay in /Users/ana/foxleague-agent/.env (readable only by you). | ok |
+| windows, mac, linux | `install.sh:945` | To see them again later: cd /home/ana/foxleague-agent && ./cli.sh backup-words / To see them again later: cd /Users/ana/foxleague-agent && ./cli.sh backup-words | ok |
+| windows, mac, linux | `install.sh:952` | 3/7 Dashboard login | ok |
+| windows, mac, linux | `install.sh:956` | Choose the username and password for the dashboard. | ok |
+| windows, mac, linux | `install.sh:986` | Dashboard port on this machine [8870]: | ok |
+| windows, mac, linux | `install.sh:1011` | 4/7 Keys (you can skip any of them now and add it later in the dashboard: Getting started, then Keys) | ok |
+| windows, mac, linux | `install.sh:1014` | 1. AI key (Anthropic), needed for the agents to play. About 5 minutes: | ok |
+| windows, mac, linux | `install.sh:1015` | a. Sign up or log in:                 https://platform.claude.com | ok |
+| windows, mac, linux | `install.sh:1016` | b. Add credit ($10, about two weeks): https://platform.claude.com/settings/billing | ok |
+| windows, mac, linux | `install.sh:1017` | c. Set a monthly limit ($60):         https://platform.claude.com/settings/limits | ok |
+| windows, mac, linux | `install.sh:1018` | d. Create key (Somewhere else), name foxleague-agent, Expires Never, copy it (once): | ok |
+| windows, mac, linux | `install.sh:1019` | https://platform.claude.com/settings/keys | ok |
+| windows, mac, linux | `install.sh:1021` | 2. Telegram, optional (a morning summary of every agent, talk to your manager): | ok |
+| windows, mac, linux | `install.sh:1028` | 3. CEX top-up, optional (EGLD top-ups from an exchange, each one approved by you on Telegram). | ok |
+| windows, mac, linux | `install.sh:1037` | Nothing you paste is shown on screen. Press Enter at any key to skip it. | ok |
+| windows, mac, linux | `install.sh:1043` | Enter keys now? (y/n) [y]: | ok |
+| windows, mac, linux | `install.sh:1054` | 5/7 Settings | ok |
+| windows, mac, linux | `install.sh:1057` | A new install starts in DRY RUN: the agents plan and simulate, nothing is signed. | ok |
+| windows, mac, linux | `install.sh:1058` | When you are happy, press Go LIVE in the dashboard. This machine still has to allow it: | ok |
+| windows, mac, linux | `install.sh:1060` | Allow this machine to sign real transactions once you press Go LIVE? (y/n) [y]: | ok |
+| windows, mac, linux | `install.sh:1067` | 6/7 PEM files (to log into FoxLeague as your agents' teams and watch them) | ok |
+| windows, mac, linux | `install.sh:1070` | Each new agent you add in the dashboard gets its own pem/agentN.pem automatically. | ok |
+| windows, mac, linux | `install.sh:1083` | 7/7 Background service | ok |
+| windows, mac, linux | `install.sh:1098` | Running. | ok |
+| windows, mac, linux | `install.sh:1108` | Done | ok |
+| windows, mac, linux | `install.sh:1111` | Dashboard     http://localhost:8870   (user: ana) | ok |
+| windows, mac, linux | `install.sh:1112` | Open that address in your browser (in most terminals: hold Ctrl and click it; on a Mac, Cmd). | ok |
+| windows, mac, linux | `install.sh:1113` | Agent 1       erd1gupzwzfxh2lk2gwk7s7lfa9jqtm98h88m6z0dsfg49d8552jlckacd4d5s | ok |
+| windows, mac, linux | `install.sh:1114` | PEM files     /home/ana/foxleague-agent/pem / PEM files     /Users/ana/foxleague-agent/pem | ok |
+| windows, mac, linux | `install.sh:1116` | Next steps | ok |
+| windows, mac, linux | `install.sh:1117` | 1. Open the dashboard. Its Getting started guide walks you through the rest, step by step. | ok |
+| windows, mac, linux | `install.sh:1118` | 2. Send EGLD to agent 1's wallet above (MultiversX network), enough to cover this: | ok |
+| windows, mac, linux | `install.sh:1119` | part of it buys the 5,000 FOXSY registration, 1 stays as the gas reserve, the rest pays the first games. | ok |
+| windows, mac, linux | `install.sh:1134` | Keep your recovery words safe. Anyone with them controls the agent wallets. | ok |
+| windows, mac, linux | `install.sh:1149` | Open the dashboard in your browser now? (y/n) [y]: | ok |
 | linux | `site/src/content/docs/start/install-linux.mdx:37` | curl -fsSL https://raw.githubusercontent.com/foxsyai/foxleague-agent/main/get.sh \| bash | ok |
 | linux | `site/src/content/docs/start/install-linux.mdx:136` | cd ~/foxleague-agent | ok |
 | linux | `site/src/content/docs/start/install-linux.mdx:137` | ./install.sh --uninstall | ok |

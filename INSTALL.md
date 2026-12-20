@@ -402,7 +402,7 @@ On every system the installer walks you through seven steps and explains each on
 | 4/7 Keys | The AI key, Telegram and the CEX top-up key. Nothing you paste is shown. Every key can be skipped and added later in the dashboard. |
 | 5/7 Settings | A new install starts in dry run. You choose whether this computer may sign real transactions once you press Go LIVE. |
 | 6/7 PEM files | Writes `pem/agent1.pem`, so you can log into FoxLeague as your agent's team and watch it play. |
-| 7/7 Background service | Starts the agent in the background. On Linux it keeps running after you log out and after a restart. On macOS it starts when you log in. On Windows it runs while Ubuntu (WSL) runs: the scheduled task of the Windows installer is there to keep Ubuntu running while you are logged in. |
+| 7/7 Background service | Starts the agent in the background. On Linux it keeps running after you log out and after a restart. On macOS it starts when you log in. On Windows it runs while Ubuntu (WSL) runs: the scheduled task of the Windows installer is there to keep Ubuntu running while you are logged in. If a program of another user of the machine holds the dashboard's port, it warns you and opens no browser. |
 | Done | The dashboard address with your username, agent 1's wallet address, the PEM folder, the next steps and the everyday commands. On a computer with a desktop: "Open the dashboard in your browser now?" |
 
 Run `./install.sh` again at any time (on Windows, paste the PowerShell line again): it keeps your wallet, login and

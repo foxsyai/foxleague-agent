@@ -596,6 +596,32 @@ agent_pid() {
   cmd=$({ tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null || ps -p "$pid" -o command= 2>/dev/null || true)
   case "$cmd" in '' | *service.ts*) printf '%s' "$pid" ;; esac
 }
+# Whose programs listen on port $1 of this machine: "own" (only this user's), "other" (one of another user does) or
+# nothing when that cannot be seen. An answer on /healthz does not say whose it is: another user can take the port
+# before the agent does, and the agent only tries it again every minute (SEC-55). Every address counts, because the
+# owner opens localhost, which can be 127.0.0.1 or ::1.
+port_owner() {
+  local uid a answer='' own seen=''
+  uid=$(id -u)
+  if [ "$PLATFORM" = darwin ]; then
+    # lsof shows a user only their own programs: an address that answers and is not in its list is someone else's.
+    # (netstat lists them all, but macOS can hand it an empty list without a word.)
+    for a in 127.0.0.1 ::1; do if (exec 3<> "/dev/tcp/$a/$1") 2>/dev/null; then answer="$answer $a"; fi; done
+    PATH="$PATH:/usr/sbin" lsof -p $$ -Fp >/dev/null 2>&1 || return 0
+    own=$(PATH="$PATH:/usr/sbin" lsof -nP -a -u "$uid" -iTCP:"$1" -sTCP:LISTEN -Ftn 2>/dev/null | awk '
+      /^t/ { type = $0 }
+      /^n/ { sub(/^n/, ""); sub(/:[0-9]+$/, ""); gsub(/[][]/, ""); if ($0 != "*") print; else { print "127.0.0.1"; if (type == "tIPv6") print "::1" } }' || true)
+    for a in $answer; do
+      case " $(printf '%s' "$own" | tr '\n' ' ') " in *" $a "*) seen=own ;; *) echo other; return 0 ;; esac
+    done
+    if [ -n "$seen" ]; then echo own; fi
+  else
+    # The kernel's table: the local address, the state (0A listens) and the user of each socket.
+    { cat /proc/net/tcp /proc/net/tcp6 2>/dev/null || true; } | awk -v p="$(printf ':%04X' "$1")" -v u="$uid" '
+      $4 == "0A" && substr($2, length($2) - 4) == p { if ($8 == u) own = 1; else other = 1 }
+      END { if (other) print "other"; else if (own) print "own" }' || true
+  fi
+}
 # The unit of an install made before 2026-11-14 holds RestrictSUIDSGID=true. Its seccomp filter answers openat2
 # with ENOSYS (it cannot look inside the call), and Ubuntu 26.04's tar resolves every path it unpacks with openat2:
 # the one-click update did not install there (W-9). Only that line is taken out, by rename, and the rest of the file
@@ -945,7 +971,8 @@ else
 fi
 # A port that another program already listens on is refused here: with it the dashboard would not come up (the
 # agent says so, plays on and tries the port again every minute). bash opens the connection itself, no tool is needed.
-# The port this install's own running agent holds (the one in .env, with its process alive) is its own.
+# The port this install's own running agent holds (the one in .env, with its process alive) is its own, unless a
+# program of another user is seen on it (SEC-55).
 port_taken() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 own_agent_runs() {
   local pid
@@ -961,7 +988,7 @@ while :; do
     info "Use a number from 1024 to 65535."
     continue
   fi
-  if port_taken "$port" && ! { [ "$port" = "$had_port" ] && own_agent_runs; }; then
+  if port_taken "$port" && ! { [ "$port" = "$had_port" ] && own_agent_runs && [ "$(port_owner "$port")" != other ]; }; then
     info "Port $port is already used by another program on this machine. Choose another one."
     # The next one is offered as the default.
     if [ "$port" -lt 65535 ]; then port=$((port + 1)); fi
@@ -1066,7 +1093,15 @@ else
       curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1 && break
       sleep 1
     done
-    curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1 && info "Running." || info "The dashboard is not answering yet. Check the log: $(logs_hint)"
+    if curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
+      case "$(port_owner "$port")" in
+        own) info "Running." ;;
+        other) info "The agent was started, but a program of another user holds its dashboard's port: see the warning at the end." ;;
+        *) info "Running. This installer could not see which program answers on port $port, though: type your password there only once the log says \"web UI on http://127.0.0.1:$port\" ($(logs_hint))" ;;
+      esac
+    else
+      info "The dashboard is not answering yet. Check the log: $(logs_hint)"
+    fi
   fi
 fi
 
@@ -1099,9 +1134,18 @@ cat <<EOF
   Keep your recovery words safe. Anyone with them controls the agent wallets.
 EOF
 
-# On a machine with a desktop and the dashboard answering: one Enter opens it. Never on a server or in a pipe.
+# The last thing on the screen, after the address: whose page it is (SEC-55).
+port_is=$(port_owner "$port")
+if [ "$NO_SERVICE" = 0 ] && [ "$port_is" = other ]; then
+  say "Warning"
+  info "A program of another user of this machine listens on port $port, where your dashboard belongs: do not type your password at http://localhost:$port."
+  info "To give the dashboard another port, run the installer again (your wallet, keys and settings are kept): cd $ROOT && ./install.sh"
+fi
+
+# On a machine with a desktop and the dashboard answering: one Enter opens it. Never on a server or in a pipe, and only
+# at a port that this user's own program is seen to hold.
 opener=$(browser_opener)
-if [ "$NO_SERVICE" = 0 ] && [ -n "$opener" ] && [ "$LINKS" = 1 ] && curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
+if [ "$NO_SERVICE" = 0 ] && [ -n "$opener" ] && [ "$LINKS" = 1 ] && [ "${port_is-own}" = own ] && curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
   if yes_no "Open the dashboard in your browser now?" y; then
     # On WSL explorer.exe has to be done before this script ends: WSL ends what a session started when the session
     # ends, and a background one went with it (W-6, seen on a real PC). It hands the address to Windows and returns
