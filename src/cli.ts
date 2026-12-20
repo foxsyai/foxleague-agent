@@ -14,7 +14,7 @@ import { assertSameWords, deriveWallet, exportPem, generateMnemonicInto, shardOf
 import { Store, readShadowPlans, type AgentRow } from './store/db.ts'
 import { validateSettingsPatch, type AgentSettings } from './store/settings.ts'
 import { secretsFile, writeSecrets } from './store/secrets.ts'
-import { Executor, formatResult, liveSigningAllowed, type ExecutionResult } from './executor/executor.ts'
+import { Executor, formatResult, liveSigningAllowed } from './executor/executor.ts'
 import { parseAction, type PlannedAction } from './executor/actions.ts'
 import { budgetView } from './executor/budget.ts'
 import { EFFORTS, MODELS, Strategist, agentChoice, inheritedEffort, isKnownModel, ownAi, renderPlanRequest, strategistChoice } from './strategist/strategist.ts'
@@ -31,16 +31,10 @@ import { numberToIndex, agentName } from './names.ts'
 import { loadImportedWallet } from './wallet/imported.ts'
 import { neverUsedOrWhy, removePemFile } from './delete-agent.ts'
 import { TopUps } from './topup.ts'
-import { onOneLine, printable } from './util/text.ts'
 
 const REPO_ROOT = resolve(import.meta.dirname, '..')
 /** Set by the guided installer for its own calls: lines that are for a server set up by hand are left out there. */
 const GUIDED = process.env.FOXAGENT_GUIDED === '1'
-
-/** Text that can quote a title another player wrote goes to the terminal without control characters (SEC-36). */
-const print = (text: string): void => console.log(printable(text))
-/** An action's result: what FoxLeague answered stays on its line. */
-const printResult = (index: number, r: ExecutionResult): void => print(`${formatResult(index, { ...r, summary: onOneLine(r.summary), reason: onOneLine(r.reason) })} \n`)
 
 function usage(): never {
   console.log(`foxleague-agent CLI (agents are numbered from 1)
@@ -587,6 +581,19 @@ function watchWallet(address: string): AgentWallet {
     throw new Error('watch wallet: no key (simulation only)')
   }
   return { index: 900, address, pubkeyHex: Address.newFromBech32(address).toHex(), shard: shardOf(address), signTransaction: cannot, signMessage: cannot }
+}
+
+// Down here with what uses it: the install videos quote lines of this file by number (test/install-videos.test.ts).
+import { onOneLine, printable } from './util/text.ts'
+
+/** Text that can quote a title another player wrote goes to the terminal without control characters (SEC-36). */
+function print(text: string): void {
+  console.log(printable(text))
+}
+
+/** An action's result: what FoxLeague answered stays on its line. */
+function printResult(index: number, r: Parameters<typeof formatResult>[1]): void {
+  print(`${formatResult(index, { ...r, summary: onOneLine(r.summary), reason: onOneLine(r.reason) })} \n`)
 }
 
 main().catch(err => {
