@@ -67,7 +67,7 @@ test('PAM-2 the effective pair: its own model and effort where it has them, else
     const c = choose({ aiModel: odd, aiEffort: 'low' })
     assert.deepEqual([c.model, c.effort], [OPUS, 'low'], `${odd}: the all-agents model, the own effort still holds`)
     assert.equal(c.ignored.length, 1)
-    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\\): it plays the all-agents model ${OPUS}$`))
+    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2, deepseek-flash, deepseek-v4-pro\\): it plays the all-agents model ${OPUS}$`))
   }
   const turbo = choose({ aiModel: HAIKU, aiEffort: 'turbo' })
   assert.deepEqual([turbo.model, turbo.effort], [HAIKU, 'high'], 'Haiku 5.5 at the all-agents effort: never the all-agents model because of the effort')
@@ -308,7 +308,7 @@ test('PAM-6 the setting: an entry may carry its effort (model:effort); each agen
       `${OPUS}:turbo has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}:HIGH has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}: has an effort that is not one of low, medium, high, xhigh, max`,
-      'gpt-oss:low is not a model on the list (claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)',
+      'gpt-oss:low is not a model on the list (claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2, deepseek-flash, deepseek-v4-pro)',
     ])
     assert.deepEqual(shadow.shadowModelsSet(store, 2), [`${HAIKU}:low`], 'the web rule reads the entries that can run')
     // A repeated pair counts once, said nowhere: written twice, or once with and once without the effort shadow_effort gives.
@@ -775,13 +775,14 @@ test('PAM-16 the dashboard: an agent\'s own AI model and effort with "Same as al
     assert.doesNotMatch(text, /—|, and |, or |\bbot\b/i, tip)
   }
 
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   const efforts = [...strategist.EFFORTS]
   const ids = Object.keys(strategist.MODELS)
-  // The choices: "Same as all agents (<the all-agents one>)" first, then the four models with their price, or the five efforts.
+  // The choices: "Same as all agents (<the all-agents one>)" first, then the models with their price, or the five efforts.
   const instance = { model: OPUS, effort: 'high', models, efforts, shadowModels: [] as string[], ownAi: 0 }
   assert.deepEqual(pageFunctions<() => string[][]>(['aiModelOptions'], { instance })(), [
     ['', 'Same as all agents (Opus 5.5)'], [HAIKU, 'Haiku 5.5 · $0.1 / $0.5 per M tokens'], [SONNET, 'Sonnet 5.5 · $2 / $10 per M tokens'], [OPUS, 'Opus 5.5 · $4 / $20 per M tokens'], [FABLE, 'Fable 5.2 · $8 / $40 per M tokens'],
+    ['deepseek-flash', 'DeepSeek Flash · $0.15 / $0.6 per M tokens'], ['deepseek-v4-pro', 'DeepSeek V4 Pro · $0.66 / $1.98 per M tokens'],
   ])
   assert.deepEqual(pageFunctions<() => string[][]>(['sameEffort', 'aiEffortOptions'], { instance })(), [['', 'Same as all agents (high)'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']])
 
@@ -982,7 +983,7 @@ test('R65A-2 the AI fields show the values the agent plays: an own model that le
   assert.match(fill, /const own = aiFormValues\(agent\(\), st\)/)
   assert.match(fill, /fillOptions\(\$\('sAiModel'\), aiModelOptions\(\), own\.aiModel\); fillOptions\(\$\('sAiEffort'\), aiEffortOptions\(own\.aiModel\), own\.aiEffort\)/)
   const rules = web as unknown as { agentAiNeedsPassword: (current: Pair, next: Pair, shadows: readonly string[]) => boolean }
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   for (const all of [{ model: OPUS, effort: 'high' }, { model: HAIKU, effort: 'low' }]) {
     const S = { instance: { ...all, models, efforts: [...strategist.EFFORTS], shadowModels: [], ownAi: 0 } }
     const values = pageFunctions<(b: unknown, st: unknown) => { aiModel: string; aiEffort: string }>(['aiFormValues'], S)
@@ -1037,7 +1038,7 @@ test('R65A-3 a new Anthropic key from the dashboard reaches the strategist of ev
 test('R65A-4 with the strategist off (no AI key yet) the page resolves "Same as all agents" to the pair the server lands on: an unchanged save and a lowered cap are one click, the line under the fields names a model, the Strategist box still says off', async () => {
   const html = readFileSync(join(REPO, 'src/web/dashboard.html'), 'utf8')
   const rules = web as unknown as { agentAiNeedsPassword: (current: Pair, next: Pair, shadows: readonly string[]) => boolean }
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   const efforts = [...strategist.EFFORTS]
   const ids = Object.keys(strategist.MODELS)
   // What the server sends with no key: model and effort null (the Strategist box says off), and the saved all-agents pair.
@@ -1078,6 +1079,7 @@ test('R65A-4 with the strategist off (no AI key yet) the page resolves "Same as 
     const st = await state()
     // aiAll also carries what an agent with a model of its own inherits (R82A-1): medium here, as the effort was named.
     assert.deepEqual([st.instance.model, st.instance.effort, st.instance.aiAll], [null, null, { model: SONNET, effort: 'medium', ownModelEffort: 'medium' }])
+    assert.equal((st.instance as unknown as { off: string }).off, 'no ANTHROPIC_API_KEY')
     const res = await post('/api/agents/0/settings', { dailyCapUsd: 1, aiModel: '', aiEffort: '' })
     assert.equal(res.status, 200, `a lowered cap with no key is one click on the server: ${await res.text()}`)
     const page = pageFunctions<(b: unknown, form: unknown) => boolean>(['agentAiCostsMore'], st)
@@ -1087,8 +1089,9 @@ test('R65A-4 with the strategist off (no AI key yet) the page resolves "Same as 
     server.close()
   }
   const strat = html.match(/function renderStrat\(\) \{[\s\S]*?\n\}/)?.[0] ?? ''
-  assert.match(strat, /if \(!i\.model\) \{ \$\('stratApply'\)\.hidden = true; \$\('kModelS'\)\.textContent = 'off \(no ANTHROPIC_API_KEY\)'; return \}/, 'the Strategist box says off')
-  assert.match(html, /\$\('lastPlan'\)\.textContent = b\.lastPlan \|\| 'No plan yet\.' \+ \(S\.instance\.model \? '' : ' The strategist is off \(no ANTHROPIC_API_KEY\)\.'\)/)
+  // Since the DeepSeek models the server says which key is missing (`off`): the Anthropic one here, as before.
+  assert.match(strat, /if \(!i\.model\) \{ [^\n]*\$\('kModelS'\)\.textContent = 'off \(' \+ i\.off \+ '\)'; return \}/, 'the Strategist box says off')
+  assert.match(html, /\$\('lastPlan'\)\.textContent = b\.lastPlan \|\| 'No plan yet\.' \+ \(b\.ai && b\.ai\.off \? ' The strategist is off \(' \+ b\.ai\.off \+ '\)\.' : ''\)/)
 })
 
 test('R65A-5 the all-agents switch weighs an agent added afterwards: with every agent on its own AI, a switch that starts an all-agents shadow entry still asks, since + Add agent makes one that follows it', async () => {
@@ -1127,7 +1130,7 @@ test('R65A-6 the Strategist box\'s password dialog reads the effort too and name
   assert.match(apply, /askPassword\(wakesShadow\(body\.model, body\.effort\) \? 'Start shadow plans' : 'Switch to a dearer AI', aiRaiseText\(body\.model, body\.effort\)\)/, 'the dialog is chosen without the effort')
   const level = html.slice(html.indexOf("$('lvlOk').onclick"), html.indexOf("$('lvlKeep').onclick"))
   assert.match(level, /askPassword\(wakesShadow\(ai\.model, ai\.effort\) \? 'Start shadow plans' : 'Switch to a dearer AI', aiRaiseText\(ai\.model, ai\.effort\)\)/)
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   const efforts = [...strategist.EFFORTS]
   const dialog = (S: unknown) => {
     const wakes = pageFunctions<(model: string, effort: string) => boolean>(['wakesShadow'], S)

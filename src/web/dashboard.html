@@ -660,15 +660,25 @@ function renderHeader() {
     for (const m of i.models) sm.append(el('option', { value: m.id, text: m.label }))
     for (const e of i.efforts) se.append(el('option', { value: e, text: 'effort ' + e }))
   }
+  // A model whose provider has no key here can be looked at, not applied: the list says so.
+  for (const o of sm.options) { const m = i.models.find(x => x.id === o.value); if (m) o.textContent = m.label + (m.needsKey ? ' (needs a key)' : '') }
   if (!stratDirty) {
     const shown = stratShown(i)
-    sm.value = shown.model; se.value = shown.effort
+    sm.value = shown.model; fillStratEfforts(); se.value = shown.effort
     // A model the list does not have: nothing is shown as picked, never the greyed-out entry. Nor an effort.
     if (!i.models.some(m => m.id === shown.model)) sm.selectedIndex = -1
     if (!i.efforts.includes(shown.effort)) se.selectedIndex = -1
   }
-  sm.disabled = se.disabled = !i.model
+  // Off for the lack of one provider's key: open while a model of the other one can be asked.
+  sm.disabled = se.disabled = !i.model && i.models.every(m => m.off)
   renderStrat()
+}
+// The efforts of the picked model: only those that differ. One it would run as another (runsAt) is shown as that one.
+function fillStratEfforts() {
+  const i = S.instance, se = $('sEffort'), runsAt = (i.models.find(m => m.id === $('sModel').value) || {}).runsAt || {}, was = se.value
+  const list = i.efforts.filter(e => !runsAt[e])
+  if ([...se.options].map(o => o.value).join() !== list.join()) se.replaceChildren(...list.map(e => el('option', { value: e, text: 'effort ' + e })))
+  se.value = runsAt[was] || was
 }
 // The pair the Strategist box shows: the strategist's; without one (no AI key yet) the pair the agents start on once
 // the key is set (aiAll), greyed out. Never an effort of the page's own (W-8: it showed "medium" whatever was saved).
@@ -680,14 +690,16 @@ function stratShown(i) {
 // One model and effort for every agent; the price hint compares the pick with the model in use.
 function renderStrat() {
   const i = S.instance
-  if (!i.model) { $('stratApply').hidden = true; $('kModelS').textContent = 'off (no ANTHROPIC_API_KEY)'; return }
   const pick = i.models.find(m => m.id === $('sModel').value), cur = i.models.find(m => m.id === i.model)
+  if (!i.model) { $('stratApply').hidden = !pick || Boolean(pick.off); $('kModelS').textContent = 'off (' + i.off + ')'; return }
   const changed = Boolean(pick) && ($('sModel').value !== i.model || $('sEffort').value !== i.effort)
   const ratio = pick && cur ? pick.price[0] / cur.price[0] : 1
   $('stratApply').hidden = !changed
   // A model with a second rate card (Haiku 5.5) shows both: which one counts depends on the length of each request.
   const long = pick && pick.long ? ' ($' + pick.long.price[0] + ' / $' + pick.long.price[1] + ' when the prompt is over ' + pick.long.over.toLocaleString('en-US') + ' tokens)' : ''
-  $('kModelS').textContent = (pick ? '$' + pick.price[0] + ' / $' + pick.price[1] + ' per M tokens' + long : i.model)
+  // DeepSeek charges twice as much in its peak hours.
+  const peak = pick && pick.peak ? ' ($' + pick.peak[0] + ' / $' + pick.peak[1] + ' in its peak hours, Monday to Friday 01:00 to 04:00 and 06:00 to 10:00 UTC)' : ''
+  $('kModelS').textContent = (pick ? '$' + pick.price[0] + ' / $' + pick.price[1] + ' per M tokens' + long + peak : i.model)
     + (changed && ratio !== 1 ? ' · ' + (ratio < 0.95 ? Math.round(ratio * 100) / 100 : Math.round(ratio * 10) / 10) + 'x the current price' : '')
     + ' · spent ' + usd(i.modelUsdToday) + ' today, ' + usd(i.modelUsdYesterday) + ' yesterday, ' + usd(i.modelUsdTotal) + ' in all' + ownAiText()
 }
@@ -797,7 +809,7 @@ function renderAgent() {
   const warns = (s && s.warnings) || []
   w.hidden = !warns.length
   for (const x of warns) w.append(el('div', { text: x }))
-  $('lastPlan').textContent = b.lastPlan || 'No plan yet.' + (S.instance.model ? '' : ' The strategist is off (no ANTHROPIC_API_KEY).')
+  $('lastPlan').textContent = b.lastPlan || 'No plan yet.' + (b.ai && b.ai.off ? ' The strategist is off (' + b.ai.off + ').' : '')
 
   $('removeBtn').hidden = $('removeTip').hidden = b.source !== 'imported'
   $('deleteBtn').hidden = $('deleteTip').hidden = !b.deletable
@@ -862,11 +874,11 @@ function fillOptions(sel, options, value) {
   sel.replaceChildren(...options.map(([v, text]) => el('option', { value: v, text })))
   sel.value = options.some(([v]) => v === value) ? value : options[0][0]
 }
-// The choices of an agent's own AI: "Same as all agents" first (the Strategist box), then the four models with their
-// list price, or the five efforts.
+// The choices of an agent's own AI: "Same as all agents" first (the Strategist box), then the models with their list
+// price, or the efforts that differ for its model.
 function aiModelOptions() {
   const i = S.instance, all = i.aiAll || { model: i.model, effort: i.effort }, cur = i.models.find(m => m.id === all.model)
-  return [['', 'Same as all agents' + (cur ? ' (' + cur.label + ')' : '')], ...i.models.map(m => [m.id, m.label + ' · $' + m.price[0] + ' / $' + m.price[1] + ' per M tokens'])]
+  return [['', 'Same as all agents' + (cur ? ' (' + cur.label + ')' : '')], ...i.models.map(m => [m.id, m.label + ' · $' + m.price[0] + ' / $' + m.price[1] + ' per M tokens' + (m.peak ? ' (peak $' + m.peak[0] + ' / $' + m.peak[1] + ')' : '') + (m.needsKey ? ', needs a key' : '')])]
 }
 // "Same as all agents" names the effort this agent gets from it: while no effort is picked for all agents (a new
 // install), an agent with a model of its own plays medium, not the default pair's high (R82A-1). One short label for
@@ -876,8 +888,9 @@ function sameEffort(ownModel) {
   return (ownModel && all.ownModelEffort) || all.effort
 }
 function aiEffortOptions(ownModel) {
-  const i = S.instance, e = sameEffort(ownModel)
-  return [['', 'Same as all agents' + (e ? ' (' + e + ')' : '')], ...i.efforts.map(x => [x, x])]
+  const i = S.instance, e = sameEffort(ownModel), id = ownModel || (i.aiAll || i).model
+  const runsAt = (i.models.find(m => m.id === id) || {}).runsAt || {}
+  return [['', 'Same as all agents' + (e ? ' (' + (runsAt[e] || e) + ')' : '')], ...i.efforts.filter(x => !runsAt[x]).map(x => [x, x])]
 }
 // The line under the AI fields: what the agent plays, what it would play after saving, its shadow plans set on the
 // server (`same`: a repeat of the model and effort it plays) and a value saved on the server that is not used.
@@ -888,8 +901,12 @@ function ownAiHint(b, form) {
   const list = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a.join('')
   const all = i.aiAll || { model: i.model, effort: i.effort }
   const next = { model: form.aiModel || all.model, effort: form.aiEffort || (form.aiModel && all.ownModelEffort) || all.effort }
+  const to = i.models.find(m => m.id === next.model) || {}
+  next.effort = (to.runsAt || {})[next.effort] || next.effort
   const parts = ['Plays ' + name(ai.model) + ' at ' + ai.effort + ' effort, ' + (own.model || own.effort ? 'its own.' : 'the same as all agents.')]
   if (next.model !== ai.model || next.effort !== ai.effort) parts.push('After saving: ' + name(next.model) + ' at ' + next.effort + ' effort.')
+  if (to.needsKey) parts.push(to.needsKey.replace(' Nothing was changed.', ''))
+  else if (ai.off) parts.push('It does not plan now (' + ai.off + ').')
   if ((ai.shadows || []).length) parts.push('Shadow plans set on the server for ' + (ai.ownShadows ? 'this agent' : 'every agent') + ': ' + list(ai.shadows.map(entry)) + '.')
   const ignored = ai.ignored || []
   if (ignored.some(w => w.startsWith('its own model') && w.includes(' is no longer on the list'))) parts.push('The model saved on the server has left the list: the agent plays its successor, shown here.')
@@ -901,6 +918,13 @@ function renderOwnAi() {
   const b = agent(); if (!b) return
   const form = readForm(), first = $('sAiEffort').options[0]
   if (first && first.value === '') first.textContent = aiEffortOptions(form.aiModel)[0][1]
+  // Another model can have other efforts: the list follows it and an effort it runs as another one becomes that one.
+  const options = aiEffortOptions(form.aiModel), all = S.instance.aiAll || S.instance
+  if (options.map(([v]) => v).join() !== [...$('sAiEffort').options].map(o => o.value).join()) {
+    const runsAt = (S.instance.models.find(m => m.id === (form.aiModel || all.model)) || {}).runsAt || {}
+    fillOptions($('sAiEffort'), options, runsAt[form.aiEffort] || form.aiEffort)
+    form.aiEffort = $('sAiEffort').value
+  }
   $('hAi').textContent = ownAiHint(b, form)
 }
 
@@ -1224,7 +1248,7 @@ $('modeBtn').onclick = async () => {
   const r = await dialog({ title: 'Go LIVE for all agents?', text: 'Every agent that is not paused will sign and send real transactions, within its caps. Back to dry run is one click.', type: 'GO LIVE', password: true, ok: 'Go LIVE', tone: 'danger' })
   if (r) act('Live', () => api('POST', '/api/mode', { live: true, confirm: 'GO LIVE', password: r.password }))
 }
-$('sModel').onchange = $('sEffort').onchange = () => { stratDirty = true; renderStrat() }
+$('sModel').onchange = $('sEffort').onchange = () => { stratDirty = true; fillStratEfforts(); renderStrat() }
 // A dearer model or more effort raises the AI spend, which has no cap: the server asks for the password then
 // (raisesAiSpend in server.ts, the same rule). Another model is dearer when any of its prices can be higher: the
 // highest over its rate cards against the lowest of the model in use. A cheaper model or less effort is one click.
@@ -1239,12 +1263,14 @@ $('sModel').onchange = $('sEffort').onchange = () => { stratDirty = true; render
 function wakesShadow(model, effort) {
   const i = S.instance
   if (effort === undefined) effort = i.effort
+  // The effort a model runs when it is asked for another one (DeepSeek: medium and xhigh are its high).
+  const run = (m, e) => ((i.models.find(x => x.id === m) || {}).runsAt || {})[e] || e
   const rests = (e, m, f) => { if (e === 'same') return !(i.models.some(x => x.id === m) && i.efforts.includes(f)); const at = e.indexOf(':'); return at < 0 ? e === m : e.slice(0, at) === m && e.slice(at + 1) === f }
   const who = [...(S.agents || []), ...(S.retired || [])].filter(b => b.ai).concat([{ ai: { own: {}, shadows: i.shadowEntries || i.shadowModels || [] } }])
   return who.some(b => {
     const own = b.ai.own || {}
     const cm = own.model || i.model, ce = own.effort || (own.model && i.aiAll && i.aiAll.ownModelEffort) || i.effort, nm = own.model || model, ne = own.effort || effort
-    return (b.ai.shadows || []).some(e => rests(e, cm, ce) && !rests(e, nm, ne))
+    return (b.ai.shadows || []).some(e => rests(e, cm, run(cm, ce)) && !rests(e, nm, run(nm, ne)))
   })
 }
 function aiCostsMore(model, effort) {
@@ -1252,11 +1278,16 @@ function aiCostsMore(model, effort) {
   if (!cur || !pick) return true
   if (wakesShadow(model, effort)) return true
   if (pick.id !== cur.id && pick.dearest.some((p, k) => p > cur.cheapest[k])) return true
-  if (i.efforts.indexOf(effort) > i.efforts.indexOf(i.effort)) return true
+  // The effort that runs: DeepSeek runs medium and xhigh as its high.
+  const rank = (m, e) => i.efforts.indexOf(((m || {}).runsAt || {})[e] || e)
+  if (rank(pick, effort) > rank(cur, i.effort)) return true
   // An agent with a model of its own and no effort of its own plays ownModelEffort (medium while no effort is picked
   // here) and, once this is applied, the effort picked: a higher one raises it (allAgentsAiNeedsPassword, R82A-1).
   const inh = i.aiAll && i.aiAll.ownModelEffort
-  return Boolean(inh) && i.efforts.indexOf(effort) > i.efforts.indexOf(inh) && [...(S.agents || []), ...(S.retired || [])].some(b => b.ai && b.ai.own && b.ai.own.model && !b.ai.own.effort)
+  return Boolean(inh) && [...(S.agents || []), ...(S.retired || [])].some(b => {
+    const own = b.ai && b.ai.own && b.ai.own.model && !b.ai.own.effort && (i.models.find(m => m.id === b.ai.own.model) || {})
+    return Boolean(own) && rank(own, effort) > rank(own, inh)
+  })
 }
 // What the password dialog says: why this switch costs more. When it starts shadow plans, which ones and for which
 // agents (wakesShadow's rule, entry by entry): an agent's own list names that agent, the all-agents list also any agent
@@ -1264,6 +1295,7 @@ function aiCostsMore(model, effort) {
 function aiRaiseText(model, effort) {
   const i = S.instance
   if (effort === undefined) effort = i.effort
+  if (!i.model && i.off) return 'The strategist is off (' + i.off + '). With this model the agents start planning and each plan costs AI spend, which has no cap of its own. Your password confirms it.'
   if (!wakesShadow(model, effort)) {
     // Only what an agent with a model of its own inherits rises (aiCostsMore, R82A-1): say that, not a dearer pair.
     const inh = i.aiAll && i.aiAll.ownModelEffort, cur = i.models.find(m => m.id === i.model), pick = i.models.find(m => m.id === model)
@@ -1281,13 +1313,14 @@ function aiRaiseText(model, effort) {
   }
   const rests = (e, m, f) => { if (e === 'same') return !(i.models.some(x => x.id === m) && i.efforts.includes(f)); const at = e.indexOf(':'); return at < 0 ? e === m : e.slice(0, at) === m && e.slice(at + 1) === f }
   const entry = e => { if (e === 'same') return 'a repeat of the model and effort that plays'; const at = e.indexOf(':'); return at < 0 ? name(e) : name(e.slice(0, at)) + ' (' + e.slice(at + 1) + ')' }
+  const run = (m, e) => ((i.models.find(x => x.id === m) || {}).runsAt || {})[e] || e
   // Each entry that would start, with the numbers of its agents (0 for an agent added later).
   const woken = new Map()
   const wake = (e, n) => { const k = entry(e); if (!woken.has(k)) woken.set(k, []); if (!woken.get(k).includes(n)) woken.get(k).push(n) }
   for (const b of [...S.agents, ...(S.retired || [])].filter(b => b.ai)) {
     const own = b.ai.own || {}
     const cm = own.model || i.model, ce = own.effort || (own.model && i.aiAll && i.aiAll.ownModelEffort) || i.effort, nm = own.model || model, ne = own.effort || effort
-    for (const e of b.ai.shadows || []) if (rests(e, cm, ce) && !rests(e, nm, ne)) wake(e, b.index + 1)
+    for (const e of b.ai.shadows || []) if (rests(e, cm, run(cm, ce)) && !rests(e, nm, run(nm, ne))) wake(e, b.index + 1)
   }
   for (const e of i.shadowEntries || []) if (rests(e, i.model, i.effort) && !rests(e, model, effort)) wake(e, 0)
   const whom = ns => {
@@ -1299,13 +1332,16 @@ function aiRaiseText(model, effort) {
 // One agent's own model and effort (agentAiNeedsPassword in server.ts, the same rule): from the pair it plays to the
 // pair it would play after saving (its own where the form gives one, else the all-agents one), a dearer model, a higher
 // effort or a switch that starts one of its shadow plans asks for the password. "Same as all agents" is the pair the
-// server sends as aiAll: the Strategist box's, also while it is off (no AI key yet; agent review of PR #65).
+// server sends as aiAll: the Strategist box's, also while it is off (no AI key yet; agent review of PR #65). So does a
+// model that can be asked, for an agent whose own has no key here.
 function agentAiCostsMore(b, form) {
   const i = S.instance, ai = b.ai || {}, all = i.aiAll || { model: i.model, effort: i.effort }
   const next = { model: form.aiModel || all.model, effort: form.aiEffort || (form.aiModel && all.ownModelEffort) || all.effort }
-  if (next.model === ai.model && next.effort === ai.effort) return false
   const was = i.models.find(m => m.id === ai.model), will = i.models.find(m => m.id === next.model)
+  next.effort = ((will || {}).runsAt || {})[next.effort] || next.effort
+  if (next.model === ai.model && next.effort === ai.effort) return false
   if (!was || !will) return true
+  if (ai.off && !will.off) return true
   if (will.id !== was.id && will.dearest.some((p, k) => p > was.cheapest[k])) return true
   if (i.efforts.indexOf(next.effort) > i.efforts.indexOf(ai.effort)) return true
   const rests = (e, m, f) => { if (e === 'same') return !(i.models.some(x => x.id === m) && i.efforts.includes(f)); const at = e.indexOf(':'); return at < 0 ? e === m : e.slice(0, at) === m && e.slice(at + 1) === f }
@@ -1317,6 +1353,8 @@ function agentAiText(b, form) {
   const name = id => (i.models.find(m => m.id === id) || { label: id }).label
   const all = i.aiAll || { model: i.model, effort: i.effort }
   const next = { model: form.aiModel || all.model, effort: form.aiEffort || (form.aiModel && all.ownModelEffort) || all.effort }
+  next.effort = ((i.models.find(m => m.id === next.model) || {}).runsAt || {})[next.effort] || next.effort
+  if (ai.off) return 'This agent does not plan now (' + ai.off + '). With ' + name(next.model) + ' it starts and each plan costs AI spend, which has no cap of its own. Your password confirms it.'
   const rests = (e, m, f) => { if (e === 'same') return !(i.models.some(x => x.id === m) && i.efforts.includes(f)); const at = e.indexOf(':'); return at < 0 ? e === m : e.slice(0, at) === m && e.slice(at + 1) === f }
   const woken = (ai.shadows || []).filter(e => rests(e, ai.model, ai.effort) && !rests(e, next.model, next.effort))
   if (!woken.length) return 'A model with a higher price or a higher effort costs more on every plan of this agent. The AI spend has no cap of its own. Your password confirms it.'
@@ -1330,6 +1368,9 @@ $('stratApply').onclick = async (e, password) => {
   const body = { model: $('sModel').value, effort: $('sEffort').value }
   // Only a model of the server's list is sent: never the greyed-out local model, never an empty pick.
   if (!S.instance.models.some(m => m.id === body.model)) { toast('Pick a model from the list', true); return false }
+  // No key for its provider: the server would refuse it, so no password is asked for nothing.
+  const { needsKey } = S.instance.models.find(m => m.id === body.model)
+  if (needsKey) { toast(needsKey, true); return false }
   if (aiCostsMore(body.model, body.effort)) {
     if (!password) password = await askPassword(wakesShadow(body.model, body.effort) ? 'Start shadow plans' : 'Switch to a dearer AI', aiRaiseText(body.model, body.effort))
     if (!password) { toast('Strategist unchanged', true); return false }
@@ -1364,7 +1405,7 @@ const TIPS = {
     <p><b>Dry run:</b> the agent plans, checks each action against the game rules and your caps, then simulates it on chain. Nothing is signed or sent. The spend goes to a separate dry-run ledger.</p>
     <p><b>Live:</b> actions are signed and sent with real EGLD and FOXSY, inside the same caps.</p>
     <p>Going live asks you to type <code>GO LIVE</code> and your password. Back to dry run is one click. Live also needs the server permission <code>AGENT_LIVE_ENABLED=1</code>; without it the button stays grey.</p>`],
-  keys: ['Keys', `<p>The keys every agent shares. Anthropic runs the strategist. Telegram sends you notifications and takes your commands. Binance tops up the agent wallets with EGLD, each top-up approved by you on Telegram with a one-time code.</p>
+  keys: ['Keys', `<p>The keys every agent shares. Anthropic runs the strategist with a Claude model and DeepSeek with one of its own: you need the key of the model you pick, not both. Telegram sends you notifications and takes your commands. Binance tops up the agent wallets with EGLD, each top-up approved by you on Telegram with a one-time code.</p>
     <p>Values are masked. Paste a new value and press Save: it is checked, stored on the server and used at once, with no restart.</p>
     <p>To show a key, type your web UI password first. Every reveal is logged and announced in Telegram.</p>`],
   kill: ['Kill switch', `<p>Emergency stop for every agent. While it is on, no agent plans and every action is refused, even free ones like matches and training.</p>
@@ -1385,22 +1426,26 @@ const TIPS = {
   k_foxsy: ['FOXSY price', `<p>FOXSY in USD at the xExchange FOXSY/WEGLD spot price. Entry fees, stakes, shop items and the registration fee are paid in FOXSY; the caps count them in USD at the higher of this price and its two-day median, so a sudden dip never makes a payment look cheaper.</p>`],
   k_spent: ['Spent today', `<p>What all agents spent this game day, in USD. The game day resets at 14:00 UTC, like the game's own daily limits.</p>
     <p>It counts FOXSY paid and network fees. In dry run it reads the dry-run ledger; live spend has its own ledger.</p>`],
-  k_strat: ['Strategist', `<p>The Claude model that plans for every agent without its own and how hard it thinks (effort). An agent can have its own model and effort in its Settings (AI); the line below says how many do. The manager chat and /ask use this one.</p>
+  k_strat: ['Strategist', `<p>The AI model that plans for every agent without its own and how hard it thinks (effort). An agent can have its own model and effort in its Settings (AI); the line below says how many do. The manager chat and /ask use this one.</p>
     <p>The list runs from the least to the most capable model. <b>Haiku 5.5</b> at high effort is the default and plays well at the lowest cost. <b>Sonnet 5.5</b> plans more carefully and acts less; <b>Opus 5.5</b> is the most active and costs the most of the three. <b>Fable 5.2</b>, the most capable, costs more still.</p>
+    <p>The two <b>DeepSeek</b> models stand at the end of the list whatever they cost. They need a DeepSeek key (Keys) and send your team's data to that company in China. How well they play is not known yet. They know three efforts: low, high and max. An effort of medium or xhigh runs as high there. Their price doubles in the peak hours, Monday to Friday 01:00 to 04:00 and 06:00 to 10:00 UTC. On Chinese holidays the agent still books the peak price, so the real bill can be a little lower.</p>
     <p>The first entry, Local model, is greyed out. A model that runs on your own computer is being tested. It is not ready, so it cannot be picked yet.</p>
-    <p>Higher effort means more thinking per plan: better on hard decisions but slower and more expensive. Pick, then press Apply; it takes effect from the next cycle with the same API key.</p>
+    <p>Higher effort means more thinking per plan: better on hard decisions but slower and more expensive. Pick, then press Apply; it takes effect from the next cycle.</p>
     <p>Without the AI key the box is greyed out: it shows the model and effort the agents start on once the key is set. You can change them from then on.</p>
     <p>A dearer model or a higher effort asks for your password, because the AI spend has no cap of its own; a cheaper model or less effort is one click.</p>
     <p>The line below shows the list price per million tokens and what the AI cost: today, yesterday (days in UTC, plans plus the manager chat) and in all. Compare two days to judge a change of model or effort.</p>`],
   key_ANTHROPIC_API_KEY: ['Anthropic API key', `<p>Runs the strategist: every plan, the manager chat and /ask. It starts with <code>sk-ant-</code>.</p>
     <p>Create it at platform.claude.com (API keys) and set a monthly spend limit there. Getting started has the steps.</p>`],
+  key_DEEPSEEK_API_KEY: ['DeepSeek API key', `<p>Only for the DeepSeek models (DeepSeek Flash and DeepSeek V4 Pro). Without it they cannot be picked; the Claude models do not need it. It starts with <code>sk-</code> and is sent to DeepSeek only, as the Anthropic key is sent to Anthropic only.</p>
+    <p>Create it at platform.deepseek.com (API keys). DeepSeek works with a balance you pay in advance: when it is used up, the agents on its models wait and you are told.</p>
+    <p>What DeepSeek receives with each plan: your team, cards, matches and wallet balances as the agent reads them, your strategy text and the agent's recent activity. The manager chat goes there when the Strategist box plays a DeepSeek model. The agent never sends your wallet's keys or recovery words.</p>`],
   key_TELEGRAM_BOT_TOKEN: ['Telegram token', `<p>The token of your agent's Telegram account, from BotFather. Notifications go out through it and your commands come in through it. A new token restarts the Telegram connection at once.</p>`],
   key_TELEGRAM_CHAT_ID: ['Telegram chat id', `<p>Your own chat with your agent's Telegram account. It answers only this chat and ignores everyone else. It is not a secret, so it is shown in full.</p>`],
   key_BINANCE_API_KEY: ['Binance API key', `<p>For EGLD top-ups of the agent wallets that you approve. When an agent runs low, Telegram shows what it has, the EGLD that brings it to its monthly budget and a one-time code; <b>/topup</b> with the code sends it (with an amount after the code, less). <b>/topup N</b> asks for one at any time. It needs Telegram and LIVE mode. An EU account also needs BINANCE_ACCOUNT_TYPE (individual or corporate) in the env file, for Binance's Travel Rule form.</p>
     <p>The key must allow reading and withdrawals only, be restricted to the server's IP and send only to the whitelisted agent addresses. Test keys checks the withdrawal and IP settings, that trading and transfers are off and which agent wallets are on your withdrawal whitelist: a top-up goes only to a whitelisted wallet. Switch the whitelist itself on in Binance (Account, Withdrawal): that switch cannot be read through the API.</p>`],
   key_BINANCE_API_SECRET: ['Binance API secret', `<p>The secret that belongs to the Binance API key. Binance shows it only once, when you create the key.</p>`],
-  keys_test: ['Test keys', `<p>Checks every key against its service: Anthropic model access, a test message to your Telegram chat and the Binance key's permissions. Nothing is changed.</p>`],
-  aiModel: ['AI model', `<p>The Claude model that plans for this agent. <b>Same as all agents</b>, the default, follows the Strategist box at the top. Pick a model to give this agent its own: the other agents keep theirs. A later switch in the Strategist box does not move this one.</p>
+  keys_test: ['Test keys', `<p>Checks every key against its service: Anthropic and DeepSeek model access, a test message to your Telegram chat and the Binance key's permissions. Nothing is changed.</p>`],
+  aiModel: ['AI model', `<p>The AI model that plans for this agent. <b>Same as all agents</b>, the default, follows the Strategist box at the top. Pick a model to give this agent its own: the other agents keep theirs. A later switch in the Strategist box does not move this one.</p>
     <p>The price next to each model is its list price per million tokens in and out. A dearer model asks for your password, because the AI spend has no cap of its own; a cheaper one is one click. Going back to Same as all agents counts by the model it lands on.</p>
     <p>The line below the fields says what the agent plays now. The manager chat and /ask use the model of the Strategist box.</p>`],
   aiEffort: ['Effort', `<p>How hard the AI thinks on each plan of this agent. <b>Same as all agents</b>, the default, follows the effort of the Strategist box. While no effort has been picked there (a new install), an agent with a model of its own plays at medium: the default's high comes only with the default model. More effort means more thinking per plan: better on hard decisions but slower and dearer.</p>
@@ -1543,6 +1588,8 @@ document.addEventListener('click', e => {
 }, true)
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('tipwrap').classList.remove('on'); if ($('pwwrap').classList.contains('on')) $('pwCancel').click(); if ($('impwrap').classList.contains('on')) closeImport(); if ($('lvlwrap').classList.contains('on')) $('lvlKeep').click(); if ($('retwrap').classList.contains('on')) closeRetired() } })
 
+// What choosing a DeepSeek model means for the owner's data: next to its key, before anything is sent there.
+const DEEPSEEK_DATA = 'With a DeepSeek model, your team\'s data, your strategy text and the manager chat go to DeepSeek, a company in China, but never your wallet\'s keys or recovery words.'
 async function loadKeys() {
   const r = await api('GET', '/api/admin/keys')
   const box = $('keyRows'); box.replaceChildren()
@@ -1563,6 +1610,7 @@ async function loadKeys() {
     const input = el('input', { type: k.secret ? 'password' : 'text', 'data-key': k.key, autocomplete: 'off', spellcheck: 'false', placeholder: k.masked ? 'New value (empty keeps the current one)' : 'Paste the value' })
     box.append(el('div', { class: 'keyrow' }, el('div', { class: 'k' }, k.label, el('i', { class: 'info', 'data-tip': 'key_' + k.key, text: 'i' })),
       el('div', { class: 'kv' }, shown, eye, copy, k.source ? el('span', { class: 'note', style: 'margin:0', text: k.source }) : null), input))
+    if (k.key === 'DEEPSEEK_API_KEY') box.append(el('div', { class: 'note', text: DEEPSEEK_DATA }))
   }
 }
 function toggleAdmin(open) {
@@ -1788,7 +1836,8 @@ function renderAiHint(k) {
   if (own) { box.append('Recommended AI for this level: ' + label(rec.model) + ' at ' + rec.effort + ' effort. This agent plays its own: ' + label(b.ai.model) + ' at ' + b.ai.effort + ' effort (AI, below).'); return }
   const same = S.instance.model === rec.model && S.instance.effort === rec.effort
   box.append('Recommended AI for this level: ' + label(rec.model) + ' at ' + rec.effort + ' effort' + (same ? ' (in use).' : ' (now ' + label(S.instance.model) + ', ' + S.instance.effort + '). The Strategist box sets it for every agent without its own. '))
-  if (!same) box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => { $('sModel').value = rec.model; $('sEffort').value = rec.effort; stratDirty = true; renderStrat(); $('sModel').scrollIntoView({ behavior: 'smooth', block: 'center' }); toast('Press Apply in the Strategist box to use it') } }, 'Use it'))
+  if ((S.instance.models.find(m => m.id === rec.model) || {}).needsKey) box.append('It needs an Anthropic API key (Keys).')
+  else if (!same) box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => { $('sModel').value = rec.model; fillStratEfforts(); $('sEffort').value = rec.effort; stratDirty = true; renderStrat(); $('sModel').scrollIntoView({ behavior: 'smooth', block: 'center' }); toast('Press Apply in the Strategist box to use it') } }, 'Use it'))
 }
 /** The level a strategy text belongs to, by the name it starts with ("Zeus (level 6 of 6): ..."), or null. */
 function levelOf(text) {
@@ -1844,7 +1893,7 @@ function openLevel(k) {
   const mlabel = id => (S.instance.models.find(m => m.id === id) || { label: id }).label
   // Offered only for an agent that follows the Strategist box: one with its own model or effort would not be moved by it.
   const ownAiSet = b.ai && b.ai.own && (b.ai.own.model || b.ai.own.effort)
-  const aiDiffers = ai && S.instance.model && !ownAiSet && (ai.model !== S.instance.model || ai.effort !== S.instance.effort)
+  const aiDiffers = ai && S.instance.model && !ownAiSet && !(S.instance.models.find(m => m.id === ai.model) || {}).needsKey && (ai.model !== S.instance.model || ai.effort !== S.instance.effort)
   $('lvlAiRow').hidden = !aiDiffers; $('lvlAi').checked = false
   if (aiDiffers) $('lvlAiText').textContent = 'Also switch the AI to ' + mlabel(ai.model) + ' at ' + ai.effort + ' effort, recommended for this level. The Strategist box sets it for every agent without its own (now ' + mlabel(S.instance.model) + ', ' + S.instance.effort + ').'
   $('lvlOk').onclick = async () => {
@@ -1864,7 +1913,7 @@ function openLevel(k) {
       if (!password) return toast('Nothing saved', true)
     }
     // A refused switch (a mistyped password) stops here: its error is shown once and nothing else is saved.
-    if (aiTake) { $('sModel').value = ai.model; $('sEffort').value = ai.effort; if (!(await $('stratApply').onclick(null, password))) return }
+    if (aiTake) { $('sModel').value = ai.model; fillStratEfforts(); $('sEffort').value = ai.effort; if (!(await $('stratApply').onclick(null, password))) return }
     // The form's own checks run first; the submit handler takes the password at once (submit fires synchronously).
     formPassword = password; $('settingsForm').requestSubmit(); formPassword = null
   }
@@ -1892,6 +1941,9 @@ function raisesForm(form, cur) {
 // password: already asked for (the level dialog asks once for the settings and the AI).
 async function saveSettings(password) {
   const form = readForm(), b = agent()
+  // Another model whose provider has no key: the server would refuse it, so no password is asked for nothing.
+  const to = S.instance.models.find(m => m.id === (form.aiModel || (S.instance.aiAll || S.instance).model))
+  if (to && to.needsKey && to.id !== (b.ai || {}).model) return toast(to.needsKey, true)
   const limits = raisesForm(form, b.settings), ai = agentAiCostsMore(b, form)
   if (limits || ai) {
     if (!password) password = limits && ai ? await askPassword('Raise a limit and switch to a dearer AI', RAISE_TEXT + ' ' + agentAiText(b, form))

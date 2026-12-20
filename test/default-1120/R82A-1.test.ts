@@ -175,7 +175,7 @@ test('R82A-1 the dashboard asks by the same rule and says what an agent with its
     })
     return new Function('S', `${src.join('\n')}; return ${names.at(-1)}`)(S)
   }
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   const efforts = [...strategist.EFFORTS]
   const all = { model: HAIKU, effort: 'high', ownModelEffort: 'medium' }
   const instance = { model: HAIKU, effort: 'high', aiAll: all, models, efforts, shadowModels: [], shadowEntries: [] }
