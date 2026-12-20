@@ -62,6 +62,13 @@ export function when(v: unknown): string {
   return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(v) ? v : txt(v, 40)
 }
 
+/**
+ * A number FoxLeague serves, or unknown when it is none: a missing block field never fails the plan (OPEN-3), and a text
+ * in a number's place is never printed (SEC-33): the API client casts the answers, it does not check them. `missing` is
+ * what a field left out reads as, where the line says it another way.
+ */
+const known = (v: unknown, missing = 'unknown'): string => (typeof v === 'number' && Number.isFinite(v) ? String(v) : v === null || v === undefined ? missing : 'unknown')
+
 const SHORT: Record<string, string> = { speed: 'spd', accuracy: 'acc', defense: 'def', power: 'pow', control: 'ctl', vision: 'vis', stamina: 'sta' }
 /** XP a stat's pool needs for +1 (FoxLeague's stat bump), and the pool from which the squad line shows it. */
 export const XP_PER_POINT = 2000
@@ -75,7 +82,7 @@ function statLine(p: PlayerView): string {
       const live = p.live[s] ?? 0
       const xp = p.xp?.[s]
       const pool = typeof xp === 'number' && xp >= XP_SHOWN_FROM && xp < XP_PER_POINT && live < p.cap ? ` (${xp}/${XP_PER_POINT})` : ''
-      return `${SHORT[s]} ${synced}${live !== synced ? `>${live}` : ''}${pool}`
+      return `${SHORT[s]} ${known(synced)}${live !== synced ? `>${known(live)}` : ''}${pool}`
     })
     .join(' ')
 }
@@ -86,7 +93,7 @@ function statLine(p: PlayerView): string {
  */
 export function playerLine(p: PlayerView, gate?: MatchGate, perBan?: number): string {
   const tags = [
-    p.role === 'starter' ? `XI#${p.slot}` : p.role === 'bench' ? 'bench' : 'res',
+    p.role === 'starter' ? `XI#${known(p.slot)}` : p.role === 'bench' ? 'bench' : 'res',
     p.dirty ? 'dirty' : '',
     p.listed ? 'LISTED' : '',
     p.transferLockedUntil ? `locked-until ${p.transferLockedUntil.slice(0, 16)}` : '',
@@ -97,8 +104,8 @@ export function playerLine(p: PlayerView, gate?: MatchGate, perBan?: number): st
     p.fusionReadyAt === 'unknown' ? 'fusion-cooldown-unknown' : p.fusionReadyAt ? `fusion-cooldown-until ${p.fusionReadyAt.slice(0, 16)}` : '',
     gate && p.competitiveMatches >= gate.floor && p.competitiveMatches + p.fusionMatchCredit >= gate.gate ? 'at-gate' : '',
   ].filter(Boolean)
-  const comp = (p.fusionMatchCredit ? `${p.competitiveMatches}+${p.fusionMatchCredit} credit` : `${p.competitiveMatches}`) + (gate ? ` of ${gate.gate}` : '')
-  return `#${p.nonce} ${txt(p.name, 30)} ${word(p.position)} ${word(p.rarity)}(cap ${p.cap}) cond ${p.condition} age ${p.ageYears} comp ${comp} | ${statLine(p)} | tot ${p.syncedTotal} [${tags.join(',')}]`
+  const comp = (p.fusionMatchCredit ? `${known(p.competitiveMatches)}+${known(p.fusionMatchCredit)} credit` : known(p.competitiveMatches)) + (gate ? ` of ${known(gate.gate)}` : '')
+  return `#${known(p.nonce)} ${txt(p.name, 30)} ${word(p.position)} ${word(p.rarity)}(cap ${known(p.cap)}) cond ${known(p.condition)} age ${known(p.ageYears)} comp ${comp} | ${statLine(p)} | tot ${known(p.syncedTotal)} [${tags.join(',')}]`
 }
 
 /**
@@ -178,8 +185,8 @@ function scheduleText(t: { format: string; max_teams: number; home_and_away?: bo
   const interval = t.round_interval_minutes
   const span = typeof interval === 'number' && interval > 0 ? scheduleSpanMinutes(t.format, t.max_teams, t.home_and_away === true, interval, groupSize, t.has_third_place_match === true) : null
   const parts = [
-    t.format === 'round_robin' && t.home_and_away === true ? `home and away (2 x ${t.max_teams - 1} matches)` : '',
-    span !== null && interval ? `one match of the whole tournament every ${interval} min: its ${span / interval + 1} matches with ${t.max_teams} teams take about ${Math.round(span / 60)} h` : '',
+    t.format === 'round_robin' && t.home_and_away === true ? `home and away (2 x ${known(t.max_teams - 1)} matches)` : '',
+    span !== null && interval ? `one match of the whole tournament every ${interval} min: its ${span / interval + 1} matches with ${known(t.max_teams)} teams take about ${Math.round(span / 60)} h` : '',
   ].filter(Boolean)
   return parts.length ? `, ${parts.join(', ')}` : ''
 }
@@ -195,9 +202,9 @@ function fieldText(s: AgentSnapshot, t: Tournament, f: NonNullable<AgentSnapshot
   const atStart = conditionAtStart(s, t, new Date(s.takenAt))
   const ours = lineupStrength(s, atStart?.at)
   const j = judgeField(f.seats, ours, s.profile.elo_rating)
-  const read = f.seats.length < f.seated ? ` (${f.seats.length} of ${f.seated} seated teams read)` : ''
+  const read = f.seats.length < f.seated ? ` (${f.seats.length} of ${known(f.seated)} seated teams read)` : ''
   const strongest = `strongest ELO ${j.strongestElo ?? 'unknown'}, lineup ${j.strongestLineup === null ? 'unknown' : Math.round(j.strongestLineup)}`
-  return `field${read}: ${j.stronger} clearly stronger, ${j.even} even, ${j.weaker} clearly weaker${j.unread ? `, ${j.unread} unknown` : ''} (${strongest}; yours ELO ${s.profile.elo_rating}, lineup ${Math.round(ours)} ${atStart ? 'at its start' : 'today'})`
+  return `field${read}: ${j.stronger} clearly stronger, ${j.even} even, ${j.weaker} clearly weaker${j.unread ? `, ${j.unread} unknown` : ''} (${strongest}; yours ELO ${known(s.profile.elo_rating)}, lineup ${Math.round(ours)} ${atStart ? 'at its start' : 'today'})`
 }
 
 /**
@@ -228,7 +235,7 @@ function eloPairNote(s: AgentSnapshot, userId: number | null | undefined): strin
   if (pair.meetings === null) return ', ELO meetings today: unknown'
   const at = typeof cap === 'number' && Number.isFinite(cap) ? cap : null
   const full = at !== null && pair.meetings >= at
-  return `, ${pair.meetings} of ${at ?? 'unknown'} ELO meetings today${full ? `: a game against it moves no ELO until ${pair.noEloUntil ? pair.noEloUntil.slice(0, 16) : 'the next daily reset'}` : ''}`
+  return `, ${known(pair.meetings)} of ${at ?? 'unknown'} ELO meetings today${full ? `: a game against it moves no ELO until ${pair.noEloUntil ? pair.noEloUntil.slice(0, 16) : 'the next daily reset'}` : ''}`
 }
 
 /**
@@ -287,7 +294,7 @@ function prizeText(atomic: bigint, tiered: boolean): string {
 }
 
 /** The competition levels and the organizer's amounts, only as FoxLeague serves them (the prompt holds no number of them). */
-const splitText = (p: PrizeSplit) => `pays ${p.winner_percent}/${p.runner_up_percent}/${p.third_percent}, platform ${p.platform_fee_percent}%`
+const splitText = (p: PrizeSplit) => `pays ${known(p.winner_percent)}/${known(p.runner_up_percent)}/${known(p.third_percent)}, platform ${known(p.platform_fee_percent)}%`
 /** A split to tell the plan about: one FoxLeague names that differs from the public tournaments' split. */
 const otherSplit = (s: AgentSnapshot, p: PrizeSplit | null | undefined) => {
   const pub = s.config?.tournament_prize_split
@@ -311,9 +318,6 @@ function disciplineText(s: AgentSnapshot, l: { injured_until?: string | null; ba
   return marks.length ? ` | ${marks.join(', ')}` : ''
 }
 
-/** A number FoxLeague's config serves, or unknown when it does not: a missing block field never fails the plan (OPEN-3). */
-const known = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : 'unknown')
-
 function levelLines(s: AgentSnapshot): string[] {
   const out: string[] = []
   const now = new Date(s.takenAt)
@@ -326,7 +330,7 @@ function levelLines(s: AgentSnapshot): string[] {
     out.push(`Competition levels: ${whenLive(levelsLive(s.config, now), c.live_from)}: ranked ticket ${known(c.ranked_ticket_price_foxsy)} FOXSY a game you start${bronze}; XP ranked ${known(c.xp_factor_pct?.ranked)}%, Bronze ${known(c.xp_factor_pct?.bronze)}%, Silver ${known(c.xp_factor_pct?.silver)}%, Gold ${known(c.xp_factor_pct?.gold)}%; K ranked ${known(c.elo_k?.ranked)}, Bronze ${known(c.elo_k?.bronze)}, Silver ${known(c.elo_k?.silver)}, Gold ${known(c.elo_k?.gold)}; ${typeof c.competitive_daily_cap !== 'number' ? 'competitive matches a card counts a day: unknown' : c.competitive_daily_cap > 0 ? `at most ${c.competitive_daily_cap} competitive matches a card a day` : 'no daily cap on the competitive matches a card counts'}`)
   }
   const f = s.config?.organizer_fees
-  if (f) out.push(`Organizer of a tournament: ${whenLive(organizerFeesLive(s.config, now), f.live_from)}: calendar deposit ${known(f.calendar_deposit_per_match_foxsy)} FOXSY a game${f.calendar_deposit_min_foxsy > 0 ? ` (at least ${f.calendar_deposit_min_foxsy})` : ''}${f.private_match_fee_foxsy > 0 ? `, private fee ${f.private_match_fee_foxsy} a game on an invite list` : ''}`)
+  if (f) out.push(`Organizer of a tournament: ${whenLive(organizerFeesLive(s.config, now), f.live_from)}: calendar deposit ${known(f.calendar_deposit_per_match_foxsy)} FOXSY a game${f.calendar_deposit_min_foxsy > 0 ? ` (at least ${known(f.calendar_deposit_min_foxsy)})` : ''}${f.private_match_fee_foxsy > 0 ? `, private fee ${known(f.private_match_fee_foxsy)} a game on an invite list` : ''}`)
   // Yellow card bans and injuries: one switch (FoxLeague's card_bans). The injury chance and the days out are FoxLeague's
   // Admin settings, served in card_bans: the line gives the ones in force and the prompt points here (audit 2026-11-11,
   // INTEG-2). Numbers it does not serve are said to be unread, never given a value. Medicine is in the prompt.
@@ -372,7 +376,7 @@ function levelLines(s: AgentSnapshot): string[] {
 export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {}): string {
   const scout = (id: number) => {
     const r = (s.market.scouted ?? []).find(x => x.id === id)
-    return r ? ` [rival ELO ${r.elo ?? 'unknown'}, lineup ${r.strength === null ? 'unknown' : r.strength} at full condition${r.formations === undefined ? '' : `, ${formationsText(r.formations)}`}]` : ''
+    return r ? ` [rival ELO ${known(r.elo)}, lineup ${known(r.strength)} at full condition${r.formations === undefined ? '' : `, ${formationsText(r.formations)}`}]` : ''
   }
   const out: string[] = []
   const who = s.agent.index !== null ? agentName(s.agent.index) : 'watch'
@@ -387,27 +391,26 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   const r = s.registration
   if (!r.registered) {
     out.push(
-      `NOT REGISTERED: fee paid on chain ${r.feePaidOnChain ?? '?'}, whitelisted ${r.whitelisted ?? '?'}, relayer ${r.relayerEnabled ?? '?'} (${r.relaysRemaining ?? '?'} relays left today), fee ${s.config?.registration_fee_foxsy ?? '?'} FOXSY`,
+      `NOT REGISTERED: fee paid on chain ${r.feePaidOnChain ?? '?'}, whitelisted ${r.whitelisted ?? '?'}, relayer ${typeof r.relayerEnabled === 'boolean' ? r.relayerEnabled : '?'} (${known(r.relaysRemaining, '?')} relays left today), fee ${known(s.config?.registration_fee_foxsy, '?')} FOXSY`,
     )
   } else if (s.profile) {
     const p = s.profile
-    out.push(`Team "${txt(p.team_name, 20)}" (user ${p.id}): ELO ${p.elo_rating} ${word(p.league)}, W/D/L ${p.matches_won}/${p.matches_drawn}/${p.matches_lost}, tournament wins ${p.tournament_wins}, ${p.player_count} cards`)
+    out.push(`Team "${txt(p.team_name, 20)}" (user ${known(p.id)}): ELO ${known(p.elo_rating)} ${word(p.league)}, W/D/L ${known(p.matches_won)}/${known(p.matches_drawn)}/${known(p.matches_lost)}, tournament wins ${known(p.tournament_wins)}, ${known(p.player_count)} cards`)
   }
-  if (s.team) out.push(s.team.hidden ? 'Formation and lineup: not public (FoxLeague shows them to the team itself only)' : `Formation ${word(s.team.formation)}; XI ${s.team.lineup.join(',')}; bench ${s.team.substitutes.join(',')}`)
+  if (s.team) out.push(s.team.hidden ? 'Formation and lineup: not public (FoxLeague shows them to the team itself only)' : `Formation ${word(s.team.formation)}; XI ${s.team.lineup.map(n => known(n)).join(',')}; bench ${s.team.substitutes.map(n => known(n)).join(',')}`)
   const misfit = s.team && !s.team.hidden && s.players.length ? lineupPositionsOk(s, s.team.formation, s.team.lineup) : null
   if (misfit) out.push(`LINEUP DOES NOT FIT ${word(s.team!.formation)} (${oneLine(misfit)}): no match, entry or 1v1 runs until set_formation with lineup and substitutes (or set_lineup) saves one that fits`)
 
   if (s.auth) {
     const a = s.auth
-    if (a.allowance) out.push(`Matches started today: ${a.allowance.today_count}/${a.allowance.daily_limit}`)
+    if (a.allowance) out.push(`Matches started today: ${known(a.allowance.today_count)}/${known(a.allowance.daily_limit)}`)
     const t = a.shop?.training
     // FoxLeague's gate (TRAIN-1): at most daily_free + premium_cap sessions a game day, past the free ones a banked slot
     // each. Its premium_used_today counts purchases in 24 hours for its shop card and limits nothing: not shown.
     if (t) {
-      const n = (x: number) => (Number.isFinite(x) ? String(x) : 'unknown')
       const max = Number.isFinite(t.daily_free) && Number.isFinite(t.premium_cap) ? String(t.daily_free + t.premium_cap) : 'unknown'
       const paid = Number.isFinite(t.used_today) && Number.isFinite(t.daily_free) ? String(paidSessionsToday(t)) : 'unknown'
-      out.push(`Training today: ${n(t.used_today)} used, at most ${max} a game day (free ${n(t.daily_free)}, then each session uses one banked paid slot; paid sessions used today ${paid}), banked paid slots ${n(t.slots_banked)}`)
+      out.push(`Training today: ${known(t.used_today)} used, at most ${max} a game day (free ${known(t.daily_free)}, then each session uses one banked paid slot; paid sessions used today ${paid}), banked paid slots ${known(t.slots_banked)}`)
     }
     out.push(boosterLine(a.shop, s.takenAt))
     // FoxLeague's own count of the wallet's Common packs; unread, no pack is bought (audit 2026-11-11, INTEG-6).
@@ -419,26 +422,26 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     // What the Shop costs this wallet, as the executor pays it (MNT-2b).
     const prices = shopPriceLine(s)
     if (prices) out.push(prices)
-    if (a.activeMatch) out.push(`IN A MATCH: #${word(a.activeMatch.match_id ?? a.activeMatch.tournament_match_id ?? '?', 64)} ${word(a.activeMatch.kind)} ${word(a.activeMatch.status)}`)
+    if (a.activeMatch) out.push(`IN A MATCH: #${a.activeMatch.match_id === null || a.activeMatch.match_id === undefined ? word(a.activeMatch.tournament_match_id ?? '?', 64) : known(a.activeMatch.match_id)} ${word(a.activeMatch.kind)} ${word(a.activeMatch.status)}`)
     for (const m of a.upcoming?.matches ?? []) {
       const rf = s.rivalFormations?.find(r => r.tournamentId === m.tournament_id && r.opponent === m.opponent_name)
-      out.push(`Upcoming: T${m.tournament_id} "${txt(m.tournament_title, 60)}" ${txt(m.round_label ?? '', 20)} vs ${m.opponent_name ? txt(m.opponent_name, 20) : 'TBD'} at ${when(m.scheduled_at)}, locks ${when(m.strategy_locks_at)} [${word(m.phase)}]${rf ? ` [${rivalText(rf.formations, rf.strength, lineupStrength(s))}]` : ''}${upcomingPairNote(s, m)}`)
+      out.push(`Upcoming: T${known(m.tournament_id)} "${txt(m.tournament_title, 60)}" ${txt(m.round_label ?? '', 20)} vs ${m.opponent_name ? txt(m.opponent_name, 20) : 'TBD'} at ${when(m.scheduled_at)}, locks ${when(m.strategy_locks_at)} [${word(m.phase)}]${rf ? ` [${rivalText(rf.formations, rf.strength, lineupStrength(s))}]` : ''}${upcomingPairNote(s, m)}`)
     }
     // FoxLeague's /tournaments/my carries no seat count; the public list does (INT-3, audit 2026-11-22).
     const seatsOf = (t: Tournament) => (typeof t.participant_count === 'number' ? t.participant_count : s.market.openStandard.find(x => x.id === t.id)?.participant_count)
-    for (const t of a.myTournaments?.active ?? []) out.push(`My active tournament: T${t.id} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${word(t.status)} fee ${t.entry_fee_foxsy}${t.status === 'open' && leaveLockLive(s.config) && seatsOf(t) === t.min_teams ? ' (seats locked: at its minimum, no leave until more teams join)' : ''}${a.unseatedCreated?.includes(t.id) ? ` (created by you, with no seat of yours: take it with join_tournament${organizerFeesLive(s.config, new Date(s.takenAt)) ? ', or unfilled at its deadline it keeps your organizer deposit' : ''})` : ''}`)
+    for (const t of a.myTournaments?.active ?? []) out.push(`My active tournament: T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${word(t.status)} fee ${known(t.entry_fee_foxsy)}${t.status === 'open' && leaveLockLive(s.config) && seatsOf(t) === t.min_teams ? ' (seats locked: at its minimum, no leave until more teams join)' : ''}${a.unseatedCreated?.includes(t.id) ? ` (created by you, with no seat of yours: take it with join_tournament${organizerFeesLive(s.config, new Date(s.takenAt)) ? ', or unfilled at its deadline it keeps your organizer deposit' : ''})` : ''}`)
     // Its own open creations with a range: FoxLeague lets the creator widen one while it is open for joining (only one
     // this agent created itself: a range the owner set with the same team is the owner's).
     for (const t of a.myTournaments?.active ?? []) {
       if (!s.ownCreations?.includes(t.id) || t.creator_user_id !== s.profile?.id || t.status !== 'open' || !(Date.parse(t.deadline) > Date.parse(s.takenAt)) || t.format === 'league_knockout' || t.developer_mode || !ovrRange(t)) continue
       // FoxLeague's /tournaments/my carries no seat count; the public list does.
       const listed = [...s.market.openStandard, ...s.market.openChallenges].find(x => x.id === t.id)
-      const seated = typeof t.participant_count === 'number' ? t.participant_count : listed?.participant_count ?? '?'
-      out.push(`Your open T${t.id} (${t.max_teams === 2 ? 'a 1v1' : `a ${word(t.format)} of ${t.max_teams}, min ${t.min_teams}`}):${ovrRange(t).slice(1)}, ${seated} of ${t.max_teams} seated, deadline ${when(t.deadline)}: widen_range lets more teams in (only wider)`)
+      const seated = typeof t.participant_count === 'number' ? t.participant_count : listed?.participant_count
+      out.push(`Your open T${known(t.id)} (${t.max_teams === 2 ? 'a 1v1' : `a ${word(t.format)} of ${known(t.max_teams)}, min ${known(t.min_teams)}`}):${ovrRange(t).slice(1)}, ${known(seated, '?')} of ${known(t.max_teams)} seated, deadline ${when(t.deadline)}: widen_range lets more teams in (only wider)`)
     }
     // Whether each open tournament it created still fits its squad and schedule (ORG-1: src/snapshot/own-tournaments.ts).
     out.push(...ownTournamentLines(s))
-    for (const c of a.challengesForMe) out.push(`Challenge for me: T${c.tournament_id} from ${txt(c.creator_team_name, 20)} (user ${c.creator_user_id}) stake ${c.entry_fee_foxsy} FOXSY, deadline ${when(c.deadline)}${scout(c.tournament_id)}${rivalNote(s, c.creator_user_id)}`)
+    for (const c of a.challengesForMe) out.push(`Challenge for me: T${known(c.tournament_id)} from ${txt(c.creator_team_name, 20)} (user ${known(c.creator_user_id)}) stake ${known(c.entry_fee_foxsy)} FOXSY, deadline ${when(c.deadline)}${scout(c.tournament_id)}${rivalNote(s, c.creator_user_id)}`)
   }
 
   out.push(...levelLines(s))
@@ -452,22 +455,22 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     // What the executor's squad check refuses on (squadLegal), said before the plan sends a match into it.
     const at = new Date(s.takenAt)
     const hurt = s.players.filter(p => p.role === 'starter' && outInjured(p, at))
-    if (hurt.length) out.push(`INJURED IN YOUR ELEVEN: ${hurt.map(p => (p.injuredUntil ? `#${p.nonce} until ${p.injuredUntil.slice(0, 16)}` : `#${p.nonce} (its injury could not be read)`)).join(', ')}: no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an eleven without ${hurt.length === 1 ? 'it' : 'them'}`)
+    if (hurt.length) out.push(`INJURED IN YOUR ELEVEN: ${hurt.map(p => (p.injuredUntil ? `#${known(p.nonce)} until ${p.injuredUntil.slice(0, 16)}` : `#${known(p.nonce)} (its injury could not be read)`)).join(', ')}: no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an eleven without ${hurt.length === 1 ? 'it' : 'them'}`)
     // A card in an auction is held by the contract and does not play: FoxLeague forfeits a tournament or 1v1 match whose
     // lineup locks with it in the saved 18 (mainnet 2026-11-16, MNT-4). The agent lists none of its 18; the owner may.
     const auctioned = s.players.filter(p => p.listed && p.role !== 'reserve')
-    if (auctioned.length) out.push(`LISTED IN YOUR 18: ${auctioned.map(p => `#${p.nonce}`).join(', ')}: a card in an auction does not play, and FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${auctioned.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${auctioned.length === 1 ? 'it' : 'them'}`)
+    if (auctioned.length) out.push(`LISTED IN YOUR 18: ${auctioned.map(p => `#${known(p.nonce)}`).join(', ')}: a card in an auction does not play, and FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${auctioned.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${auctioned.length === 1 ? 'it' : 'them'}`)
     // FoxLeague's own-session roster leaves out every card the marketplace contract holds (roster_chain_view.rs), so a
     // card of the saved 18 in an auction comes as no card at all, like one sold or sent away (INT-1, audit 2026-11-22).
     // Said only when the roster was read: an unread roster is unknown, never "missing" (AGENTS.md rule 4).
     const rosterRead = !rosterUnread(s)
     const gone = rosterRead && s.team && !s.team.hidden ? [...new Set([...s.team.lineup, ...s.team.substitutes])].filter(n => !s.players.some(p => p.nonce === n)) : []
-    if (gone.length) out.push(`CARDS OF YOUR 18 NOT IN YOUR ROSTER: ${gone.map(n => `#${n}`).join(', ')}: sold, sent away or in an auction (the contract holds a card in an auction, so FoxLeague leaves it out of your roster); FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${gone.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${gone.length === 1 ? 'it' : 'them'}`)
+    if (gone.length) out.push(`CARDS OF YOUR 18 NOT IN YOUR ROSTER: ${gone.map(n => `#${known(n)}`).join(', ')}: sold, sent away or in an auction (the contract holds a card in an auction, so FoxLeague leaves it out of your roster); FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${gone.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${gone.length === 1 ? 'it' : 'them'}`)
     // FoxLeague sells no Shop item for a card in an auction (#752) and the executor refuses one (SYNC-2).
     const inAuction = s.players.filter(p => p.listed)
-    if (inAuction.length) out.push(`In an auction (LISTED): ${inAuction.map(p => `#${p.nonce}`).join(', ')}: FoxLeague sells no Condition Recovery, Reduce Cooldown, Medicine or Fusion Match Waiver for a card in an auction and trains none until the auction ends; leave ${inAuction.length === 1 ? 'it' : 'them'} out of every purchase`)
+    if (inAuction.length) out.push(`In an auction (LISTED): ${inAuction.map(p => `#${known(p.nonce)}`).join(', ')}: FoxLeague sells no Condition Recovery, Reduce Cooldown, Medicine or Fusion Match Waiver for a card in an auction and trains none until the auction ends; leave ${inAuction.length === 1 ? 'it' : 'them'} out of every purchase`)
     const banned = s.players.filter(p => p.suspended && p.role !== 'reserve')
-    if (banned.length) out.push(`Suspended in your 18: ${banned.map(p => `#${p.nonce}`).join(', ')}: out of your next tournament match of more than 2 teams (a 1v1 or a ranked game never serves a ban and still takes the card)`)
+    if (banned.length) out.push(`Suspended in your 18: ${banned.map(p => `#${known(p.nonce)}`).join(', ')}: out of your next tournament match of more than 2 teams (a 1v1 or a ranked game never serves a ban and still takes the card)`)
   }
 
   const fr = s.formationRecord
@@ -530,7 +533,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   // The join rule's schedule test (BEH-3): its own team only; an unread calendar is said once, not under every line.
   let calendarBlind = false
   for (const t of listed) {
-    out.push(`  T${t.id} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${t.participant_count ?? '?'}/${t.max_teams} (min ${t.min_teams}) fee ${t.entry_fee_foxsy} deadline ${when(t.deadline)} starts ${when(t.starts_at)}${scheduleText(t, s.config?.tournament_defaults?.groups_knockout_group_size ?? 4)}${t.is_private ? (t.invited ? ', private, you are invited' : ', private') : ''}${otherSplit(s, t.prize_split) ? `, ${otherSplit(s, t.prize_split)}` : ''}${ovrRange(t)}${rangeClosed(s, t)}`)
+    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${known(t.participant_count, '?')}/${known(t.max_teams)} (min ${known(t.min_teams)}) fee ${known(t.entry_fee_foxsy)} deadline ${when(t.deadline)} starts ${when(t.starts_at)}${scheduleText(t, s.config?.tournament_defaults?.groups_knockout_group_size ?? 4)}${t.is_private ? (t.invited ? ', private, you are invited' : ', private') : ''}${otherSplit(s, t.prize_split) ? `, ${otherSplit(s, t.prize_split)}` : ''}${ovrRange(t)}${rangeClosed(s, t)}`)
     // What the join rule's schedule test answers now, so the plan does not propose a seat it will refuse (BEH-3).
     const worn = s.team && s.auth && !s.watchOnly ? scheduleRefusal(s, t, new Date(s.takenAt)) : null
     if (worn && /could not be read/.test(worn)) calendarBlind = true
@@ -549,19 +552,19 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     for (const i of invitations) {
       const t = i.tournament
       const prize = i.prize_atomic && /^\d+$/.test(i.prize_atomic) ? `, ${prizeText(BigInt(i.prize_atomic), i.prize_tiered === true)}` : ''
-      const run = t ? `, one match every ${t.round_interval_minutes ?? '?'} min from ${at(t.starts_at)}` : ', its schedule could not be read'
+      const run = t ? `, one match every ${known(t.round_interval_minutes, '?')} min from ${at(t.starts_at)}` : ', its schedule could not be read'
       const can = i.can_accept ? 'the agent accepts it at its tick' : `FoxLeague says it cannot be accepted now${i.refusal ? ` (${txt(i.refusal, 120)})` : ''}`
       out.push(`  T${Number(i.tournament_id)} "${txt(i.title, 60)}" ${txt(i.tier, 10)}, entry ${Number(i.entry_fee_foxsy)} FOXSY${prize}${run}, expires ${at(i.expires_at)}, seats lock ${at(i.seats_lock_at)}: ${can}`)
     }
   }
   for (const seat of s.auth?.leagueSeats ?? []) {
     const lock = `${seat.seatsLockAt ? `seats lock ${seat.seatsLockAt.slice(0, 16).replace('T', ' ')} UTC` : 'when its seats lock could not be read'}; the owner keeps every seat: no leaving (places 1 to 24 play the knockout and share the prize)`
-    out.push(`Your League + Knockout T${Number(seat.tournamentId)}: ${seat.accepted ?? '?'} of 36 seats taken; ${lock}`)
+    out.push(`Your League + Knockout T${Number(seat.tournamentId)}: ${known(seat.accepted, '?')} of 36 seats taken; ${lock}`)
   }
   if (m.scouted?.length || s.leaderboardNeighbours.some(u => typeof u.strength === 'number')) out.push(s.players.length && Number.isFinite(lineupStrength(s)) ? `Your lineup strength today (synced stats x condition): ${Math.round(lineupStrength(s))}; a targeted or joined 1v1 is refused when the rival's lineup (the stronger of its synced and live stats, at full condition) is more than 10 percent above it (an open challenge is held to its OVR range instead).` : 'Your lineup strength today: unknown (your roster or a starter\'s stats could not be read); a 1v1 and a tournament entry are refused until it is known.')
   out.push(`Open 1v1 challenges: ${m.openChallenges.length ? '' : 'none'}`)
   for (const t of m.openChallenges.slice(0, 20)) {
-    out.push(`  T${t.id} "${txt(t.title, 60)}" ${word(t.tier)} stake ${t.entry_fee_foxsy} creator user ${t.creator_user_id}${t.target_user_id ? ` targets user ${t.target_user_id}` : t.targeted ? ' targets another team' : ' open'} deadline ${when(t.deadline)} seated ${t.participant_count ?? '?'}${ovrRange(t)}${rangeClosed(s, t)}${scout(t.id)}${rivalNote(s, t.creator_user_id)}`)
+    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} stake ${known(t.entry_fee_foxsy)} creator user ${known(t.creator_user_id)}${t.target_user_id ? ` targets user ${known(t.target_user_id)}` : t.targeted ? ' targets another team' : ' open'} deadline ${when(t.deadline)} seated ${known(t.participant_count, '?')}${ovrRange(t)}${rangeClosed(s, t)}${scout(t.id)}${rivalNote(s, t.creator_user_id)}`)
   }
   // Time slots for creating: every window a new tournament's own window may not overlap, and the gaps.
   const now = Date.now()
@@ -569,7 +572,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   const slots = (m.slots ?? []).filter(w => w.end > now)
   out.push(`Tournament time slots taken (UTC; a created tournament reserves 1 h before its start to 1 h after start + FoxLeague's estimate, ~3 min per match; it may not overlap these): ${slots.length ? '' : 'none'}`)
   // To the minute, never a minute short: a window ends at its minute rounded up, a gap is rounded inward (2026-11-15).
-  for (const w of slots.slice(0, 20)) out.push(`  T${w.id} "${txt(w.title, 40)}" ${hm(w.start)} to ${hm(ceilMinute(w.end))}`)
+  for (const w of slots.slice(0, 20)) out.push(`  T${known(w.id)} "${txt(w.title, 40)}" ${hm(w.start)} to ${hm(ceilMinute(w.end))}`)
   const minute = (t: number) => `${new Date(t).toISOString().slice(0, 16)}Z`
   // Each gap with the starts that fit it, as starts_at takes them: from its first minute plus the hour before a kickoff,
   // to its last minute less the hour after the estimate. No start is given before 3 days after the latest moment the
@@ -598,9 +601,9 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   out.push(...calendarLines(s, { now, earliest }))
   if (m.recentStandard.length) {
     out.push('Recent standard tournaments (seated/max, fee, status):')
-    for (const t of m.recentStandard.slice(0, 10)) out.push(`  T${t.id} ${word(t.tier)} ${word(t.format)} ${t.seated}/${t.max_teams} fee ${t.fee} ${word(t.status)} ${when(t.starts_at).slice(0, 16)}`)
+    for (const t of m.recentStandard.slice(0, 10)) out.push(`  T${known(t.id)} ${word(t.tier)} ${word(t.format)} ${known(t.seated)}/${known(t.max_teams)} fee ${known(t.fee)} ${word(t.status)} ${when(t.starts_at).slice(0, 16)}`)
   }
-  if (m.floors.length) out.push(`Marketplace floors (lowest reserve by rarity): ${m.floors.map(f => `${word(f.rarity)} ${f.floor_price} (${f.count} listed)`).join(', ')}`)
+  if (m.floors.length) out.push(`Marketplace floors (lowest reserve by rarity): ${m.floors.map(f => `${word(f.rarity)} ${known(f.floor_price)} (${known(f.count)} listed)`).join(', ')}`)
   if (m.prices) {
     const known = (r: string) => {
       const p = m.prices![r]
@@ -616,22 +619,23 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     out.push('Open auctions: the 10 strongest, then the 3 cheapest of each rarity (nonce, card, OVR, price now, ends):')
     for (const l of m.auctions) {
       const ovr = Math.round((l.speed + l.accuracy + l.defense + l.power + l.control + l.vision + l.stamina) / 7)
-      const price = l.highest_bid ? `top bid ${l.highest_bid}` : `reserve ${l.min_price ?? '?'}`
+      const price = l.highest_bid ? `top bid ${known(l.highest_bid)}` : `reserve ${known(l.min_price, '?')}`
       // Hours left out are FoxLeague's default lock, as on the agent's own cards (audit 2026-11-11, EDGE-1).
       const lock = transferLockEnd(l.transferred_at, l.transfer_cooldown_hours, s.config)
       // Own keys only: a rarity named like an inherited property (toString) has no market price (review of PR #21).
       const market = m.prices && Object.hasOwn(m.prices, l.rarity) ? m.prices[l.rarity] : undefined
-      out.push(`  #${l.nft_nonce} ${txt(l.name, 30)} ${word(l.position)} ${word(l.rarity)} lvl ${l.level} OVR ${ovr} cond ${l.condition} | ${price}${market ? ` (market ${market.price.toLocaleString('en-US')})` : ''} | ends ${l.ends_at ? when(l.ends_at).slice(0, 16) : '?'}${lock && lock > new Date(s.takenAt) ? ` | transfer lock until ${lock.toISOString().slice(0, 16)}` : ''}${disciplineText(s, l)}`)
+      out.push(`  #${known(l.nft_nonce)} ${txt(l.name, 30)} ${word(l.position)} ${word(l.rarity)} lvl ${known(l.level)} OVR ${known(ovr)} cond ${known(l.condition)} | ${price}${market ? ` (market ${market.price.toLocaleString('en-US')})` : ''} | ends ${l.ends_at ? when(l.ends_at).slice(0, 16) : '?'}${lock && lock > new Date(s.takenAt) ? ` | transfer lock until ${lock.toISOString().slice(0, 16)}` : ''}${disciplineText(s, l)}`)
     }
   }
   // The threshold every level's 1v1s against a known team are held to, next to the chances below.
   if (s.leaderboardNeighbours.some(u => typeof u.winChance === 'number')) out.push(`Win chances: the ELO expectation and the lineup strength averaged, and never above what the lineups alone give (a rival's low ELO lifts no chance), ours at today's condition, theirs at full condition; a 1v1 against a known team is played from ${Math.round(MIN_1V1_CHANCE * 100)} percent.`)
   if (s.leaderboardNeighbours.length) {
-    out.push(`Teams to challenge (first the ones that take 1v1s they had not arranged: a targeted 1v1 it accepted from a team it had not played a 1v1 against before, more than 2 minutes after it was sent; a pair that plays again and again arranges it, and an open challenge a team took from the list is said apart): ${s.leaderboardNeighbours.map(u => `${txt(u.team_name, 20)} (user ${u.id}) ${u.elo_rating}${u.accepted7d ? `, took ${u.accepted7d} 1v1 in 7 days it had not arranged${acceptedText(u.acceptedLast)}` : ', took no 1v1 in 7 days it had not arranged'}${u.openTaken7d ? `, took ${u.openTaken7d} open challenge${u.openTaken7d === 1 ? '' : 's'}` : ''}${typeof u.bestXiOvr === 'number' ? `, best XI OVR ${u.bestXiOvr}` : ''}${u.played ? `, ${u.played.matches} matches in ${u.played.days} days` : ''}${typeof u.strength === 'number' ? `, lineup ${Math.round(u.strength)}` : ''}${typeof u.winChance === 'number' ? `, your win chance ${Math.round(u.winChance * 100)} percent` : ''}${ownChallengeOut(s, u.id)}${rivalNote(s, u.id)}`).join('; ')}`)
+    out.push(`Teams to challenge (first the ones that take 1v1s they had not arranged: a targeted 1v1 it accepted from a team it had not played a 1v1 against before, more than 2 minutes after it was sent; a pair that plays again and again arranges it, and an open challenge a team took from the list is said apart): ${s.leaderboardNeighbours.map(u => `${txt(u.team_name, 20)} (user ${known(u.id)}) ${known(u.elo_rating)}${u.accepted7d ? `, took ${known(u.accepted7d)} 1v1 in 7 days it had not arranged${acceptedText(u.acceptedLast)}` : ', took no 1v1 in 7 days it had not arranged'}${u.openTaken7d ? `, took ${known(u.openTaken7d)} open challenge${u.openTaken7d === 1 ? '' : 's'}` : ''}${typeof u.bestXiOvr === 'number' ? `, best XI OVR ${u.bestXiOvr}` : ''}${u.played ? `, ${known(u.played.matches)} matches in ${known(u.played.days)} days` : ''}${typeof u.strength === 'number' ? `, lineup ${Math.round(u.strength)}` : ''}${typeof u.winChance === 'number' ? `, your win chance ${Math.round(u.winChance * 100)} percent` : ''}${ownChallengeOut(s, u.id)}${rivalNote(s, u.id)}`).join('; ')}`)
   }
   for (const w of s.warnings) out.push(`WARNING ${txt(w, 160)}`)
-  // The last guard (ATK-5): a FoxLeague value no line above shaped can still never write the fence's markers.
-  return out.join('\n').replace(/<{3,}/g, '<').replace(/>{3,}/g, '>')
+  // The last guard (ATK-5, SEC-33): a FoxLeague value no line above shaped (the lines of other files too) can still
+  // never start a line of its own nor write the fence's markers.
+  return out.map(l => l.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ')).join('\n').replace(/<{3,}/g, '<').replace(/>{3,}/g, '>')
 }
 
 /** JSON-safe copy (bigint as decimal strings). */
