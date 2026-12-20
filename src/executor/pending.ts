@@ -51,6 +51,12 @@ export const SHOP_FINAL = /already processed|refunded|cannot be used/i
 export const ORGANIZER_HASH_ANSWER = /^(?:Transaction already processed|This payment |This transaction was already used|Our support team is handling this payment|Organizer payments are not in force|Transaction paid |Payment \()/i
 export const CREATE_STILL_PENDING = /^On-chain tournament creation could not be confirmed yet/i
 
+/**
+ * FoxLeague's answer to a wallet that holds the seat (tournaments.rs join_seated_before_status), at the start of its
+ * refusal: a join refusal can quote another player's title, so the same words inside it are no seat (audit 2026-12-20, SEC-11).
+ */
+export const JOIN_SEATED = /^You are already in this tournament\b/i
+
 /** A final answer for a seat's hash: seated, used, refunded, or the tournament closed (a paid entry is refunded). */
 // "Do NOT pay again" is not final: the entry is verified but the seat not recorded yet (tournaments.rs; OPEN-6).
 const JOIN_FINAL = /already|refunded|not open for registration/i

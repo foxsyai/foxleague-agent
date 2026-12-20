@@ -23,7 +23,7 @@ import { agentName } from '../names.ts'
 import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
-import { CREATE_STILL_PENDING, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
+import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreations, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
@@ -1563,7 +1563,7 @@ export class Executor {
         const msg = err instanceof Error ? err.message : String(err)
         // FoxLeague answers a wallet that holds the seat this way before any other gate (tournaments.rs
         // join_seated_before_status): after a lost answer the seat is the fact (audit 2026-11-04, INTEG-2).
-        if (/already in this tournament/i.test(msg)) {
+        if (err instanceof ApiRefusal && JOIN_SEATED.test(msg)) {
           this.d.store.resolvePending(hash, 'done')
           return finish('confirmed', `${desc}: seated (FoxLeague answers that the team is already in it, after an answer lost on the way); ${costText}`, usd, hash)
         }

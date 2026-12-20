@@ -1215,6 +1215,9 @@ same request when you sent a hash and are not seated (`tournaments.rs:314-445`):
 | 1v1: not busy with a tournament (R). Busy: from 1 h before one of your own unrevealed matches until its broadcast ends (no other end); in `groups_knockout` every team of a group from 1 h before the group's last kickoff until every group match has ended; in `swiss` every team of a round from 1 h before its own match in it until every match of the round has ended. The play gate's rows (`matches.rs` `tournament_busy_rows_sql`, `tournament_busy_now`) since #512 (2026-10-15); before, the tournament's whole `blocking_window`. A failed read answers "retry" here (fail closed) and is treated as free at create (fail open, nothing paid there). `GET /api/tournaments/{id}?wallet_address=` answers the same rows for a 1v1 in `viewer_blocked_tournament_window` (false on its own failed read) | `You have a tournament match within the hour. Finish it first.` |
 | One seat, capacity | `You are already in this tournament`; `Tournament is full` (refund if paid) |
 
+A join refusal can quote a title another player wrote ("still in <title>", section 21), so the agent reads the seat only
+in an answer that starts with `You are already in this tournament` (`JOIN_SEATED`, SEC-11).
+
 Payment verification (10 s budget; `backend/src/chain_verify.rs:316-347`, `tournaments.rs:4057-4495`):
 `Transaction {status} on chain {EM} cannot confirm tournament entry`,
 `Your payment isn't confirmed on chain yet {EM} it may still settle. Please retry the tournament entry in a moment.`,
