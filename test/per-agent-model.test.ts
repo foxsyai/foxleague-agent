@@ -67,7 +67,7 @@ test('PAM-2 the effective pair: its own model and effort where it has them, else
     const c = choose({ aiModel: odd, aiEffort: 'low' })
     assert.deepEqual([c.model, c.effort], [OPUS, 'low'], `${odd}: the all-agents model, the own effort still holds`)
     assert.equal(c.ignored.length, 1)
-    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2, deepseek-flash, deepseek-v4-pro\\): it plays the all-agents model ${OPUS}$`))
+    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\\): it plays the all-agents model ${OPUS}$`))
   }
   const turbo = choose({ aiModel: HAIKU, aiEffort: 'turbo' })
   assert.deepEqual([turbo.model, turbo.effort], [HAIKU, 'high'], 'Haiku 5.5 at the all-agents effort: never the all-agents model because of the effort')
@@ -308,7 +308,7 @@ test('PAM-6 the setting: an entry may carry its effort (model:effort); each agen
       `${OPUS}:turbo has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}:HIGH has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}: has an effort that is not one of low, medium, high, xhigh, max`,
-      'gpt-oss:low is not a model on the list (claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2, deepseek-flash, deepseek-v4-pro)',
+      'gpt-oss:low is not a model on the list (deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)',
     ])
     assert.deepEqual(shadow.shadowModelsSet(store, 2), [`${HAIKU}:low`], 'the web rule reads the entries that can run')
     // A repeated pair counts once, said nowhere: written twice, or once with and once without the effort shadow_effort gives.
@@ -781,8 +781,8 @@ test('PAM-16 the dashboard: an agent\'s own AI model and effort with "Same as al
   // The choices: "Same as all agents (<the all-agents one>)" first, then the models with their price, or the five efforts.
   const instance = { model: OPUS, effort: 'high', models, efforts, shadowModels: [] as string[], ownAi: 0 }
   assert.deepEqual(pageFunctions<() => string[][]>(['aiModelOptions'], { instance })(), [
-    ['', 'Same as all agents (Opus 5.5)'], [HAIKU, 'Haiku 5.5 · $0.1 / $0.5 per M tokens'], [SONNET, 'Sonnet 5.5 · $2 / $10 per M tokens'], [OPUS, 'Opus 5.5 · $4 / $20 per M tokens'], [FABLE, 'Fable 5.2 · $8 / $40 per M tokens'],
-    ['deepseek-flash', 'DeepSeek Flash · $0.15 / $0.6 per M tokens'], ['deepseek-v4-pro', 'DeepSeek V4 Pro · $0.66 / $1.98 per M tokens'],
+    ['', 'Same as all agents (Opus 5.5)'], ['deepseek-flash', 'DeepSeek Flash · $0.15 / $0.6 per M tokens'], ['deepseek-v4-pro', 'DeepSeek V4 Pro · $0.66 / $1.98 per M tokens'],
+    [HAIKU, 'Haiku 5.5 · $0.1 / $0.5 per M tokens'], [SONNET, 'Sonnet 5.5 · $2 / $10 per M tokens'], [OPUS, 'Opus 5.5 · $4 / $20 per M tokens'], [FABLE, 'Fable 5.2 · $8 / $40 per M tokens'],
   ])
   assert.deepEqual(pageFunctions<() => string[][]>(['sameEffort', 'aiEffortOptions'], { instance })(), [['', 'Same as all agents (high)'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']])
 

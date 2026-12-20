@@ -41,16 +41,16 @@ test('DS-9 the sentence stands next to the DeepSeek key, in plain words', async 
   for (const t of mine) assert.doesNotMatch(t, /\u2014|, (?:and|or) /, t)
 })
 
-test('DS-9 the models in the list: the two new ones last, the price with its peak, the default unchanged', async () => {
+test('DS-9 the models in the list: the two new ones first (DS-10), the price with its peak, the default unchanged', async () => {
   await wire(() => streamed(), async () => {
     const { svc } = await service(config({ anthropicApiKey: CLAUDE_KEY }))
     assert.deepEqual([svc.strategist!.model, svc.strategist!.effort], [HAIKU, 'high'], 'nothing switches by itself')
     const { server, get } = await dashboard(svc)
     try {
       const S = await get<{ instance: { models: Record<string, unknown>[] } }>('/api/state')
-      assert.deepEqual(S.instance.models.map(m => m.label), ['Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2', 'DeepSeek Flash', 'DeepSeek V4 Pro'])
+      assert.deepEqual(S.instance.models.map(m => m.label), ['DeepSeek Flash', 'DeepSeek V4 Pro', 'Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2'])
       const options = pageFunctions<() => string[][]>(['aiModelOptions'], { S })()
-      assert.deepEqual(options.slice(-2), [
+      assert.deepEqual(options.slice(1, 3), [
         [FLASH, 'DeepSeek Flash · $0.15 / $0.6 per M tokens (peak $0.3 / $1.2), needs a key'],
         [PRO, 'DeepSeek V4 Pro · $0.66 / $1.98 per M tokens (peak $1.32 / $3.96), needs a key'],
       ])

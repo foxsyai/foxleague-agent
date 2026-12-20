@@ -35,9 +35,9 @@ const priced = (model: string, u: Anthropic.Beta.BetaUsage) => {
   return { value, said }
 }
 
-test('LIST-1 the owner chooses among four Claude models, from the least to the most capable, then the two of DeepSeek', () => {
-  assert.deepEqual(Object.keys(MODELS), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'deepseek-flash', 'deepseek-v4-pro'])
-  assert.deepEqual(Object.values(MODELS).map(m => m.label), ['Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2', 'DeepSeek Flash', 'DeepSeek V4 Pro'])
+test('LIST-1 the owner chooses among the two DeepSeek models, then four Claude models from the least to the most capable (DS-10)', () => {
+  assert.deepEqual(Object.keys(MODELS), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
+  assert.deepEqual(Object.values(MODELS).map(m => m.label), ['DeepSeek Flash', 'DeepSeek V4 Pro', 'Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2'])
   for (const gone of ['claude-sonnet-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-opus-4-8', 'local', 'constructor', '']) assert.equal(isKnownModel(gone), false, gone)
 })
 
@@ -236,9 +236,9 @@ test('LIST-9 the dashboard gets the four with their cards, and an install that s
     assert.ok(svc.store.activity(null, 10).some(r => r.kind === 'control' && /claude-opus-5 is no longer on the list: the strategist now runs its successor claude-opus-5-5/.test(r.summary)), 'the move is in the activity')
     const { instance } = await state()
     assert.equal(instance.model, 'claude-opus-5-5')
-    assert.deepEqual(instance.models.map(m => m.id), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'deepseek-flash', 'deepseek-v4-pro'])
-    assert.deepEqual(instance.models[0], { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: [0.1, 0.5, 0.01], long: { over: 100_000, price: [0.5, 2.5, 0.05] }, cheapest: [0.1, 0.5, 0.01], dearest: [0.5, 2.5, 0.05] })
-    assert.deepEqual(instance.models[1], { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: [2, 10, 0.1], cheapest: [2, 10, 0.1], dearest: [2, 10, 0.1] })
+    assert.deepEqual(instance.models.map(m => m.id), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
+    assert.deepEqual(instance.models.find(m => m.id === 'claude-haiku-5-5'), { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: [0.1, 0.5, 0.01], long: { over: 100_000, price: [0.5, 2.5, 0.05] }, cheapest: [0.1, 0.5, 0.01], dearest: [0.5, 2.5, 0.05] })
+    assert.deepEqual(instance.models.find(m => m.id === 'claude-sonnet-5-5'), { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: [2, 10, 0.1], cheapest: [2, 10, 0.1], dearest: [2, 10, 0.1] })
   } finally {
     server.close()
   }

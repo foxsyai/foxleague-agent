@@ -59,6 +59,7 @@ small **i**: hover it for a preview, tap or click it for the full explanation.
   one click. A switch that starts shadow plans asks for the password too
   ([What it costs](/help/costs/#comparing-a-second-model-before-you-switch)). The entry "Local model (coming soon)"
   at the top of the list cannot be picked: a model that runs on your own computer is being tested and is not ready.
+  Under it come the two DeepSeek models, then the four Claude models.
   Without the AI key the box is greyed out: it shows the model and effort the agents start on once the key is set (Haiku 5.5 at high on a new install); the level's recommended AI is shown next to the level.
   Under it, **When FoxLeague changes its rules**: **tell me only** (the default) or **also pause the actions whose
   rules changed until the agents are synced**; while a pause holds something, the line under it names the actions.

@@ -94,17 +94,19 @@ export function inPeakHours(ms: number): boolean {
  * write (max_tokens), from Anthropic's model table ("Max output"): 128,000 for each of the four. roomFor never asks a
  * model for more, so a model added later with a lower limit gets a smaller room instead of a refused request.
  *
- * The two DeepSeek models come last, whatever they cost: they need a key of their own (`provider`; every other model is
- * Anthropic's) and nobody has measured how they play. `runsAt`: the efforts DeepSeek accepts but runs as another one
- * (its docs: medium and xhigh run as high), so the owner is only offered the ones that differ.
+ * The two DeepSeek models come first, right under the greyed-out "Local model (coming soon)" of the dashboard: the
+ * owner's order (DS-10, 20 Dec 2026). The order picks nothing: the default is DEFAULT_AI and the password follows the
+ * prices. They need a key of their own (`provider`; every other model is Anthropic's) and nobody has measured how they
+ * play. `runsAt`: the efforts DeepSeek accepts but runs as another one (its docs: medium and xhigh run as high), so the
+ * owner is only offered the ones that differ.
  */
 export const MODELS: Record<string, { label: string; maxOutput: number; provider?: Provider; runsAt?: Partial<Record<Effort, Effort>> } & Rates> = {
+  'deepseek-flash': { label: 'DeepSeek Flash', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-flash']! },
+  'deepseek-v4-pro': { label: 'DeepSeek V4 Pro', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-v4-pro']! },
   'claude-haiku-5-5': { label: 'Haiku 5.5', maxOutput: 128_000, ...PRICES['claude-haiku-5-5']! },
   'claude-sonnet-5-5': { label: 'Sonnet 5.5', maxOutput: 128_000, ...PRICES['claude-sonnet-5-5']! },
   'claude-opus-5-5': { label: 'Opus 5.5', maxOutput: 128_000, ...PRICES['claude-opus-5-5']! },
   'claude-fable-5-2': { label: 'Fable 5.2', maxOutput: 128_000, ...PRICES['claude-fable-5-2']! },
-  'deepseek-flash': { label: 'DeepSeek Flash', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-flash']! },
-  'deepseek-v4-pro': { label: 'DeepSeek V4 Pro', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-v4-pro']! },
 }
 /** MODELS is a plain object: "constructor" or "toString" would pass a bare lookup, so ask for an own key. */
 export const isKnownModel = (id: string): boolean => Object.hasOwn(MODELS, id)
