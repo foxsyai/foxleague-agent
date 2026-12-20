@@ -68,7 +68,9 @@ served on plain http, so the certificate comes first:
 Do not run `certbot --nginx` on the template afterwards: it has its 443 block already.
 
 The template also holds the sign-in page to 30 requests a minute from one address (nginx answers 429 beyond that);
-the dashboard keeps its own lock on wrong passwords, per IPv4 address and per /64 for IPv6.
+the dashboard keeps its own lock on wrong passwords, per IPv4 address and per /64 for IPv6: 5 wrong passwords, then a
+pause that doubles from 30 seconds up to an hour. A whole IPv6 /48 has the same kind of lock after 20 wrong passwords.
+The lock of a /48 never holds back a /64 you signed in from since the agent started.
 
 The 443 block also sends `Strict-Transport-Security` for a year, so a browser that opened the dashboard once asks it
 over https only; on a server set up from an older template add

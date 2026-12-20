@@ -42,9 +42,10 @@ export function verifyPasswordAsync(password: string, stored: string): Promise<b
 
 /**
  * Runs jobs one at a time (a login verification holds about 32 MiB while it runs; jobs waiting hold nothing).
- * Two bounds, null = turned away (answer 429): `maxPerKey` for one client (`clientKey`), so a single source cannot take the
- * queue, and `maxInSystem` overall, large enough that a flood adds seconds of latency rather than locking the owner
- * out, small enough that the wait stays short. The login throttle still counts every failed attempt per address.
+ * Three bounds, null = turned away (answer 429): `maxPerKey` for one client (`clientKey`) and `maxPerNetwork` for all the
+ * clients of one IPv6 /48 (`networkOf`), so a single source cannot take the queue, and `maxInSystem` overall, large
+ * enough that a flood adds seconds of latency rather than locking the owner out, small enough that the wait stays
+ * short. The login throttle still counts every failed attempt per address.
  */
 export class BoundedQueue {
   private inSystem = 0
@@ -52,22 +53,29 @@ export class BoundedQueue {
   private readonly perKey = new Map<string, number>()
   private readonly maxInSystem: number
   private readonly maxPerKey: number
-  constructor(maxInSystem = 32, maxPerKey = 2) {
+  private readonly maxPerNetwork: number
+  constructor(maxInSystem = 32, maxPerKey = 2, maxPerNetwork = 4) {
     this.maxInSystem = maxInSystem
     this.maxPerKey = maxPerKey
+    this.maxPerNetwork = maxPerNetwork
   }
 
   run<T>(job: () => Promise<T>, key = ''): Promise<T | null> {
+    const network = networkOf(key)
     if (this.inSystem >= this.maxInSystem || (this.perKey.get(key) ?? 0) >= this.maxPerKey) return Promise.resolve(null)
+    if (network && (this.perKey.get(network) ?? 0) >= this.maxPerNetwork) return Promise.resolve(null)
+    const holders = network ? [key, network] : [key]
     this.inSystem++
-    this.perKey.set(key, (this.perKey.get(key) ?? 0) + 1)
+    for (const h of holders) this.perKey.set(h, (this.perKey.get(h) ?? 0) + 1)
     const p = this.tail.then(job)
     this.tail = p.then(() => undefined, () => undefined)
     return p.finally(() => {
       this.inSystem--
-      const left = (this.perKey.get(key) ?? 1) - 1
-      if (left > 0) this.perKey.set(key, left)
-      else this.perKey.delete(key)
+      for (const h of holders) {
+        const left = (this.perKey.get(h) ?? 1) - 1
+        if (left > 0) this.perKey.set(h, left)
+        else this.perKey.delete(h)
+      }
     })
   }
 }
@@ -192,6 +200,8 @@ const MAX_TRACKED_IPS = 4096
 const GLOBAL_WINDOW_S = 600
 const GLOBAL_MAX_FAILURES = 60
 const GLOBAL_LOCKOUT_S = 60
+/** A /48 has this many times the free attempts of one client: strangers in a provider's /48 do not lock it with a few typos. */
+const NETWORK_ATTEMPTS = 4
 
 /**
  * One client for the sign-in lockout and the password queue. An IPv4 address is its own client (also when a
@@ -220,13 +230,25 @@ export function clientKey(ip: string): string {
 }
 
 /**
+ * The IPv6 /48 a client (`clientKey`) belongs to; null for an IPv4 address. One owner often holds a whole /48 or /56, so
+ * counts per /64 alone gave them 65,536 clients (SEC-41).
+ */
+function networkOf(client: string): string | null {
+  return client.endsWith('::/64') ? `${client.split(':', 3).join(':')}::/48` : null
+}
+
+/**
  * Exponential lockout per client (5 free attempts, then 30 s doubling up to 1 h), plus a global burst limit
  * that holds back only addresses that already failed: a dozen attackers cannot lock the owner out from
  * a clean address, and the password re-check behind a session skips it. A client is `clientKey` of its address:
- * an IPv4 address, or the /64 of an IPv6 address.
+ * an IPv4 address, or the /64 of an IPv6 address. All clients of one IPv6 /48 share a second lock of the same kind
+ * after 20 failures (SEC-41). That one holds back neither a client that signed in since the start nor the re-check
+ * behind a session, so a flood from the owner's own provider does not shut the owner out.
  */
 export class LoginThrottle {
   private readonly fails = new Map<string, { count: number; until: number; seen: number }>()
+  /** Clients that gave the right password since the start; only the owner's password adds one. */
+  private readonly signedIn = new Set<string>()
   private recent: number[] = []
   private globalUntil = 0
   private readonly maxAttempts: number
@@ -238,17 +260,21 @@ export class LoginThrottle {
   }
 
   check(address: string, now = Date.now() / 1000, opts: { global?: boolean } = {}): { ok: boolean; waitS: number } {
-    const f = this.fails.get(clientKey(address))
+    const client = clientKey(address)
+    const f = this.fails.get(client)
     if (opts.global !== false && f && this.globalUntil > now) return { ok: false, waitS: Math.ceil(this.globalUntil - now) }
     if (f && f.until > now) return { ok: false, waitS: Math.ceil(f.until - now) }
+    const network = opts.global === false || this.signedIn.has(client) ? null : networkOf(client)
+    const n = network ? this.fails.get(network) : undefined
+    if (n && n.until > now) return { ok: false, waitS: Math.ceil(n.until - now) }
     return { ok: true, waitS: 0 }
   }
 
   recordFailure(address: string, now = Date.now() / 1000): void {
-    const ip = clientKey(address)
-    const count = (this.fails.get(ip)?.count ?? 0) + 1
-    const until = count >= this.maxAttempts ? now + Math.min(this.baseLockoutS * 2 ** (count - this.maxAttempts), 3600) : 0
-    this.fails.set(ip, { count, until, seen: now })
+    const client = clientKey(address)
+    const network = networkOf(client)
+    this.count(client, this.maxAttempts, now)
+    if (network) this.count(network, this.maxAttempts * NETWORK_ATTEMPTS, now)
     this.recent = this.recent.filter(t => t > now - GLOBAL_WINDOW_S)
     this.recent.push(now)
     if (this.recent.length >= GLOBAL_MAX_FAILURES) {
@@ -262,7 +288,17 @@ export class LoginThrottle {
     }
   }
 
+  private count(key: string, free: number, now: number): void {
+    const count = (this.fails.get(key)?.count ?? 0) + 1
+    const until = count >= free ? now + Math.min(this.baseLockoutS * 2 ** (count - free), 3600) : 0
+    this.fails.set(key, { count, until, seen: now })
+  }
+
+  /** The /48 starts again too: the owner's mistypes from many networks of one provider never add up to a pause. */
   recordSuccess(address: string): void {
-    this.fails.delete(clientKey(address))
+    const client = clientKey(address)
+    this.fails.delete(client)
+    this.fails.delete(networkOf(client) ?? client)
+    this.signedIn.add(client)
   }
 }
