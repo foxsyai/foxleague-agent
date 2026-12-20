@@ -65,9 +65,10 @@ test('SEC-1: a rival that lists so many cards that fewer than eleven are left to
   for (const ovr of [10, 40]) assert.equal(await rivalStrength({ ...left, ...profile(ovr) } as never, STRANGER), null)
 })
 
-test('SEC-1: next to hidden cards the unsynced training of the visible ones counts too', async () => {
+test('SEC-1: the public number already holds the unsynced training, so it is never counted twice', async () => {
   const stats = ['speed', 'accuracy', 'defense', 'power', 'control', 'vision', 'stamina']
   const trained = { players: async () => Array.from({ length: 11 }, (_, i) => ({ nft_nonce: i + 1, ...Object.fromEntries(stats.flatMap(k => [[k, 25], [`${k}_synced`, 18]])) })) }
-  assert.equal(await rivalStrength({ ...trained, ...profile(40) } as never, STRANGER), 40 * STARTERS_X_STATS + 7 * STARTERS_X_STATS)
-  assert.equal(await rivalStrength({ ...trained, ...profile(18) } as never, STRANGER), 25 * STARTERS_X_STATS, 'nothing hidden: the live stats, as before')
+  assert.equal(await rivalStrength({ ...trained, ...profile(25) } as never, STRANGER), 25 * STARTERS_X_STATS, 'nothing hidden: the live stats, as before')
+  assert.equal(await rivalStrength({ ...trained, ...profile(18) } as never, STRANGER), 25 * STARTERS_X_STATS, 'a lower public number never lowers the live stats')
+  assert.equal(await rivalStrength({ ...trained, ...profile(40) } as never, STRANGER), 40 * STARTERS_X_STATS, 'hidden cards: the public number, nothing on top')
 })

@@ -553,7 +553,7 @@ export function elevenStrength(side: unknown): number | null {
  */
 export async function rivalStrength(fox: Pick<FoxLeague, 'players'> & Partial<Pick<FoxLeague, 'user'>>, wallet: string, ovr?: number | null): Promise<number | null> {
   const [cards, best] = await Promise.all([fox.players(wallet), typeof ovr === 'number' ? ovr : fox.user?.(wallet).then(u => u?.best_xi_ovr)])
-  // Fewer than eleven cards to see stays unknown: the public number holds the synced stats only, so alone it could be low.
+  // Fewer than eleven cards to see stays unknown, as it was.
   if (cards.length < 11) return null
   // Each card at the stronger of its synced and its live stats: a rival syncs its unsynced training (one cheap
   // transaction) before the match it plays, so the live stats are what may face us (grand audit 2026-11-06, ATTACK-1).
@@ -561,13 +561,11 @@ export async function rivalStrength(fox: Pick<FoxLeague, 'players'> & Partial<Pi
   const totals = cards.map(c => {
     const synced = c.speed_synced + c.accuracy_synced + c.defense_synced + c.power_synced + c.control_synced + c.vision_synced + c.stamina_synced
     const live = c.speed + c.accuracy + c.defense + c.power + c.control + c.vision + c.stamina
-    return { synced, best: Number.isFinite(live) && live > synced ? live : synced }
+    return Number.isFinite(live) && live > synced ? live : synced
   })
-  if (totals.some(t => !Number.isFinite(t.synced))) return null
-  const top11 = (values: number[]) => values.sort((a, b) => b - a).slice(0, 11).reduce((sum, t) => sum + t, 0)
-  const shown = top11(totals.map(t => t.best))
+  if (totals.some(t => !Number.isFinite(t))) return null
+  const shown = totals.sort((a, b) => b - a).slice(0, 11).reduce((sum, t) => sum + t, 0)
+  // The public number is of the live stats too (read on 40 teams on 2026-12-20): unsynced training is in it already.
   const full = typeof best === 'number' && Number.isFinite(best) ? Math.round(best * 11 * STATS.length) : 0
-  // Over the best synced eleven to be seen, cards are hidden: the public number is of synced stats, so the training the
-  // visible cards have not synced yet comes on top.
-  return full > top11(totals.map(t => t.synced)) ? Math.max(shown, full + top11(totals.map(t => t.best - t.synced))) : shown
+  return Math.max(shown, full)
 }
