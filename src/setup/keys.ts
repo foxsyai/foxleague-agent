@@ -2,10 +2,13 @@
 // the terminal log or a chat), and checks that each key is what the README requires.
 
 import { createHmac } from 'node:crypto'
-import { chmodSync, closeSync, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { chmodSync, existsSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
+import { resolve } from 'node:path'
 import Anthropic from '@anthropic-ai/sdk'
 import { whitelisted } from '../cex/binance.ts'
+import { rewriteInPlace, writeNewDurably, type EnvWriteIo } from '../util/env-file.ts'
+
+export type { EnvWriteIo }
 
 /** Reads one line from an interactive terminal without echoing it. */
 export function promptHidden(question: string): Promise<string> {
@@ -39,27 +42,6 @@ export function promptHidden(question: string): Promise<string> {
   })
 }
 
-/** The write that puts new content into an open env file and the mode change after it (a test passes failing ones). */
-export interface EnvWriteIo {
-  write?: (fd: number, data: Buffer) => void
-  chmod?: (path: string, mode: number) => void
-}
-
-/** Writes all of `data` from the start of the file. */
-function writeAll(fd: number, data: Buffer): void {
-  for (let done = 0; done < data.length; ) done += writeSync(fd, data, done, data.length - done, done)
-}
-
-/** A new file (mode 600, never over an existing one), its content synced to disk before it returns. */
-function writeNewDurably(path: string, data: Buffer): void {
-  const fd = openSync(path, 'wx', 0o600)
-  try {
-    writeAll(fd, data)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
-}
 
 /**
  * Sets KEY=value lines in an env file (mode 600), replacing existing ones. `backupDir` (the data directory) holds the
@@ -96,72 +78,6 @@ export function setEnvValues(file: string, values: Record<string, string>, backu
   renameSync(tmp, file)
 }
 
-/**
- * Rewrites the env file where it is. It is opened for writing first, so a file this user may read but not write
- * fails before anything is copied. A rewrite in place can be cut short (a full disk, a power cut), so the current
- * content is then copied to <backupDir>/env.backup (mode 600) and synced; the new content is written over the old,
- * cut to its length and synced. A failure names the backup. The backup is removed as soon as the new content is on
- * disk (a mode change that fails afterwards does not keep it), so the recovery words stay in one place, and one left
- * by an earlier failure stops the next try: a damaged env file never overwrites the good copy.
- */
-function rewriteInPlace(file: string, data: Buffer, backupDir: string, io: EnvWriteIo): void {
-  const backup = join(backupDir, 'env.backup')
-  if (existsSync(backup)) throw new Error(`${backup} holds the env file from an earlier rewrite that failed: compare it with ${file}, restore it if ${file} is damaged, delete it and try again`)
-  let fd: number
-  try {
-    fd = openSync(file, 'r+')
-  } catch (err) {
-    throw new Error(`could not open ${file} for writing (${err instanceof Error ? err.message : String(err)}); ${file} was not changed`, { cause: err })
-  }
-  try {
-    try {
-      mkdirSync(backupDir, { recursive: true, mode: 0o700 })
-      writeNewDurably(backup, readFileSync(file))
-      syncDirectory(backupDir)
-    } catch (err) {
-      try {
-        rmSync(backup, { force: true })
-      } catch {
-        // nothing to remove
-      }
-      throw new Error(`could not back up ${file} to ${backup} before rewriting it (${err instanceof Error ? err.message : String(err)}); ${file} was not changed`, { cause: err })
-    }
-    try {
-      ;(io.write ?? writeAll)(fd, data)
-      ftruncateSync(fd, data.length)
-      fsyncSync(fd)
-    } catch (err) {
-      throw new Error(`could not rewrite ${file} (${err instanceof Error ? err.message : String(err)}); its previous content is in ${backup}`, { cause: err })
-    }
-  } finally {
-    closeSync(fd)
-  }
-  // The new content is on disk: the copy goes now, whatever happens to the mode below.
-  try {
-    rmSync(backup)
-  } catch (err) {
-    // The new file is saved; the copy only blocks the next rewrite until it is deleted (the error then says so).
-    console.error(`saved ${file}, but could not delete ${backup} (${err instanceof Error ? err.message : String(err)}): delete it yourself`)
-  }
-  try {
-    ;(io.chmod ?? chmodSync)(file, 0o600)
-  } catch (err) {
-    throw new Error(`saved ${file}, but could not set its mode to 600 (${err instanceof Error ? err.message : String(err)}): run chmod 600 ${file}`, { cause: err })
-  }
-}
-
-/** Makes a new file's name durable too (a directory fsync); a platform that cannot do it has nothing to sync. */
-function syncDirectory(dir: string): void {
-  let fd: number | undefined
-  try {
-    fd = openSync(dir, 'r')
-    fsyncSync(fd)
-  } catch {
-    // not supported here
-  } finally {
-    if (fd !== undefined) closeSync(fd)
-  }
-}
 
 // ---- checks ----
 
