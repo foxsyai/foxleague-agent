@@ -60,8 +60,7 @@ test('SEC-1: a rival whose public profile cannot be read is unknown, never as we
   assert.match(c!.summary, /squad could not be read/)
 })
 
-test('SEC-1: a rival that lists so many cards that fewer than eleven are left to see is judged by its public number', async () => {
+test('SEC-1: a rival that lists so many cards that fewer than eleven are left to see stays unknown, whatever its public number', async () => {
   const left = { players: async () => (await rivalSquad(18).players()).slice(0, 7) }
-  assert.equal(await rivalStrength({ ...left, ...profile(40) } as never, STRANGER), 40 * STARTERS_X_STATS)
-  assert.equal(await rivalStrength({ ...left, user: async () => null } as never, STRANGER), null, 'no number either: unknown')
+  for (const ovr of [10, 40]) assert.equal(await rivalStrength({ ...left, ...profile(ovr) } as never, STRANGER), null)
 })

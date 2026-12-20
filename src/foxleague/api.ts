@@ -542,7 +542,7 @@ export function elevenStrength(side: unknown): number | null {
 /**
  * The strongest eleven a rival can field, at full condition (the roster is public). A rival's own eleven is no longer
  * public, and this is never less than it, so a check against it is at least as strict as one against the real lineup.
- * null when fewer than eleven cards are to be seen and FoxLeague gives no best XI OVR either.
+ * null when fewer than eleven cards are to be seen.
  *
  * FoxLeague leaves the cards a team has listed for sale out of its roster, and an auction without a bid can be cancelled
  * before the match: a rival could list its best cards and read weaker than it plays. Its public best XI OVR (the average
@@ -553,9 +553,8 @@ export function elevenStrength(side: unknown): number | null {
  */
 export async function rivalStrength(fox: Pick<FoxLeague, 'players'> & Partial<Pick<FoxLeague, 'user'>>, wallet: string, ovr?: number | null): Promise<number | null> {
   const [cards, best] = await Promise.all([fox.players(wallet), typeof ovr === 'number' ? ovr : fox.user?.(wallet).then(u => u?.best_xi_ovr)])
-  const full = typeof best === 'number' && Number.isFinite(best) ? Math.round(best * 11 * STATS.length) : null
-  // Fewer than eleven cards to see: the rest may be listed, so the public number alone says how strong the team is.
-  if (cards.length < 11) return full
+  // Fewer than eleven cards to see stays unknown: the public number holds the synced stats only, so alone it could be low.
+  if (cards.length < 11) return null
   // Each card at the stronger of its synced and its live stats: a rival syncs its unsynced training (one cheap
   // transaction) before the match it plays, so the live stats are what may face us (grand audit 2026-11-06, ATTACK-1).
   // Live stats that cannot be read leave the synced ones.
@@ -566,5 +565,5 @@ export async function rivalStrength(fox: Pick<FoxLeague, 'players'> & Partial<Pi
   })
   if (totals.some(t => !Number.isFinite(t))) return null
   const shown = totals.sort((a, b) => b - a).slice(0, 11).reduce((sum, t) => sum + t, 0)
-  return Math.max(shown, full ?? 0)
+  return typeof best === 'number' && Number.isFinite(best) ? Math.max(shown, Math.round(best * 11 * STATS.length)) : shown
 }
