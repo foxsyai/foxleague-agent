@@ -1,7 +1,7 @@
 // The 1v1 counts (and the agent's own creations) the rules read from the activity log, in one place: the executor's
 // checks and the plan request both call these, so the plan is told exactly what the rule will count (audit 2026-10-23, D2).
 
-import type { FoxLeague } from '../foxleague/api.ts'
+import { ApiRefusal, type FoxLeague } from '../foxleague/api.ts'
 import type { ActivityRow, Store } from '../store/db.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
 import { CREATE_START_MAX_MS } from './actions.ts'
@@ -44,11 +44,17 @@ function openTakers(store: Store): Record<string, number> {
   }
 }
 
+/** FoxLeague's own answer for a tournament it does not have: HTTP 200, its envelope, exactly these words. */
+function deletedOnFoxLeague(err: unknown): boolean {
+  return err instanceof ApiRefusal && err.httpStatus === 200 && err.message === 'Tournament not found'
+}
+
 /**
  * Reads who took the open 1v1s this agent created in the last 7 days, so oneVOnesThisWeek counts them: an open challenge
- * names no opponent at its create (audit 2026-12-20, SEC-13). Each is noted once its taker is known. Returns how many may
- * have been played against a team that could not be read: unknown, never "another team" (the rule counts them against the
- * rival it judges). One that still waits has no taker yet.
+ * names no opponent at its create (audit 2026-12-20, SEC-13). Each is noted once its taker is known, or once FoxLeague
+ * says it no longer has it (0, R1220A-5). Returns how many may have been played against a team that could not be read:
+ * unknown, never "another team" (the rule counts them against the rival it judges). One that still waits has no taker yet.
+ * Each is read with the agent's own session (`wallet`): FoxLeague shows a challenge still hidden to its creator only.
  */
 export async function readOpenTakers(store: Store, fox: Pick<FoxLeague, 'tournament'>, wallet: AgentWallet, agentIndex: number, now: Date): Promise<number> {
   const known = openTakers(store)
@@ -69,8 +75,13 @@ export async function readOpenTakers(store: Store, fox: Pick<FoxLeague, 'tournam
       if (t.status === 'cancelled') found[id] = 0
       else if (typeof taker === 'number') found[id] = taker
       else if (t.status !== 'open' && t.status !== 'pending_sc') unread++
-    } catch {
-      unread++
+    } catch (err) {
+      // FoxLeague answers a tournament it does not have with HTTP 200 and its envelope's "Tournament not found"
+      // (tournaments.rs get_tournament): deleted while open, every seat refunded, nobody played it. A stranger gets the
+      // same words for a row still hidden (create-and-join), so they count only here: our own challenge, read with our
+      // own session as its creator (`wallet`). Every other failure stays unread (R1220A-5).
+      if (deletedOnFoxLeague(err)) found[id] = 0
+      else unread++
     }
   }))
   if (Object.keys(found).length) {
