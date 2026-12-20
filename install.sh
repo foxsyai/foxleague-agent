@@ -598,8 +598,9 @@ agent_pid() {
 }
 # Whose programs listen on port $1 of this machine: "own" (only this user's), "other" (one of another user does) or
 # nothing when that cannot be seen. An answer on /healthz does not say whose it is: another user can take the port
-# before the agent does, and the agent only tries it again every minute (SEC-55). Every address counts, because the
-# owner opens localhost, which can be 127.0.0.1 or ::1.
+# before the agent does, and the agent only tries it again every minute (SEC-55). The addresses localhost reaches
+# count (the owner opens localhost: 127.0.0.1 or ::1) and so do the wildcard ones that take it too (0.0.0.0 and ::).
+# A program on another address of the machine (a LAN one) never meets the owner's browser (R1220D-4).
 port_owner() {
   local uid a answer='' own seen=''
   uid=$(id -u)
@@ -616,9 +617,11 @@ port_owner() {
     done
     if [ -n "$seen" ]; then echo own; fi
   else
-    # The kernel's table: the local address, the state (0A listens) and the user of each socket.
+    # The kernel's table: the local address, the state (0A listens) and the user of each socket. Its addresses are hex
+    # in the kernel's byte order: 127.0.0.1, 0.0.0.0, ::1, :: and ::ffff:127.0.0.1.
     { cat /proc/net/tcp /proc/net/tcp6 2>/dev/null || true; } | awk -v p="$(printf ':%04X' "$1")" -v u="$uid" '
-      $4 == "0A" && substr($2, length($2) - 4) == p { if ($8 == u) own = 1; else other = 1 }
+      BEGIN { split("0100007F 00000000 00000000000000000000000001000000 00000000000000000000000000000000 0000000000000000FFFF00000100007F", l, " "); for (i in l) near[l[i]] = 1 }
+      $4 == "0A" && substr($2, length($2) - 4) == p && (toupper(substr($2, 1, length($2) - 5)) in near) { if ($8 == u) own = 1; else other = 1 }
       END { if (other) print "other"; else if (own) print "own" }' || true
   fi
 }
