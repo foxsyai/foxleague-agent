@@ -10,7 +10,9 @@ game rules and your limits right before it runs and refuses what does not fit:
 
 - a **daily cap**, a **monthly budget** and a one-time **setup budget**, in USD at live prices;
 - a maximum per **entry fee or stake**, **shop payment**, **bid** and **swap**;
-- an **EGLD gas reserve** (1 EGLD by default) that a swap can never touch.
+- an **EGLD gas reserve** (1 EGLD by default) that a swap can never touch;
+- the **usual price**: a swap that would pay more than 15 percent over the FOXSY price the agent saw over the last two
+  days.
 
 Every payment is booked before it is signed, so even a crash can never let it go past a limit. When an answer is
 lost on the way, the payment stays counted until the agent can read what became of it: it may count too much for a

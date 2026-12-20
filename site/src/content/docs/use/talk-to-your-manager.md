@@ -79,7 +79,7 @@ FoxLeague's manual or game settings since your agents' copy comes at once too, e
 | `/mode dry`, `/mode live confirm` | One mode for all agents |
 | `/budget [N]` | Spend against the limits |
 | `/ask [N] question` | A question to the manager about the team |
-| `/do N request` | One action now, in plain words, through the same checks and limits as a planned one |
+| `/do N request` | One action now, in plain words, through the same checks and limits as a planned one (a tournament title with letters of another alphabet is refused here too) |
 | `/log [N]` | The recent activity |
 | `/keys [test]` | Which keys are set, masked; `test` checks them. Keys are changed in the dashboard only |
 | `/strategy [N\|all]` | Show the strategy |
