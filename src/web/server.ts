@@ -468,6 +468,10 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         throw new HttpFail(400, 'bad request')
       }
       const path = url.pathname
+      // nginx limits the sign-in page by its path and passes the target on as it was written. One that nginx takes for
+      // another page and this parser for /login ("//x/login", "/x/..\login") would pass that limit, so the sign-in
+      // answers to its own spelling only (SEC-42).
+      if (path === '/login' && (req.url ?? '').split('?', 1)[0] !== '/login') throw new HttpFail(400, 'bad request')
       const method = req.method ?? 'GET'
       const session = cookies(req)[COOKIE_NAME]
       const user = sessions.verify(session)
