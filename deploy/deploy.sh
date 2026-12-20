@@ -27,7 +27,10 @@ readable() { chown -R root:root "$1"; chmod -R u+rwX,g+rX,go-w "$1"; chown -R ro
 chown root:root /opt/foxleague-agent
 chmod 755 /opt/foxleague-agent
 cd /opt/foxleague-agent
-if [ -L app ]; then echo "/opt/foxleague-agent/app is a link, not a folder: nothing was deployed. Look at where it points, remove the link and deploy again." >&2; exit 1; fi
+# A link left here by code of the service user would hand root's folders to it below (R131A-2).
+for name in app .npm; do
+  if [ -L "$name" ]; then echo "/opt/foxleague-agent/$name is a link, not a folder: nothing was deployed. Look at where it points, remove the link and deploy again." >&2; exit 1; fi
+done
 mkdir -p app
 # The service user reads its code from here on, also code copied with files only their owner could read (R131A-1).
 readable /opt/foxleague-agent/app

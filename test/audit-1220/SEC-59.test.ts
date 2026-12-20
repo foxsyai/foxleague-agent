@@ -154,6 +154,21 @@ test('R131A-1: code copied under umask 077 is readable by the service user from 
   assert.ok(locked > 0, `the code is given to the group of the service user before go-w:\n${r.calls.join('\n')}`)
 })
 
+test('R131A-2: a link in the place of npm\'s cache stops the deploy before anything is copied or given away', { timeout: 60_000 }, async () => {
+  const s = server()
+  // A folder of root that the link points at, as /etc/systemd/system would be.
+  const other = tmp('fox-roots-')
+  chmodSync(other, 0o755)
+  symlinkSync(other, join(s.base, '.npm'))
+  const r = await s.run()
+  assert.equal(mode(other), '755', `the deploy gave the folder the link points at to the service user:\n${r.calls.join('\n')}`)
+  assert.ok(!r.calls.some(c => c.startsWith('install ') && c.includes('.npm')), r.calls.join('\n'))
+  assert.notEqual(r.status, 0, r.out)
+  assert.ok(!r.calls.some(c => c.startsWith('rsync ') || c.startsWith('npm ')), r.calls.join('\n'))
+  assert.deepEqual(chowns(r.calls).filter(c => c.path !== s.base), [])
+  assert.match(r.out, /\/\.npm is a link, not a folder: nothing was deployed/)
+})
+
 test('SEC-59: bootstrap.sh makes the folder and the code folder root\'s and never starts a Node.js that is not root\'s', () => {
   const text = readFileSync(join(REPO, 'deploy', 'bootstrap.sh'), 'utf8')
   const given = text.split('\n').filter(l => /^\s*(install|chown)\b/.test(l) && /"\$BASE(\/app)?"/.test(l))
