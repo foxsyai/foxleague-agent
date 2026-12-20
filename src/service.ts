@@ -42,7 +42,7 @@ import { creditRefunds } from './executor/refunds.ts'
 import { ensureBadge } from './setup/badge.ts'
 import { Telegram, type OffsetStore, type TextReply } from './telegram/telegram.ts'
 import { KEY_FIELDS, keyFormatError, maskKey, readSecrets, secretsFile, writeSecrets, type KeyName, type KeyValues } from './store/secrets.ts'
-import { checkKeys, pickOwnerChat, telegramMe, telegramRecentChats, type KeyCheck } from './setup/keys.ts'
+import { checkKeys, pickOwnerChat, telegramMe, telegramRecentChats, type KeyCheck, type LinkMessages } from './setup/keys.ts'
 import { TopUps } from './topup.ts'
 import { dayBefore, nextSummaryAt, summaryText, validZone, zoneDate, zoneInstant, type AgentDay } from './summary.ts'
 import { egldOnBinance, findWithdrawal, travelRuleCountry, whitelisted, withdrawEgld } from './cex/binance.ts'
@@ -1188,7 +1188,7 @@ export class Service {
   }
 
   /** A pending "Link my Telegram" from the dashboard: the owner sends this code to their Telegram bot from their own account. */
-  private telegramLink: { code: string; since: number; until: number } | null = null
+  private telegramLink: { code: string; since: number; until: number; seen: LinkMessages } | null = null
 
   /** Starts linking the owner's Telegram chat: needs the bot token saved and no chat linked yet. */
   async startTelegramLink(): Promise<{ code: string; username: string }> {
@@ -1199,7 +1199,7 @@ export class Service {
     const code = String(randomInt(100_000, 1_000_000))
     // `since`: only a message sent after this moment can carry the code (ATTACK-8).
     const since = Date.now()
-    this.telegramLink = { code, since, until: since + 10 * 60_000 }
+    this.telegramLink = { code, since, until: since + 10 * 60_000, seen: new Map() }
     return { code, username }
   }
 
@@ -1208,7 +1208,7 @@ export class Service {
     const link = this.telegramLink
     const token = this.cfg.telegramToken
     if (!link || link.until < Date.now() || !token) throw new Error('the code expired: press Link my Telegram again')
-    const id = pickOwnerChat(await telegramRecentChats(token, link.since), link.code)
+    const id = pickOwnerChat(await telegramRecentChats(token, link.since, link.seen), link.code)
     if (!id) throw new Error('the code was not found yet: from your own Telegram account, send exactly those 6 digits to your agent\'s Telegram account, then press I sent it again')
     this.telegramLink = null
     return this.updateKeys({ TELEGRAM_CHAT_ID: id }, by)
