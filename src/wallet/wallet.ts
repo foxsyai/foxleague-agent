@@ -153,7 +153,7 @@ function replacePrivately(file: string, content: string): void {
     const code = (err as NodeJS.ErrnoException).code
     if ((code !== 'EACCES' && code !== 'EPERM') || !before) throw err
     if (!before.isFile() || before.uid !== process.getuid?.() || (before.mode & 0o077) !== 0) {
-      throw new Error(`could not write ${file}: its folder takes no new file, and only a file of mode 600 that is yours is rewritten where it is. Run chmod 600 ${file} (as its owner) and try again`, { cause: err })
+      throw new Error(`could not write ${file}: its folder takes no new file and only a file of mode 600 that is yours is rewritten where it is. Run chmod 600 ${file} (as its owner) and try again`, { cause: err })
     }
     rewriteInPlace(target, Buffer.from(content), resolve(process.env.AGENT_DATA_DIR ?? 'data'))
     return
