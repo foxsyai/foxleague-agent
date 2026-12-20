@@ -156,21 +156,33 @@ export interface SyncPrep {
 }
 
 /**
+ * The most hex characters of one card's encoded attributes (500 bytes), in a sync as in a fusionMint. FoxLeague does not
+ * document their length: its own test card takes 41 bytes with a name of 7 characters, so this is an assumed margin.
+ */
+const MAX_ATTRS_HEX = 1_000
+
+/**
  * Sync: the data field comes whole from /api/sync/prepare. Its `receiver` names the players contract
  * the MultiESDTNFTTransfer inside targets (sync.rs:83-84); the transaction itself goes from the agent to
  * the agent (Squad.tsx:246-256). The payload is decoded and signed only if it is exactly a sync: one
  * FOXSY transfer of the per-card fee times the cards, the listed cards once each, syncMyStats, and a
  * gas limit within the backend's formula with 2M to spare (18M + 3M per card since the fusionMint upgrade of
- * 2026-11-13, sync.rs SYNC_BASE_GAS; 15M before). Returns the FOXSY it pays.
+ * 2026-11-13, sync.rs SYNC_BASE_GAS; 15M before). Every byte is paid at the full gas price, so no part is longer than its
+ * place takes and nothing follows the last one (SEC-20): after syncMyStats a timestamp, a 64-byte signature and for each
+ * card its nonce and attributes (docs 7.1). A field cut short is left to the contract, which refuses it. Returns the
+ * FOXSY it pays.
  */
 export function syncTx(agentAddress: string, prep: SyncPrep, perCardFoxsy: number): { spec: TxSpec; foxsy: bigint } {
   if (prep.receiver !== MAINNET.playersContract) throw new Error(`sync payload targets ${prep.receiver}, not the players contract`)
   const parts = prep.sc_call_data.split('@')
   if (parts[0] !== 'MultiESDTNFTTransfer' || parts[1] !== PLAYERS_HEX) throw new Error('sync payload data does not target the players contract')
+  /** A number of the transfer list: hex, at most 16 bytes; parseInt and BigInt below would read past any padding. */
+  const num = (x: string | undefined) => /^[0-9a-f]{0,32}$/i.test(x ?? '')
   const n = prep.nonces.length
   if (!n || n > 200 || new Set(prep.nonces).size !== n) throw new Error('sync payload card list is empty, too long or repeated')
-  if (parseInt(parts[2] ?? '', 16) !== n + 1) throw new Error('sync payload transfers something besides the FOXSY fee and the cards')
-  if (parts[3] !== FOXSY_HEX || !/^0*$/.test(parts[4] ?? 'x')) throw new Error('sync payload does not pay in FOXSY first')
+  if (!num(parts[2]) || parseInt(parts[2] ?? '', 16) !== n + 1) throw new Error('sync payload transfers something besides the FOXSY fee and the cards')
+  if (parts[3] !== FOXSY_HEX || !/^0{0,32}$/.test(parts[4] ?? 'x')) throw new Error('sync payload does not pay in FOXSY first')
+  if (!num(parts[5])) throw new Error('sync payload amount is not readable')
   const foxsy = BigInt(`0x${parts[5] || '0'}`)
   const expected = wholeToAtomic(perCardFoxsy) * BigInt(n)
   if (foxsy !== expected) throw new Error(`sync payload pays ${foxsy} atomic FOXSY, expected ${expected} (${perCardFoxsy} per card)`)
@@ -178,9 +190,17 @@ export function syncTx(agentAddress: string, prep: SyncPrep, perCardFoxsy: numbe
   const listed = new Set(prep.nonces)
   for (let i = 0; i < n; i++) {
     const [token, nonceHex, amount] = parts.slice(6 + i * 3, 9 + i * 3)
-    if (token !== FXLP_HEX || parseInt(amount ?? '', 16) !== 1 || !listed.delete(parseInt(nonceHex ?? '', 16))) throw new Error('sync payload moves a card that is not in its list')
+    if (token !== FXLP_HEX || !num(nonceHex) || !num(amount) || parseInt(amount ?? '', 16) !== 1 || !listed.delete(parseInt(nonceHex ?? '', 16))) throw new Error('sync payload moves a card that is not in its list')
   }
   if (parts[6 + n * 3] !== hexOfString('syncMyStats')) throw new Error('sync payload calls another endpoint than syncMyStats')
+  const [timestamp, signature, ...updates] = parts.slice(7 + n * 3)
+  if (timestamp !== undefined && !/^[0-9a-f]{1,16}$/i.test(timestamp)) throw new Error('sync payload timestamp is longer than 8 bytes or not readable')
+  if (signature !== undefined && !/^[0-9a-f]{128}$/i.test(signature)) throw new Error('sync payload signature is not 64 bytes')
+  // One nonce and one attributes part for each card sent, each card once: a part more names no card left.
+  const updated = new Set(prep.nonces)
+  updates.forEach((x, i) => {
+    if (i % 2 === 0 ? !/^[0-9a-f]{1,16}$/i.test(x) || !updated.delete(parseInt(x, 16)) : x.length > MAX_ATTRS_HEX || !/^([0-9a-f]{2})+$/i.test(x)) throw new Error('sync payload updates a card that is not in its list or carries unreadable attributes')
+  })
   const maxGas = 15_000_000 + 3_000_000 * n + 5_000_000
   if (!Number.isInteger(prep.gas_limit) || prep.gas_limit <= 0 || prep.gas_limit > maxGas) throw new Error(`sync gas limit ${prep.gas_limit} is above ${maxGas}`)
   return { spec: { label: 'syncMyStats', receiver: agentAddress, value: 0n, data: prep.sc_call_data, gasLimit: BigInt(prep.gas_limit), version: 1 }, foxsy }
@@ -264,9 +284,9 @@ export function fusionMintTx(agentAddress: string, prep: FusionPrepared, expect:
   if (expiry === null || Number(expiry) !== prep.expiry) fail('its expiry differs from the one it names')
   if (Number(expiry) < nowS + MINT_EXPIRY.minLeftS || Number(expiry) > nowS + MINT_EXPIRY.maxAheadS) fail(`its signature expires at ${String(expiry)}, not between ${MINT_EXPIRY.minLeftS} seconds and ${MINT_EXPIRY.maxAheadS / 60} minutes from now`)
   if (!/^[0-9a-f]{128}$/.test(parts[18] ?? '')) fail('its signature is not 64 bytes')
-  if (!evenHex(parts[19], 1_000)) fail('its new card is not readable')
+  if (!evenHex(parts[19], MAX_ATTRS_HEX)) fail('its new card is not readable')
   for (let i = 0; i < 3; i++) {
-    if (num(parts[20 + i * 2]) !== BigInt(expect.nonces[i]!) || !evenHex(parts[21 + i * 2], 1_000)) fail('it signs other cards than the three planned')
+    if (num(parts[20 + i * 2]) !== BigInt(expect.nonces[i]!) || !evenHex(parts[21 + i * 2], MAX_ATTRS_HEX)) fail('it signs other cards than the three planned')
   }
   return { label: 'fusionMint', receiver: agentAddress, value: 0n, data: prep.sc_call_data, gasLimit: BigInt(gas), version: 1 }
 }

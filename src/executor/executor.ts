@@ -1104,6 +1104,8 @@ export class Executor {
       case 'sync': {
         const prep = await fox.syncPrepare(wallet, a.nonce)
         const { spec } = this.checkedSync(wallet, prep, snap, v)
+        // Prepared again: what is signed never costs more network fee than the first answer booked (SEC-20).
+        if (maxFeeAtomic(spec) > fees) throw new Error(`sync would cost ${formatAtomic(maxFeeAtomic(spec), 6)} EGLD of network fee, the check counted ${formatAtomic(fees, 6)}: retry next tick`)
         if (prep.wait_seconds > 0) {
           await sleep(Math.min(prep.wait_seconds, 30) * 1000)
           if (store.killSwitch || store.agent(agent.index)?.paused) throw new Error('stopped (kill switch or pause) while waiting to sync')

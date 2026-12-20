@@ -781,6 +781,12 @@ Response (`sync.rs:80-102`, `:697-706`):
   The game server signs `sc_address || collection || caller pubkey || timestamp || (nonce || attributes)*`
   with ed25519 (`sync.rs:543-590`); the contract rebuilds and checks it
   (`contracts/foxleague-players/src/player_nft.rs:1672-1702`). Do not modify the payload.
+  Every byte of it is paid at the full gas price, so the agent signs it only when each part fits its place above and
+  nothing follows the last card's attributes (`src/executor/tx.ts` `syncTx`, SEC-20): numbers of at most 16 bytes, a
+  timestamp of at most 8 bytes, a 64-byte signature, then at most one nonce (8 bytes) and attributes for each card sent,
+  the attributes hex of at most 500 bytes (their length is not documented; FoxLeague's test card takes 41, so this is an assumed margin). The
+  payload is prepared again right before the signature: one that costs more network fee than the first, the one booked,
+  is not signed and the next plan tries again.
 - `gas_limit` = 15,000,000 + 3,000,000 per card, capped at 600,000,000 (`sync.rs:36-38`, `:655`).
 - `wait_seconds` (0 to 8): sleep this long before signing, so a card received moments ago has
   propagated across shards (`sync.rs:40-56`, `:658-693`).
