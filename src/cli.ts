@@ -159,12 +159,12 @@ async function main(): Promise<void> {
     case 'update': {
       const { RELEASE_KEYS } = await import('./update/keys.ts')
       const { detectLayout, installedVersion } = await import('./update/install.ts')
-      const { UpdateError, fetchRelease, isNewer, DEFAULT_SOURCE } = await import('./update/release.ts')
-      const { terminalUpdate } = await import('./update/updater.ts')
+      const { UpdateError, isNewer, DEFAULT_SOURCE } = await import('./update/release.ts')
+      const { newestRelease, terminalUpdate } = await import('./update/updater.ts')
       const installed = installedVersion()
       try {
         if (cmd === 'update-check') {
-          const rel = await fetchRelease(cfg.updateUrl ?? DEFAULT_SOURCE, RELEASE_KEYS)
+          const rel = await newestRelease(cfg.updateUrl ?? DEFAULT_SOURCE, RELEASE_KEYS, cfg.dataDir)
           console.log(isNewer(rel.manifest.version, installed) ? `Version ${rel.manifest.version} is out (you run ${installed}).\n${rel.manifest.notes.trim()}` : `You run ${installed}, the newest version.`)
           return
         }

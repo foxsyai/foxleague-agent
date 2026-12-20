@@ -4,8 +4,9 @@
 // (signature, version, archive) and install.ts (disk); this file only orders them.
 
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { Store } from '../store/db.ts'
 import { DEFAULT_SOURCE, UpdateError, archiveName, downloadArchive, fetchRelease, isNewer, type FetchLike, type Manifest } from './release.ts'
 import { activate, confirmStart, refreshLauncher, selfUpdateRefusal, stage, startNote, takeUpdateLock, waitingRelease, type Layout, type Runner } from './install.ts'
 
@@ -76,6 +77,44 @@ export interface UpdateView {
 const NO_SERVICE = 'No background service runs this agent, so nothing starts it again by itself'
 const KV_NOTIFIED = 'update_notified'
 const KV_LAST = 'update_last'
+/** The newest signed version any check of this install was offered, and the one the owner was told is gone. */
+const KV_HIGHEST = 'update_highest'
+const KV_GONE_TOLD = 'update_gone_told'
+
+/**
+ * Keeps the newest signed version this install was offered and returns it when `offered` is older (SEC-51). An old
+ * manifest keeps its good signature, so without this a source that serves one for ever passes for "you run the newest
+ * version". The running version is not compared: the maintainers run a release before it is published.
+ */
+function seenNewer(kv: UpdaterDeps['kv'], offered: string): string | null {
+  const seen = kv.get(KV_HIGHEST)
+  if (isNewer(seen, offered)) return seen
+  if (seen !== offered) kv.set(KV_HIGHEST, offered)
+  return null
+}
+
+const wentBack = (offered: string, seen: string): string =>
+  `the release server names ${offered} as the newest release although ${seen} was out before: the newer one was withdrawn or is being hidden from this agent`
+
+/**
+ * The newest release a source names, for a command in a terminal. UpdateError when the agent whose data folder this is
+ * was offered a newer one before. An install that never ran has no database yet. One that cannot be opened does not
+ * stop an update, which may be what mends it: it is said instead.
+ */
+export async function newestRelease(source: string, keys: readonly string[], dataDir: string, o: { fetch?: FetchLike } = {}): Promise<{ manifest: Manifest }> {
+  const rel = await fetchRelease(source, keys, o)
+  if (!existsSync(join(dataDir, 'agent.db'))) return rel
+  let store: Store
+  try {
+    store = new Store(dataDir)
+  } catch {
+    console.error('  The agent\'s database could not be opened: a newer release that is gone from the release server would not be noticed.')
+    return rel
+  }
+  const seen = seenNewer({ get: k => store.getKv(k) ?? null, set: (k, v) => store.setKv(k, v) }, rel.manifest.version)
+  if (seen !== null) throw new UpdateError(wentBack(rel.manifest.version, seen))
+  return rel
+}
 
 /**
  * Downloads, checks, prepares and switches to the release a verified manifest names. The install's update lock is held
@@ -260,6 +299,16 @@ export class Updater {
   private async ask(): Promise<UpdateView> {
     try {
       const rel = await fetchRelease(this.source, this.d.keys, { fetch: this.d.fetch })
+      const seen = seenNewer(this.d.kv, rel.manifest.version)
+      if (seen !== null) {
+        // Told once for each version that is gone, unlike a server that is down: the page shows it only when asked.
+        const why = wentBack(rel.manifest.version, seen)
+        if (this.d.kv.get(KV_GONE_TOLD) !== seen) {
+          this.d.kv.set(KV_GONE_TOLD, seen)
+          this.d.notify(`foxleague-agent: ${why}. You run ${this.d.installed} and nothing was installed.`)
+        }
+        throw new UpdateError(why)
+      }
       this.checkError = null
       this.available = isNewer(rel.manifest.version, this.d.installed) ? rel.manifest : null
       if (this.available && this.d.kv.get(KV_NOTIFIED) !== this.available.version) {
@@ -355,7 +404,7 @@ export async function terminalUpdate(o: { layout: Layout; installed: string; key
   const how = selfUpdateRefusal(o.layout, { isServer: o.isServer })
   if (how !== null) throw new UpdateError(how)
   const source = o.source ?? DEFAULT_SOURCE
-  const rel = await fetchRelease(source, o.keys, { fetch: o.fetch })
+  const rel = await newestRelease(source, o.keys, o.dataDir, { fetch: o.fetch })
   if (!isNewer(rel.manifest.version, o.installed)) return null
   o.say(`Version ${rel.manifest.version} is out (you run ${o.installed}); its signature is good.`)
   if (rel.manifest.notes.trim()) o.say(rel.manifest.notes.trim())

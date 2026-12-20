@@ -59,6 +59,10 @@ could not make your agent install their code and could not push it back to an ol
 install has no earlier version to check with: like the install line itself, it trusts GitHub over https and the
 release's checksum.
 
+Your agent also remembers the newest version it was offered. If the release server later names an older one as the
+newest, the agent tells you once that the newer release was withdrawn or is being hidden from it. **Check for updates**
+says the same until a higher version is out. The older one is never taken for the newest.
+
 ### If the new version does not start
 
 The agent keeps the version that ran before. A new version counts as started once the agent has been up for 45

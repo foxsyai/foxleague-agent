@@ -80,6 +80,10 @@ usual way. An owner who must go back at once can do it by hand, with
 `curl -fsSL .../get.sh | FOXAGENT_VERSION=vX.Y.Z FOXAGENT_ALLOW_DOWNGRADE=1 bash`, knowing that the settings and limits
 the newer version added are then not applied.
 
+An agent keeps the newest signed version it was offered. When `releases/latest` goes back below it, the agent tells its
+owner once that the newer release was withdrawn or is being hidden, offers nothing older and says so at every check
+until a higher version is out: one more reason to publish that version soon.
+
 ## Rules for every release
 
 - **Database changes are additive.** An update that does not start is undone, and the older code then reads the
