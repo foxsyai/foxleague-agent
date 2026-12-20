@@ -12,13 +12,14 @@ The files are in `deploy/`.
 | Code (root's; the service user only reads it) | `/opt/foxleague-agent/app` |
 | Node.js (private copy, checked against the SHA-256 written in `deploy/bootstrap.sh`) | `/opt/foxleague-agent/node` |
 | Env file (recovery words, keys, login; mode 600) | `/etc/foxleague-agent/env` |
+| Proof for nginx (a secret header; mode 640, root's, the service user reads it) | `/etc/foxleague-agent/nginx-proxy.conf` |
 | Data (database, keys saved from the dashboard) | `/var/lib/foxleague-agent` |
 | systemd unit (sandboxed) | `foxleague-agent.service` |
 
 ## First setup
 
 1. Copy the repository to the server and run, as root: `deploy/bootstrap.sh`. It creates the user, the folders,
-   the private Node.js and the systemd unit. It does not start anything.
+   the private Node.js, the proof for nginx and the systemd unit. It does not start anything.
 2. From your computer, ship the code: `DEPLOY_HOST=root@your-server ./deploy/deploy.sh --no-restart`
    (or put `root@your-server` in `deploy/.host`, which git ignores, and run `./deploy/deploy.sh`).
 3. On the server, as root:
@@ -37,6 +38,8 @@ The service reads `/etc/foxleague-agent/env`. Useful entries (`.env.example` lis
 
 - `AGENT_LIVE_ENABLED=1`: this server may sign real transactions once you press Go LIVE.
 - `WEB_UI_TRUST_PROXY=1`: only behind your own nginx (it passes the client IP in `X-Real-IP`), and there always (step 3).
+  The address is believed only with the proof that nginx sends (below). `WEB_UI_PROXY_FILE` names another file for the
+  proof than `/etc/foxleague-agent/nginx-proxy.conf`.
 - `WEB_UI_HOSTNAMES`: other names you open the dashboard at without nginx, separated by commas. It answers only at
   localhost, at an address written as numbers and at `WEB_UI_HOST`, so a website cannot point its own name at it
   (behind nginx the `server_name` does that).
@@ -77,9 +80,26 @@ The lock of a /48 never holds back a /64 you signed in from since the agent star
 has a count of its own, so strangers cannot lock it out, whatever address they use. The password a change asks for again
 counts per session, the same way.
 
-Other programs on the server can reach port 8870 without nginx and write any address in `X-Real-IP`. They cannot lock out
-such a browser or a signed-in session, but the limit per address does not slow their guesses. Do not let people or
-programs you do not trust run on that server.
+Other programs on the server can reach port 8870 without nginx and write any address in `X-Real-IP`. So nginx proves that
+a request came through it: each location of the template includes `/etc/foxleague-agent/nginx-proxy.conf`, one line that
+sets a secret header, which `deploy/bootstrap.sh` made. nginx puts its own value in the place of one a visitor sends. A
+request without the proof counts as the server's own address, whatever `X-Real-IP` says, so all local programs together
+have the 5 tries of one address. Never copy that line into the nginx file itself, which every user of the server can read.
+
+A server set up from an older template has no proof yet. It keeps working after an update, but all visitors then share one
+count: a stranger's 5 wrong passwords hold back every browser that has not signed in since the update. The log says so
+once at each start. Set the proof up before the new version starts and there is no such time (an older version ignores
+the header):
+
+1. From your computer, ship the code without starting it: `./deploy/deploy.sh --no-restart`
+2. On the server: `sudo /opt/foxleague-agent/app/deploy/bootstrap.sh` (it keeps your settings and makes the missing file).
+3. In your nginx file write `include /etc/foxleague-agent/nginx-proxy.conf;` below the `X-Real-IP` line of **each**
+   location that has `proxy_pass`. In the `server` block alone it does nothing: a location with headers of its own takes
+   none from there.
+4. `sudo nginx -t && sudo systemctl reload nginx && sudo systemctl restart foxleague-agent`
+
+For a new proof (after the agent told you that another program held its port, for example) delete the file and do steps
+2 and 4 again. Until both have read the new one, visitors share one count.
 
 The 443 block also sends `Strict-Transport-Security` for a year, so a browser that opened the dashboard once asks it
 over https only; on a server set up from an older template add

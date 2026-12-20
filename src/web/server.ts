@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Service } from '../service.ts'
 import { ChatBusyError } from '../strategist/proposals.ts'
-import { BoundedQueue, COOKIE_NAME, LoginThrottle, SESSION_TTL_S, Sessions, clientKey, verifyPassword, verifyPasswordAsync, type Credentials } from './auth.ts'
+import { BoundedQueue, COOKIE_NAME, LoginThrottle, SESSION_TTL_S, Sessions, clientKey, safeEqual, verifyPassword, verifyPasswordAsync, type Credentials } from './auth.ts'
 import { LEVEL_SETTINGS, STRATEGY_PRESETS, checkTiming, validateSettingsPatch, type AgentSettings, LEVEL_AI } from '../store/settings.ts'
 import { budgetView } from '../executor/budget.ts'
 import { EFFORTS, MODELS, agentChoice, currentModel, isKnownModel, ownAi, priceRange, runEffort, type Effort } from '../strategist/strategist.ts'
@@ -75,18 +75,18 @@ export function cookies(req: IncomingMessage): Record<string, string> {
 }
 
 /**
- * The peer's address. X-Real-IP is honoured only behind our own proxy: WEB_UI_TRUST_PROXY=1 and the
- * request coming from this machine (nginx on a server sets the header from $remote_addr). Anywhere
- * else the header is attacker-controlled and the socket address is used, so a forged header cannot
- * dodge the per-address login lockout. Behind the proxy another process of the same machine can still write the header:
- * what must not depend on it counts by the browser's mark or by the session (SEC-44).
+ * The one line of nginx's configuration that proves a request came through it (SEC-44): a header with a random value.
+ * deploy/bootstrap.sh writes it, nginx includes it and the agent reads the value from it, so the two cannot differ.
  */
-function clientIp(req: IncomingMessage): string {
-  const socket = req.socket.remoteAddress || '?'
-  const loopback = socket === '127.0.0.1' || socket === '::1' || socket === '::ffff:127.0.0.1'
-  const real = req.headers['x-real-ip']
-  if (process.env.WEB_UI_TRUST_PROXY === '1' && loopback && typeof real === 'string' && real.trim()) return real.trim()
-  return socket
+const proxyFile = (): string => process.env.WEB_UI_PROXY_FILE?.trim() || '/etc/foxleague-agent/nginx-proxy.conf'
+
+/** The value in that file; null when it cannot be read or holds none long enough. */
+function proxyProof(file: string): string | null {
+  try {
+    return /^\s*proxy_set_header\s+X-Foxagent-Proxy\s+"?([\w-]{32,})"?\s*;/im.exec(readFileSync(file, 'utf8'))?.[1] ?? null
+  } catch {
+    return null
+  }
 }
 
 /** The host an Origin header names; null for "null" or something unreadable; undefined without the header. */
@@ -340,6 +340,35 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   let sessions = openSessions(service.store.getKv(SESSION_EPOCH_KEY))
   const throttle = new LoginThrottle()
   const loginWork = new BoundedQueue()
+  const proofFile = proxyFile()
+  const proof = process.env.WEB_UI_TRUST_PROXY === '1' ? proxyProof(proofFile) : null
+  let proofTold = false
+  /** Once for each start, and never with the proof in it. */
+  const tellProof = (what: string): void => {
+    if (proofTold) return
+    proofTold = true
+    console.warn(
+      `web UI: ${what} every visitor counts as one address, and a stranger's wrong passwords hold back each browser that has not signed in here before. ` +
+        `To set the proof up, as root: run deploy/bootstrap.sh if ${proofFile} is missing, write "include ${proofFile};" in each location of your nginx file that has proxy_pass, reload nginx and restart this service (docs/SERVER.md, Dashboard behind nginx).`,
+    )
+  }
+  if (process.env.WEB_UI_TRUST_PROXY === '1' && !proof) tellProof(`WEB_UI_TRUST_PROXY=1, but ${proofFile} holds no proof that a request came through nginx, so X-Real-IP is not believed:`)
+  /**
+   * The peer's address. X-Real-IP is honoured only behind our own proxy: WEB_UI_TRUST_PROXY=1, the request coming from
+   * this machine and the proof only nginx can send with it (nginx on a server sets the address from $remote_addr).
+   * Anyone else writes the header as they like, another process of this machine included, so the socket address is used
+   * and a forged header cannot dodge the per-address login lockout (SEC-44).
+   */
+  const clientIp = (req: IncomingMessage): string => {
+    const socket = req.socket.remoteAddress || '?'
+    const loopback = socket === '127.0.0.1' || socket === '::1' || socket === '::ffff:127.0.0.1'
+    const real = req.headers['x-real-ip']
+    if (process.env.WEB_UI_TRUST_PROXY !== '1' || !loopback || typeof real !== 'string' || !real.trim()) return socket
+    const sent = req.headers['x-foxagent-proxy']
+    if (proof && typeof sent === 'string' && safeEqual(sent, proof)) return real.trim()
+    tellProof("a request with X-Real-IP came without nginx's proof and counts as this machine's own address. Either another program of this machine wrote it, or your nginx does not send the proof yet, and then")
+    return socket
+  }
   const secureCookie = process.env.WEB_UI_INSECURE_COOKIE !== '1'
   const cookieFlags = `HttpOnly; SameSite=Lax; Path=/${secureCookie ? '; Secure' : ''}`
   /**
