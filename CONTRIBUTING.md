@@ -72,6 +72,14 @@ For a pull request from outside the team, a maintainer also approves its CI run,
 reads it and merges. After a new commit the label is removed and added again, since GitHub starts the checks only when
 a label is added; a pull request that fell behind `main` is first updated with it.
 
+A pull request from a fork needs a branch that never had another pull request: open each one from a new branch
+name. The CI run of a fork names only the fork, the branch and the commit, so a second pull request from the same
+branch into another branch would run that branch's copy of CI and its result could pass for this one. Every pull
+request that ever came from the branch counts (a closed one too). A pull request whose base was changed, by you or by
+GitHub when its base branch was merged, is opened again from a new branch. When the branch does not qualify no status
+is posted: `foxleague-agent/ci` only waits and the reason is in the log of the report-ci run. The same commits from a
+new branch pass.
+
 A change to `.github/`, `scripts/ci/` or what steers the AI reviewer (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`,
 `.claude/`, `.claude-plugin/` and `.mcp.json` in any folder; `bunfig.toml`, `.bunfig.toml`, `.npmrc`, `.env` and
 `.env.*` but `.env.example` at the root) is checked by hand: the review it would change cannot judge it. A maintainer

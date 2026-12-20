@@ -3,7 +3,8 @@
 // team brings its own key instead (wallet/imported.ts). A secret key never leaves the wallet except to
 // sign, and the strategist never sees it.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, closeSync, existsSync, fchownSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import {
   Address,
@@ -17,6 +18,7 @@ import {
   type UserSecretKey,
 } from '@multiversx/sdk-core'
 import { agentName } from '../names.ts'
+import { linkTarget, rewriteInPlace } from '../util/env-file.ts'
 
 export interface AgentWallet {
   index: number
@@ -125,9 +127,50 @@ export function generateMnemonicInto(envFile: string): { created: boolean } {
     const line = `AGENT_MNEMONIC="${words}"\n`
     next = existing && !existing.endsWith('\n') ? `${existing}\n${line}` : existing + line
   }
-  writeFileSync(envFile, next, { mode: 0o600 })
-  chmodSync(envFile, 0o600)
+  replacePrivately(envFile, next)
   return { created: true }
+}
+
+/**
+ * Puts a new file of mode 600 in the place of `file`: an .env made by hand may be readable by others, and a write into it
+ * would show the words to whoever has it open before the mode is narrowed (audit 2026-12-20, SEC-3). A link stays a link
+ * and the owner stays the owner, so a service that runs as another user than the one at the terminal still reads it.
+ * A link to a file not made yet stays a link too: the file it names is made (R1220D-5).
+ *
+ * A folder that takes no new file (a server built by deploy/bootstrap.sh: /etc/foxleague-agent is root's, only the env
+ * file is the service user's) gets the rewrite in place that setEnvValues uses there, with its copy in the data folder,
+ * for a file of mode 600 that is the caller's own: nobody else can hold that one open (R1220D-1). Any other is refused.
+ */
+function replacePrivately(file: string, content: string): void {
+  const target = linkTarget(file)
+  const before = existsSync(target) ? statSync(target) : null
+  const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`
+  let fd: number
+  try {
+    // Through the descriptor, never the name: in a folder of another user the name could be swapped in between.
+    fd = openSync(tmp, 'wx', 0o600)
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if ((code !== 'EACCES' && code !== 'EPERM') || !before) throw err
+    if (!before.isFile() || before.uid !== process.getuid?.() || (before.mode & 0o077) !== 0) {
+      throw new Error(`could not write ${file}: its folder takes no new file and only a file of mode 600 that is yours is rewritten where it is. Run chmod 600 ${file} (as its owner) and try again`, { cause: err })
+    }
+    rewriteInPlace(target, Buffer.from(content), resolve(process.env.AGENT_DATA_DIR ?? 'data'))
+    return
+  }
+  try {
+    try {
+      writeFileSync(fd, content)
+      if (before && before.uid !== process.getuid?.()) fchownSync(fd, before.uid, before.gid)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(tmp, target)
+  } catch (err) {
+    rmSync(tmp, { force: true })
+    throw err
+  }
 }
 
 /**

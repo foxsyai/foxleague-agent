@@ -33,7 +33,8 @@ import { b64ToBigInt, u64Hex } from '../util/encoding.ts'
 
 export interface RefundDeps {
   store: Store
-  chain: Pick<Chain, 'query' | 'esdts'>
+  /** `cardHeld`: the gateway's word on one card, asked before a bid is given back (the list of `esdts` can be late). */
+  chain: Pick<Chain, 'query' | 'esdts'> & Partial<Pick<Chain, 'cardHeld'>>
   fox?: Pick<FoxLeague, 'tournament' | 'player'>
   /** The agent's wallet: the tournament detail read with it says whether this team sat in it (user_is_participant). */
   wallet?: AgentWallet
@@ -64,7 +65,7 @@ export async function creditRefunds(d: RefundDeps, agent: AgentRow, dryRun: bool
       }
     }
     if (holdings === null) throw new Error('holdings unreadable')
-    return holdings.has(nonce)
+    return holdings.has(nonce) || ((await d.chain.cardHeld?.(agent.address, nonce)) ?? false)
   }
   /**
    * The card's owner as FoxLeague names it, or null when FoxLeague no longer knows the card (it deletes a card burned

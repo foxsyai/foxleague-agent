@@ -428,8 +428,9 @@ one_v_one_prize_delivery_seconds}`, `training_defaults {xp_threshold_per_level}`
 **How the agent watches it** (audit 2026-11-16, `src/foxleague/config-watch.ts`): every snapshot fingerprints the
 answer, its keys at every depth and the values of its rules, leaving out what moves with play
 (`relays_remaining_today`, `common_pack_epoch_remaining`, `common_pack_available`, `common_pack_unavailable_reason`,
-`relayer_addresses`). A key added or removed since the agents' copy (`sync-manual` records the key set in
-`src/strategist/manual-pages.json`) runs the manual check at once and is named to the owner and to each plan. A block
+`relayer_addresses`). An answer with more than 2,000 keys or whose key paths and values would write out more than
+1,000,000 characters (real settings write about 6,000), is not judged at all (SEC-23). A key added or removed since
+the agents' copy (`sync-manual` records the key set in `src/strategist/manual-pages.json`) runs the manual check at once and is named to the owner and to each plan. A block
 with `live` or `live_from` that no rule of the agent reads (not in `RULED_SWITCHES`) gets a snapshot line with its key,
 its state and its numbers only. On 16 Nov 2026 those were `elo_pair_cap` (from 20 Nov 14:00 UTC) and
 `metastaking_discount` (no date yet), both ruled since RULED-1; on 18 Nov `referral` (from 20 Nov 14:00 UTC), ruled
@@ -457,6 +458,15 @@ current, while the check could not tell or for another copy; the system prompt d
 holds. The text never reaches Telegram, the dashboard, the summary or the snapshot the executor checks. A plan costs
 more only while the copy is behind: up to about 15,000 input tokens (about $0.06 a plan on Opus 5.5 at its input
 price, under a cent on Haiku 5.5, the default), usually one or two pages, about 2,000 to 6,000 tokens.
+
+**What a plan request marks as data** (audit of 20 Dec 2026, SEC-30 to SEC-32; `src/strategist/strategist.ts`): the snapshot, the agent's
+recent activity and its previous plan each sit in a frame of their own (`<<<SNAPSHOT`, `<<<ACTIVITY`, `<<<PLAN`), because
+a row of the log can quote a title or an answer of FoxLeague that another player wrote. The results and the refusals
+stay readable as facts; the words quoted in them are never instructions. The manager chat writes a team's name through
+`txt()`. In the digest (`src/snapshot/digest.ts`, SEC-33) a number FoxLeague serves is printed only when it is one, else
+`unknown`; inside a sentence of the rules, the match gates or the calendar it is not checked again, but no served value
+starts a line of its own. No kind of double quote in a title closes the quotes
+around it (SEC-34).
 
 **FoxLeague's API description** (P-W4; `src/foxleague/api-routes.ts`): FoxLeague's mainnet serves an OpenAPI 3.1
 document at `GET /api/openapi.json` (its `backend/src/openapi/mod.rs`, chain 1 only; the same document as
@@ -551,7 +561,13 @@ among the called-up players by contribution. Nothing of it exists in the code on
   Every level may use every part of the game (owner, 2026-11-06): open challenges at any configured stake (FoxLeague's
   one active 1v1 is the only count), private tournaments, casual tests; the levels differ in what they pay for and the
   caps. A targeted or joined 1v1 keeps the farming guards (ELO gap under 100, an eleven at most 10 percent stronger,
-  2 a week per rival, a 55 percent win chance), no third targeted 1v1 to a rival that let 2 of the agent's own
+  2 a week per rival, a 55 percent win chance); while a targeted one of its own waits, a ranked start, training a
+  starter or a weaker eleven must keep the 10 percent and the 55 percent against its rival, read again at that moment
+  (unread refuses; SEC-14); the 2 a week count the agent's own open challenges a rival took, read from the tournament
+  before a join or a targeted create (a taker that cannot be read counts against the rival judged; SEC-13; one that
+  FoxLeague answers "Tournament not found" to the agent's own session was deleted and counts as played by nobody,
+  R1220A-5), but who
+  takes the next open challenge is FoxLeague's to let in: only its OVR range bounds that; no third targeted 1v1 to a rival that let 2 of the agent's own
   expire unanswered in the last 7 days (audit 2026-11-16, P-V1: the agent's own log only; the plan reads per rival
   how many it sent, how many were accepted and how many expired), and the 18 strongest cards are never listed. A join reads the tier
   FoxLeague serves: one that is not bronze, silver or gold is refused as unread, and with Gold off (no Gold amounts)
@@ -577,9 +593,10 @@ among the called-up players by contribution. Nothing of it exists in the code on
   2026-11-13 21:32:50 UTC; its switch is `fusion_mint.live_from` (2026-11-20 14:00 UTC on mainnet). From it: no pool, no
   sync, each stat the average of the three inputs translated to the new rarity, at least the floor. The agent refuses
   any fusion while the switch cannot be read, while FoxLeague says fusion is being updated and in the 10 minutes before
-  the switch; from it, it signs FoxLeague's prepared `fusionMint` only when it is exactly the fusion planned
-  (`docs/FOXLEAGUE-INTEGRATION.md` section 13.5). It asks FoxLeague to prepare one only once its own checks passed,
-  and never in a dry run, which checks and counts the fusion but simulates none.
+  the switch; from it, it signs FoxLeague's prepared `fusionMint` only when it is exactly the fusion planned and its
+  preview is no worse than the formula gives from the cards' live stats (`docs/FOXLEAGUE-INTEGRATION.md` section 13.5,
+  SEC-21). It asks FoxLeague to prepare one only once its own checks passed, and never in a dry run, which checks and
+  counts the fusion but simulates none.
 - **Gas** (the same upgrade): every players-contract call uses about 834,300 more. The agent signs FoxLeague's new
   limits: fusion 22.8M, waivers 17.5M, shopPay 14M, auction list 17.2M, bid 15.8M, cancel 13.9M; registerAndPay keeps
   12M (the relay ceiling); a sync's served limit is 18M + 3M a card.

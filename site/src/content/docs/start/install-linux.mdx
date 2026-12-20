@@ -63,7 +63,7 @@ user's systemd are there, so a missing one is said at once. Then it says each st
 | 4/7 Keys | The AI key, Telegram and the CEX top-up, each with simple steps and links. Nothing you paste is shown. Enter at a key skips it: every key can be added later in the dashboard. |
 | 5/7 Settings | Agents start in **dry run**. You choose whether this computer may sign real transactions once you press Go LIVE. |
 | 6/7 PEM files | Writes `pem/agent1.pem`, so you can log into the FoxLeague app as your agent's team and watch it play. |
-| 7/7 Background service | Starts the agent in the background as a systemd service of your user (`foxleague-agent`) and says "Running." once the dashboard answers. On Linux it keeps running after you log out and after a restart: the installer turns on linger, which lets services of your user start without a login. |
+| 7/7 Background service | Starts the agent in the background as a systemd service of your user (`foxleague-agent`) and says "Running." once the dashboard answers. On Linux it keeps running after you log out and after a restart: the installer turns on linger, which lets services of your user start without a login. If a program of another user of the machine holds the dashboard's port, it warns you and opens no browser. |
 | Done | The dashboard address with your username, agent 1's wallet address, the PEM folder, the next steps and the everyday commands. On a computer with a desktop it then asks "Open the dashboard in your browser now?": Enter opens it. |
 
 The dashboard address on the last screen is a link: in most terminals, hold Ctrl and click it to open it.

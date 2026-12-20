@@ -59,6 +59,12 @@ could not make your agent install their code and could not push it back to an ol
 install has no earlier version to check with: like the install line itself, it trusts GitHub over https and the
 release's checksum.
 
+Your agent also remembers the newest version it was offered. If the release server later names an older one as the
+newest, the agent tells you once that the newer release was withdrawn or is being hidden from it. **Check for updates**
+says the same until a higher version is out. The older one is never taken for the newest. If it is still newer than the
+version you run, the install line pasted again takes it (the line checks its signature too); if not, there is nothing to
+do and the next release is offered as usual.
+
 ### If the new version does not start
 
 The agent keeps the version that ran before. A new version counts as started once the agent has been up for 45
@@ -91,8 +97,8 @@ start and the line names the command that starts it. One still stopping (a busy 
 up to three minutes) is waited for, then stays stopped too. Type it as yourself, without sudo: as root on your install it stops before it changes anything and says
 so, because root's files there would keep the agent from starting.
 
-Pasting the install line again also works: it downloads the newest version, checks it against the release's
-checksum, prepares it next to the installed one (Node.js and dependencies) and puts it in place only once that
+Pasting the install line again also works: it downloads the newest version, checks its signature with the key that
+came with the version you run and the download against the release's checksum, prepares it next to the installed one (Node.js and dependencies) and puts it in place only once that
 ended well, then runs the installer, which offers your earlier answers as the defaults. If the preparing fails
 (no network, for example), nothing was changed and the agent runs as before. While another update is being
 installed (**Update now**, `/upgrade` or `./install.sh --update`) the line says so and changes nothing: paste it

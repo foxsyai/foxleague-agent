@@ -200,31 +200,32 @@ function writeProblem(err: unknown): string {
 
 /**
  * Downloads the archive a verified manifest names into `dest`, never more than the signed size, and checks the
- * size and the SHA-256. On any failure the partial file is removed and UpdateError is thrown.
+ * size and the SHA-256. `dest` is a file this call makes: one that is there already is another's and is left as it is
+ * (SEC-50). On any failure the partial file is removed and UpdateError is thrown.
  */
 export async function downloadArchive(base: string, manifest: Manifest, dest: string, o: { fetch?: FetchLike; timeoutMs?: number } = {}): Promise<void> {
   const url = sourceUrls(base).archive(manifest.version)
   checkUrl(url)
-  const fail = (why: string): never => {
-    rmSync(dest, { force: true })
-    throw new UpdateError(why)
-  }
   let res: Response
   try {
     res = await (o.fetch ?? (fetch as unknown as FetchLike))(url, { signal: AbortSignal.timeout(o.timeoutMs ?? 10 * 60_000), redirect: 'follow', headers: HEADERS })
   } catch {
-    return fail('the release server did not answer')
+    throw new UpdateError('the release server did not answer')
   }
-  if (!res.ok || !res.body) return fail(`the release server answered ${res.status} for the archive`)
+  if (!res.ok || !res.body) throw new UpdateError(`the release server answered ${res.status} for the archive`)
   const hash = createHash('sha256')
   // Written through a file handle, not a stream (UPD-A1): every write that fails (a full disk, a folder that may not
   // be written to) is a rejection caught below. A write stream without an 'error' listener threw it as an uncaught
   // exception and ended the whole agent; with one, its 'drain' never came and the download waited for ever.
   let out: FileHandle
   try {
-    out = await open(dest, 'w', 0o600)
+    out = await open(dest, 'wx', 0o600)
   } catch (err) {
-    return fail(`the archive could not be written to the agent's folder (${writeProblem(err)})`)
+    throw new UpdateError(`the archive could not be written to the agent's folder (${writeProblem(err)})`)
+  }
+  const fail = (why: string): never => {
+    rmSync(dest, { force: true })
+    throw new UpdateError(why)
   }
   let total = 0
   let failure: string | null = null

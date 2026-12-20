@@ -1,10 +1,10 @@
 // MultiversX reads and writes, gateway first (docs/FOXLEAGUE-INTEGRATION.md 1.5, 1.6, 3.4, 17.3).
-// The public API (2 requests/s per IP) is used only for the EGLD price.
+// The public API (2 requests/s per IP) is used only for the EGLD price and the list of the wallet's cards.
 
 import { requestJson, RateLimiter, sleep } from '../util/http.ts'
 import { b64ToString } from '../util/encoding.ts'
 import { cut } from '../util/text.ts'
-import type { Config } from '../config.ts'
+import { MAINNET, type Config } from '../config.ts'
 
 interface GatewayEnvelope<T> {
   data: T | null
@@ -28,6 +28,9 @@ export type TxOutcome =
   | { kind: 'success' }
   | { kind: 'failed'; reason: string }
   | { kind: 'unconfirmed'; reason: string }
+
+/** The most cards one answer of the API lists (the page FoxLeague's own backend asks for). */
+const CARDS_PAGE = 10_000
 
 /** The plain JSON shape the gateway takes for send and simulate. */
 export interface PlainTx {
@@ -237,8 +240,63 @@ export class Chain {
     return at
   }
 
-  /** Every ESDT and NFT the wallet holds, in one call (keys like "FXLP-6f28e5-0177"). */
-  async esdts(address: string): Promise<EsdtHolding[]> {
+  /**
+   * The FOXSY, the WEGLD and the player cards the wallet holds (cards like "FXLP-6f28e5-0177"); one it does not hold is
+   * left out. Each is asked for by name: anyone can send the wallet tokens, and a list of them all grows past what an
+   * answer may hold (SEC-22). Throws when one could not be read: unknown, never zero. `all` gives every token of the
+   * wallet instead, for the one question that needs them (is it empty?). `only` reads the two tokens or the cards alone:
+   * the snapshot needs the cards for a count only, so cards it cannot read never cost it the balances (R1220A-3).
+   */
+  async esdts(address: string, opts: { all?: boolean; only?: 'tokens' | 'cards' } = {}): Promise<EsdtHolding[]> {
+    if (opts.all) return this.everyEsdt(address)
+    if (opts.only === 'cards') return this.cardsHeld(address)
+    const tokens = [this.tokenHeld(address, MAINNET.foxsyToken), this.tokenHeld(address, MAINNET.wegldToken)]
+    const held = await Promise.all(opts.only === 'tokens' ? tokens : [...tokens, this.cardsHeld(address)])
+    return held.flat()
+  }
+
+  /** One token of the wallet, or none: the gateway answers "0" for a token it does not hold, and nothing else counts as none. */
+  private async tokenHeld(address: string, token: string): Promise<EsdtHolding[]> {
+    const path = `/address/${address}/esdt/${token}`
+    const { tokenData: t } = await this.gwGet<{ tokenData?: { tokenIdentifier?: unknown; balance?: unknown } }>(path)
+    if (t?.tokenIdentifier !== token || typeof t.balance !== 'string' || !/^\d+$/.test(t.balance)) throw new Error(`gateway ${path}: no balance in the answer`)
+    const balance = BigInt(t.balance)
+    return balance > 0n ? [{ tokenIdentifier: token, balance, nonce: 0 }] : []
+  }
+
+  /**
+   * The player cards of the wallet, by their collection: the gateway has no such route, the API does. When the API does
+   * not give them all (an error, a full page), they are read from the gateway's whole list as before SEC-22.
+   */
+  private async cardsHeld(address: string): Promise<EsdtHolding[]> {
+    const isCard = (id: unknown): id is string => typeof id === 'string' && id.startsWith(`${MAINNET.playerCollection}-`)
+    try {
+      const { status, json } = await requestJson<unknown>(this.apiLimiter, `${this.api}/accounts/${address}/nfts?collections=${MAINNET.playerCollection}&size=${CARDS_PAGE}&fields=identifier,nonce,balance`)
+      if (status !== 200 || !Array.isArray(json) || json.length >= CARDS_PAGE) throw new Error(`API: HTTP ${status}, no whole list of cards`)
+      return (json as { identifier?: unknown; nonce?: unknown; balance?: unknown }[]).filter(c => isCard(c?.identifier)).map(c => {
+        if (typeof c.nonce !== 'number' || !Number.isSafeInteger(c.nonce) || c.nonce <= 0) throw new Error('API: a card without its nonce')
+        // The list holds only what the wallet has; a card is one of a kind, so its balance may be left out.
+        return { tokenIdentifier: c.identifier as string, balance: typeof c.balance === 'string' ? BigInt(c.balance) : 1n, nonce: c.nonce }
+      })
+    } catch {
+      return (await this.everyEsdt(address)).filter(h => isCard(h.tokenIdentifier))
+    }
+  }
+
+  /**
+   * Whether the wallet holds this player card, from the gateway itself: the API's list of cards (cardsHeld) is an index
+   * and can be late. The gateway answers the balance "0" for a card not held; an answer without a balance throws.
+   */
+  async cardHeld(address: string, nonce: number): Promise<boolean> {
+    const path = `/address/${address}/nft/${MAINNET.playerCollection}/nonce/${nonce}`
+    const { tokenData: t } = await this.gwGet<{ tokenData?: { tokenIdentifier?: unknown; balance?: unknown } }>(path)
+    const named = typeof t?.tokenIdentifier === 'string' && (t.tokenIdentifier === MAINNET.playerCollection || t.tokenIdentifier.startsWith(`${MAINNET.playerCollection}-`))
+    if (!named || typeof t?.balance !== 'string' || !/^\d+$/.test(t.balance)) throw new Error(`gateway ${path}: no balance in the answer`)
+    return BigInt(t.balance) > 0n
+  }
+
+  /** Every ESDT and NFT the wallet holds, in one call. Strangers decide how long it is: never for a balance. */
+  private async everyEsdt(address: string): Promise<EsdtHolding[]> {
     const d = await this.gwGet<{ esdts: Record<string, { tokenIdentifier: string; balance: string; nonce?: number }> }>(
       `/address/${address}/esdt`,
     )

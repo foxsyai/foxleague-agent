@@ -1847,7 +1847,8 @@ Stays open:
 - The cost of Sonnet 5 at the defaults is derived from the measured token counts, not measured on a lone agent, and
   the FAQ still names Sonnet 5 as a good default while every level recommends Opus 5.5 at high effort.
 - An agent that never ran the release in which a new release key was added refuses every release signed with it:
-  its owner pastes the install line once. `docs/RELEASING.md` says to leave that release the newest for weeks.
+  its owner pastes the install line once, since SEC-58 with `FOXAGENT_ALLOW_UNKNOWN_KEY=1` in front of `bash`.
+  `docs/RELEASING.md` says to leave that release the newest for weeks.
 - On macOS the launch agent has no limit on restarts (a `ThrottleInterval` needs a Mac to try), and `KeepAlive`
   true (UPD-22) was written from the meaning of the key, not tried on a Mac. `After=network-online.target` in the
   user unit does nothing there (harmless).
@@ -3382,6 +3383,228 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
+
+## Security audit of the whole code (2026-12-20)
+
+A full audit of the code (Cloudflare's security-audit skill: read unit by unit, then across the units), run by
+contributors. Every finding was checked a second time on the code. Six are medium, the rest low; none is critical or high,
+and none was seen used. "Hardening" marks a weakness that needs another defect first. Each row has a test of its name in
+`test/audit-1220/` that fails on `main` at 45d40ff and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
+
+### Money and the chain
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-1 | medium | A rival that lists its best cards for sale read weaker than it plays: FoxLeague leaves listed cards out of the public roster, and an auction without a bid can be cancelled before the match. Of 46 public teams read, 3 looked weaker than they are, one at 25.1 OVR instead of 33.7 | A rival's strength is never under its public best XI OVR, which counts every card it owns. A profile that cannot be read is unknown, never the roster alone |
+| SEC-2 | medium | The swap bound held the price to the pool itself: a pushed pool sold FOXSY to the agent at any price the allowance covered | A swap that could pay over 15 percent more than the usual price of the last two days (the lower median, without the last 10 minutes), its price impact and slippage included, is refused and the next plan tries again. When the two days hold none, the last price seen is the reference, however old (R1220A-2). The market price alone rose that much in a day on 5 of 956 days |
+| SEC-10 | low | Back to dry run or the agent's removal did not stop a live action already being prepared: its next payment was still signed | The agent row is read before every signature; dry run and a missing row stop it like the kill switch |
+| SEC-11 | low | A rival's tournament title quoted in a join refusal could be read as "already in this tournament", so an unseated payment was reported as seated | The words count only at the start of FoxLeague's own answer (`JOIN_SEATED`) |
+| SEC-12 | low | The retry of a paid seat took "already", "refunded", "not open for registration" or "deadline has passed" anywhere in a refusal as final, also inside a rival's title | Only FoxLeague's documented answers, matched from their first word, are final; any other keeps the hash for an hour, then the owner is told |
+| SEC-13 | low | 1v1s a rival played by taking our open challenges did not count in its two a week | The takers are read before a 1v1 join or a targeted create and counted; an unread taker counts against the rival being judged |
+| SEC-14 | low | A targeted 1v1 that waits had no protection when the agent tired or weakened its eleven | The change must keep the 10 percent and 55 percent bars against the rival, read again at that moment; unread refuses. A starter who cannot play (injured, listed, in a cooldown) counts for nothing, so replacing him is never refused as a weaker eleven |
+| SEC-16 | low | An entry left the caps on FoxLeague's word that the team had left | It is credited once the contract holds nothing for the wallet; held or unread keeps counting. Shop refunds stay open |
+| SEC-17 | low | A live sync signed a second payload without checking its network fee again | A fee above the one checked and booked is refused before the signature |
+| SEC-20 | low | A sync's data field was checked only up to the endpoint's name, so a padded one raised the network fee far over the one booked | Every part is bounded and nothing may follow the last card; the payload prepared right before the signature may not cost more network fee than the one booked |
+| SEC-21 | low (hardening) | A fusionMint burned three cards without a check of the new card FoxLeague announced | The preview must show the next rarity, the position chosen and each stat at least what the documented formula gives from the live stats. The signed bytes stay uncompared (open) |
+| SEC-22 | low | FOXSY and WEGLD came out of the list of every token in the wallet, which strangers can make too long to read, so paid actions stopped | FOXSY and WEGLD are read by token and the cards by collection; a failed read is unknown, never zero. The API's list can be late, so a bid is given back only after the gateway said that the wallet does not hold the card. Read on mainnet on 2026-12-20: `/address/<a>/esdt/<token>` answers `tokenData.tokenIdentifier` equal to the token and `balance` a decimal string, "0" when not held; `/address/<a>/nft/FXLP-6f28e5/nonce/<n>` answers `tokenIdentifier` "FXLP-6f28e5" with `balance` "1" when held and "0" when not; the public API's `collections=` filter answered a filtered list. Since R1220A-3 the snapshot reads the cards apart: cards unread give an unknown count and the two balances stay read |
+| SEC-23 | low | The fingerprint of FoxLeague's settings counted keys but not their length, so one long key could exhaust the memory | Every path and value is counted before it is built; past 1,000,000 characters the answer is not judged |
+| SEC-24 | low | Two wallets of one player that sold a card back and forth moved the market price of its rarity, because each trading day counted once whoever traded: 7 fake sales at 40,000 outvoted 6 real ones at 11,000 | Partial: closed for one pair of wallets (R1220A-4); several wallets of one player stay open. Within a window a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; the wallets are kept with each sale; the sales already kept are read once more for them |
+
+### What other players write
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-30 | low | A FoxLeague refusal can quote a title another player wrote. The executor logs it and the next plan read that row outside any data frame | Every recent activity row sits in a frame of its own (`<<<ACTIVITY`), announced as data. The results and the refusals stay readable as facts |
+| SEC-31 | low | The previous plan came back as plain text ("your own words"), with any title the model had quoted in it | The previous plan sits in a frame of its own (`<<<PLAN`). The order of the request is unchanged |
+| SEC-32 | low | The manager chat wrote the team name as FoxLeague served it, next to the owner's strategy: a line break in it could write a false owner's message | The name goes through `txt()`, 20 characters at most. One that cannot be read says so, never "no team yet" |
+| SEC-33 | low | The digest printed served numbers without a type check: a text in one of 84 fields opened a line of its own, a false heading of the owner among them | A served number is printed only when it is one, else `unknown`. The flags of the registration line print as true, false or `?`. No value can start a line |
+| SEC-34 | low (hardening) | `txt()` swapped only the ASCII double quote, so a title with a typographic one seemed to close its quotes and write the fields after it | The double quotes and look-alikes of a list made by hand (partial, R1220B-3) and doubled single quotes become an apostrophe. The data frame stays the guard |
+| SEC-35 | low | A FoxLeague refusal can quote a title another player wrote. The service log got it raw, so escape codes ran in the terminal that shows the log and a line break forged a log line | The log uses the filter Telegram uses (`printable`), and text that can quote a title stays on one line |
+| SEC-36 | low | `cli log`, `dry-run`, `simulate-as` and `plan` printed the same text raw to the owner's terminal | Every CLI output that can quote a title goes through the same filter. A result or an activity row other than a plan stays on one line |
+| SEC-37 | low (hardening) | Links, @names and /commands in a title were tappable in the owner's chat: one tap on "/pause" pauses every agent | The parts of a message others can have written get a space after the slash, the @ or the dot, also past combining marks (R1220B-2). The agent's own commands and explorer links are unchanged |
+| SEC-38 | low (hardening) | The check that a tournament title does not imitate FoxLeague was passed with look-alike letters, digits or a folded dot | The title is judged as it is read, look-alike digits and letters included. Letters of another alphabet are refused and accents are fine |
+
+### Sign-in, link and dashboard
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-40 | low | The sign-in lock was read once, before the body of `POST /login`. One address that reaches the dashboard without a proxy could open many requests while it was clean and have every password checked, not 5 | The lock is read again when the attempt's turn comes in the password queue, and the attempt is counted before the next one's turn |
+| SEC-41 | low | The lock and the password queue counted an IPv6 client as its /64 and nothing above it. 16 networks of one /48 filled the 32 places of the queue, so the owner was answered "Busy", and each /64 brought 5 more guesses | One /48 holds at most 4 places and shares a lock after 20 failures (30 s, doubling up to 1 h). A right password clears it. It never holds back a /64 that signed in since the start nor the password asked again behind a session |
+| SEC-42 | low | nginx limits `location = /login` and passes the target on as written. `//x/login` and `/x/..\login` are other pages for nginx and `/login` for the app, so they passed the limit of 30 a minute | The app answers 400 to a target that parses to `/login` and is not written `/login`. Checked behind nginx 1.31.8 with the repository's template |
+| SEC-43 | medium | While the agent restarts, another program of the machine can take the dashboard's port. The open page sent it the session cookie, which stayed valid, and the message did not say to keep away | Every session issued before ends, over restarts too. The owner is told not to open the dashboard or type the password there until it is back. The agent's own previous process has 5 seconds to end and signs nobody out. Open: a program that lets go of the port before the agent starts is not seen |
+| SEC-44 | low | With `WEB_UI_TRUST_PROXY=1` any local process writes `X-Real-IP` itself. With the owner's address, 5 wrong passwords locked the sign-in and every change that asks for the password again | Partial. A browser that signed in before counts by a signed cookie of its own, and the password asked again counts per session. Open: guesses with a new address each time, which needs a secret header or a Unix socket set in nginx |
+| SEC-45 | low | Link my Telegram lost the owner's code when a later page failed or a flood passed the page limit, because Telegram forgets a page once the next one is asked for. When a stranger had sent the right code too, a second press could link the stranger | The messages of one link are kept for as long as the link and the next look goes on from there. A look that did not read everything links nobody. The command line makes a failed look again, at most three in all |
+| SEC-46 | low | A chat was linked as the owner's whatever number of wrong 6-digit codes it had sent before the right one | A chat with more than 5 different wrong codes in one link is left out, counted over every look. Its hit does not stand in the owner's way. The dashboard tells the owner to ask for a new code |
+| SEC-47 | low | A session without the password could buy AI answers without end: Talk to the manager (side by side with Clear), Plan now and a loop of Retire, Restore and Resume | 120 messages at once, then one every 5 minutes. 30 plans started by hand per agent, then one every 30 minutes. The agent's schedule and `/do` are not held back. No amount of money is chosen |
+
+### Install, update and release
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-3 | low | `setup` wrote the recovery words into an existing `.env` in place, before its mode was narrowed: one made by hand and readable by others showed them | The words go into a new file of mode 600 that takes the place of the old one; a link stays a link (also one to a file not made yet, R1220D-5) and the owner stays the owner. Where the folder takes no new file, a mode-600 file of the caller is rewritten in place (R1220D-1) |
+| SEC-50 | medium | Two updates started from different processes wrote the same archive and the SHA-256 was computed on the bytes from the network. A release source could have foreign code unpacked and run | One update at a time from before the download, a file of its own for each download and a second hash on the disk right before the unpack |
+| SEC-51 | low | A release source could hide new versions by serving an old signed manifest: the agent said that it runs the newest version | The newest signed version offered is kept. A source that goes below it is reported to the owner once and at every check |
+| SEC-52 | low (hardening) | The release tool signed whatever commit the local tag named, also one that nobody reviewed | The tag is resolved once, its commit must be on the main of origin and the tool names it before the passphrase |
+| SEC-53 | low | A fork's CI run for a pull request into another branch could turn the required status of main green | A fork's run counts only when every pull request from its branch is into main and was never moved there |
+| SEC-55 | low | The installer took any answer on `/healthz` for the agent's own dashboard, also one of another user of the machine that had taken the port, and opened the browser there | The installer looks at whose program listens on the port. Another user's is named with a warning and opens no browser; what cannot be seen is said, not confirmed |
+| SEC-56 | low (hardening) | A private copy of Node.js was kept as long as it was 22.18 or later, so a release that raises the pinned version for a security fix never reached an existing install | The copy is kept only when it is at least the pinned version |
+| SEC-57 | low | `get.ps1` took plain http from any host for the script and the releases it runs inside Ubuntu | Plain http only from this computer itself, the rule of the updater |
+| SEC-58 | medium (hardening) | The install line pasted over an existing install compared the archive only with the checksum of its own unsigned manifest, although the maintainers' key is in the installed code | Only a release that the installed key confirms is taken, before anything is written. `FOXAGENT_ALLOW_UNKNOWN_KEY=1` is the owner's word for a new key. A first install goes on as before |
+| SEC-59 | medium (hardening) | `deploy.sh` gave the code folder to the service user while root runs scripts and installs the systemd unit from there: code running as that user could become root | Root owns the code and the service user only reads it. npm runs as the service user in a folder of its own. The next deploy takes an existing server over by itself |
+
+Looked at and not a defect: SEC-15, an open 1v1's OVR range passed with unsynced training. The range reads the live
+stats, unsynced training included: read on 40 public teams on 2026-12-20, where the public number followed the live
+stats in every team whose cards were all to be seen.
+
+Older notes of this file that no longer hold: the Telegram links of a quoted title (R30A-1), the plan reading FoxLeague's
+refusals outside a data frame, five guesses for each /64, the look-alike titles, the flood during Link my Telegram, Plan
+now and Talk to the manager without a limit, the escapes in `cli log`, the number fields of ATK-5 and the fork path of
+the CI section. "Any `X-Real-IP` from a process on the machine" holds in part (SEC-44).
+
+Stays open:
+- **Shop refunds (with SEC-16).** A shop payment still leaves the caps on FoxLeague's word that it was refunded: no
+  answer is documented that proves one payment's refund on the chain.
+- **The signed card of a fusion (SEC-21).** The check is on FoxLeague's preview. The bytes the agent signs are not
+  compared: their encoding is not documented here.
+- **The dashboard's port (SEC-43).** A program that takes the port while the agent is stopped and lets go before it starts
+  is not seen; a session cookie it caught is good for up to 12 hours.
+- **`X-Real-IP` (SEC-44).** With `WEB_UI_TRUST_PROXY=1` a process on the server can still guess passwords without a lock,
+  one address at a time. Closing it takes a secret header or a Unix socket in the nginx file of each server.
+- **The sign-in (SEC-41).** An owner inside the attacking /48 who has not signed in since the start waits with it, up to an
+  hour at a time.
+- **AI answers (SEC-47).** 120 messages and 30 plans an agent can still be bought at once from a stolen session. The
+  counts are in memory. Only a limit in dollars closes it, the owner's choice.
+- **1v1s (SEC-13, SEC-14).** A rival at its two a week can still take the next open challenge. While a targeted challenge
+  waits (at most 240 minutes) ranked games and training are refused more often.
+- **The market price (SEC-24).** A rarity that one pair of wallets alone traded in the whole window keeps that pair's
+  price, and several wallets still move it, at 10 percent commission a sale.
+- **The swap (SEC-2).** The first swap of a fresh install has no price history and is bounded by the allowance alone.
+- **Titles (SEC-37, SEC-38).** Separators inside a word (`F.O.X.S.Y`) pass the check. Titles in another alphabet are
+  refused, the owner's own included.
+- **Served numbers** inside sentences of `gate.ts`, `own-tournaments.ts`, `calendar.ts` and the refusals of `rules.ts` are not
+  type-checked; a text there can only lengthen its own line.
+- **Releases (SEC-51).** The manifest has no signed expiry date: an install that was never offered a newer version cannot
+  tell that one is hidden.
+- **A first install (SEC-58)** has no key to check the release with: it trusts GitHub over https, as before.
+- **The installers (SEC-55, SEC-57).** `get.ps1` still takes any answer with status 200 on `/healthz` for the agent.
+  `get.sh` still takes plain http in `FOXAGENT_RELEASES`: the fresh-install check needs it and a test pins it.
+- **The fork path (SEC-53)** was proven against a stand-in for `gh`. On the first pull request from a fork check that
+  the job's token reads the issue events and that a change of base shows in them.
+- **AGENTS.md rule 6** names only the snapshot frame; it should read "a data frame of the request (the snapshot, the
+  recent activity or the previous plan)". Left to the maintainer, because a change there fails the review on purpose.
+
+## Review of the security fixes (2026-12-20)
+
+A read-only review of the fixes above at 7452667 against `main` at 45d40ff, by five reviewers, one area each: the money
+and the chain, what other players write, sign-in and the dashboard, the updater and the installers, the deploy and this
+record. Each finding has a test of its name in `test/audit-1220/` that fails on 7452667 and passes now. R1220E-1 is
+R1220D-1 found from the server's side and shares its row and its test. Fixes by Claude Opus 5.5. Two existing tests
+were changed and none weakened: WIN-1 (`test/audit-1111/windows-1.test.ts`) pins the switches `get.ps1` hands on and now
+holds `FOXAGENT_ALLOW_UNKNOWN_KEY`; SEC-37's comments and one title name the agent's Telegram account. The install
+videos' line hints follow the moved lines of `get.ps1`, `get.sh` and `install.sh`.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| R1220A-1 | low | SEC-14: a targeted 1v1 created at the 55 percent bar refused every ranked start until it was played or expired (up to 240 minutes). The plan learned it only from the refusals | While a targeted 1v1 of the agent's own waits, the snapshot has one line with the rival, the deadline and what a ranked start, training a starter or a weaker eleven must keep. With no rival named it says that these are refused. The prompt is unchanged |
+| R1220A-2 | low | SEC-2: the readings the swap guard compares with were dropped after two days. After two silent days (a pause, the kill switch, a paused pool) a swap at twice the usual price passed | The newest reading is never dropped: when the two days hold none, the last price seen is the reference, however old. The caps' median still reads the two days only. A fresh install's first swap stays open |
+| R1220A-3 | low | SEC-22: the wallet read failed as a whole when the cards could not be read, so FOXSY and WEGLD were unknown although both were read | The snapshot reads FOXSY and WEGLD apart from the cards. Cards unread give an unknown count with a warning, never zero; a fusion leaves an unknown count unknown. `refunds.ts` keeps its throw |
+| R1220A-4 | low | SEC-24: a pair of wallets counts once, so the same player can use more wallets: 7 fake sales over 5 wallets outvote 6 real trading days again. The price is a hint in the plan's text; no bid limit reads it | No code change (the owner's decision). The SEC-24 row says partial: closed for one pair of wallets. Several wallets are in the list below |
+| R1220A-5 | low | SEC-13: a taker read that failed counted as unread for 7 days, FoxLeague's answer for a deleted open challenge too, so two of them refused every 1v1 join and every targeted create | FoxLeague answers a tournament it no longer has with HTTP 200, `success: false` and "Tournament not found" and gives a stranger the same text for a hidden one. Only that answer, to a read made with the agent's own session as the creator, counts as played by nobody. Every other error stays unread |
+| R1220B-1 | low | SEC-38: a look-alike digit was read only at some letters of each staff word (`FoxLeagu3`, `S7AFF picks`, `M0DERA70R`) and signs of the title's own set passed (`Adm!n picks`, `F()XSY Cup`, `Adrnin picks`) | Every letter of the staff words takes its look-alikes (4 a, 3 e, 6 and 9 g, 1 and ! i or l, 0 o, 5 s, 7 t); `()` reads as o and `rn` as m. "Cup 2026" and "U21 League" still pass |
+| R1220B-2 | low | SEC-37: Telegram takes some combining marks out of a message before it makes links and @names tappable, so an `@` or a `.` followed by U+030A kept its link | `untappable()` composes the text, drops U+030A, U+0333 and U+033F and puts its space after `@` and `.` also when combining marks stand between them and the word. Harmless whatever Telegram does |
+| R1220B-3 | low | SEC-34: the list of double quotes missed U+2760, U+05F2, U+02F6 and doubled marks that read as two apostrophes (grave accents, U+02CA, U+05F3, U+02BB, U+A78C) | They are in the list, with the forms NFKC makes of U+00B4 and U+02DD. The SEC-34 row says that the list is made by hand and partial: the data frame stays the guard |
+| R1220B-4 | low | SEC-38: Latin letters with no plain form (`Ɛ`, `ɔ`, `ɗ`) were refused as another alphabet. Hungarian "mód" is refused as an imitation of staff | Every letter of the Latin script passes the alphabet check; one with no plain form stands for any letter in the staff check. "mód" stays refused (the owner's decision, in the list below) |
+| R1220C-1 | medium | SEC-43 guarded the port on 127.0.0.1 only. Another program could listen on `[::1]:PORT` beside the running agent: browsers try `::1` first for localhost, so it showed its page at the dashboard's address and got the session cookie | Bound to 127.0.0.1, the dashboard also holds `[::1]:PORT` with the same handler and every check (Host, origin, cookies). A machine without IPv6 (EADDRNOTAVAIL, EAFNOSUPPORT) is fine. A taken `[::1]:PORT` is SEC-43's taken port: the sessions end, the owner is told to use http://127.0.0.1:PORT and not to type the password at localhost. The address is tried again |
+| R1220C-2 | low | SEC-47: Restore counted its plan when it scheduled it, at the cap, so the next call forgot it: two plans every 30 minutes without the password (38 in 10 hours, not 20) | A Restore books its plan in the allowance: the booked plan counts on top until its moment and a new booking takes the old one's place. 20 plans in 10 hours, as SEC-47 says |
+| R1220D-1 | medium | SEC-3: on a server set up by `bootstrap.sh` the service user may write the env file but not make one beside it, so `agentctl.sh setup` ended with EACCES and no wallet (also R1220E-1) | The words go into a new file where the folder takes one. Otherwise a regular file of mode 600 that the caller owns is rewritten in place, with the backup `setEnvValues` makes; any other file is refused with the chmod to run. Checked with `bootstrap.sh`, `deploy.sh` and `agentctl.sh setup` as root in a container without network |
+| R1220D-2 | low | SEC-58: `get.ps1` did not hand `FOXAGENT_ALLOW_UNKNOWN_KEY` on to `get.sh`: the Windows line had no way to take a new release key | It is handed on, 1 or 0 only |
+| R1220D-3 | low | SEC-51 also holds back a signed release newer than the running one: an install on 1.1.2 that was offered 1.1.4 is refused 1.1.3 once 1.1.4 is withdrawn. The message did not say what to do | The refusal stays (the owner's decision). Its words say that the install line pasted again takes the release named when it is newer than the running one (its signature checked) and that the next release is offered as usual |
+| R1220D-4 | low | SEC-55 counted another user's listener on any address: one on a LAN address with the same port made the agent's own port "other", with a false warning and a refused re-run | Only 127.0.0.1, ::1, ::ffff:127.0.0.1, 0.0.0.0 and :: count |
+| R1220D-5 | low | SEC-3: a `.env` that links to a file not made yet was replaced by a plain file and the place the link named got nothing | The link is followed, also to a file not made yet: the words go there and the link stays |
+| R1220D-6 | low | SEC-58: a damaged install whose key could not be asked was sent to `./install.sh`, which in two states sends the owner back to the install line | `get.sh` asks the key file of every release folder of the install. The refusal names `./install.sh` only where `versions/active` names a release folder and names `FOXAGENT_ALLOW_UNKNOWN_KEY=1` for a damaged install |
+| R1220E-2 | low | Four changes an owner meets were in no site page and not in the README (SEC-2, SEC-38, SEC-14, SEC-24) | One sentence each where the site describes that part. The swap guard is in the README too |
+| R1220E-3 | low | SEC-53 refuses a fork's run for good by its branch name and nobody is told: the required check only waits | CONTRIBUTING.md says to open each pull request from a fork from a new branch name, that one whose base was changed is opened again from a new branch and why |
+| R1220E-4 | low | `deploy.sh` kept no npm cache and ran npm after the copy: a registry out of reach left the new code on the disk with the old dependencies, for the next start of the service to run | npm runs first, from the checkout's lock file, as the service user with a cache of its own in `/opt/foxleague-agent/.npm`. The copy and the swap follow only when it succeeded. SEC-59 holds (checked with real root, npm and rsync in a container without network). `docs/SERVER.md` says what a failed deploy leaves |
+
+Also brought up to date: the SEC-2, SEC-3, SEC-22, SEC-24, SEC-34 and SEC-37 rows above, table 3.1 of
+`docs/FOXLEAGUE-INTEGRATION.md` (`best_xi_ovr` of `/api/users/{address}`), `docs/RELEASING.md` and the site's Update
+page (R1220D-3). `src/strategist/manual.md` is FoxLeague's own text and was left as it is: its page record would no longer
+match. `src/strategist/prompt.ts` is unchanged.
+
+Stays open:
+- **The swap (SEC-2, R1220A-2).** The first swap of a fresh install has no price history and is bounded by the
+  allowances alone.
+- **The market price (SEC-24, R1220A-4).** Several wallets of one player still move it, at 10 percent commission a
+  sale; a rarity that one pair alone traded in the window keeps that pair's price. No bid limit reads it.
+- **"mód" (R1220B-4).** Hungarian, Czech and Slovak titles with "mód" ("mode") are refused as an imitation of
+  FoxLeague's staff: a known false refusal, the owner's decision. The plan reads the refusal and picks another title.
+- **Look-alikes (R1220B-1).** The look-alikes are listed by hand: pairs such as `cl` for d or `vv` for w are not read
+  and separators inside a word (`F.O.X.S.Y`) still pass.
+- **Quotes (R1220B-3).** The list of double quotes is made by hand and partial. The data frame stays the guard.
+- **Telegram (R1220B-2).** Which marks Telegram takes out before it makes text tappable was read in tdlib's source, not
+  tried on Telegram. The fix holds whatever Telegram does.
+- **The second loopback address (R1220C-1).** While another program holds `[::1]:PORT` the dashboard tries again and
+  the owner is told to use http://127.0.0.1:PORT. A dashboard bound to another address is as before.
+- **A newer release held back (SEC-51, R1220D-3).** Until a higher version is out, an install that saw a withdrawn
+  release is offered nothing in the dashboard; the install line pasted again takes the newer signed one.
+- **A deploy cut after the copy (R1220E-4).** A lost connection between the copy and the swap leaves the new code with
+  the old dependencies: deploy again before anything restarts the service, as `docs/SERVER.md` says.
+- **The fork branch rule (SEC-53, R1220E-3).** A contributor still sees only a check that waits. A posted status would
+  be a change of `.github/`, checked by hand.
+
+### The fixes and the DeepSeek path (after the merge of PR #128 and PR #129)
+
+The security branch took `main` at 37e2067 (PR #128, the manual's cache kept alive) and PR #129 (DeepSeek Flash and
+DeepSeek V4 Pro with a key of their own, `DEEPSEEK_API_KEY`) by a merge, so 7452667 and the commits after it keep their
+hashes. Every fix above that touches the AI keys, the env file, the logs and error text, the request and its frames, the
+Telegram text, the CLI key prompts or the strategist was read again against the DeepSeek path. One gap, with a test of
+its name in `test/audit-1220/` that fails on the merge and passes now. Fix by Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| R1220M-1 | low | SEC-3 and R1220D-5 keep a linked `.env` a link only for the words of setup. `configure-deepseek` (PR #129) writes `DEEPSEEK_API_KEY` through `setEnvValues`, as `configure` and `set-web-password` write theirs: its new file was renamed over the link, so the words stood in a second file and the file the link named never got the key | `setEnvValues` writes the file the link names (also one not made yet) and the link stays. `linkTarget` moved from `src/wallet/wallet.ts` to `src/util/env-file.ts`, where both writers of the env file take it |
+
+Read again and already holding on the DeepSeek path: the frames of SEC-30, SEC-31 and SEC-32 and the text rules of
+SEC-33 and SEC-34 (a DeepSeek request carries the same rendered words as a Claude one); `printable` of SEC-35 and SEC-36
+(the log lines and CLI output the DeepSeek path adds go through `notify`, `report` or `print`); `untappable` of SEC-37
+(a plan, `/ask`, `/plan`, `/log` and a chat reply, whichever model wrote it); the allowances of SEC-47 and R1220C-2
+(they count calls, whichever provider answers); the new mode-600 file of SEC-3 and the rewrite in place of R1220D-1
+(`setEnvValues` makes both for the DeepSeek key); the environment an update hands on (`childEnv` passes no key of
+either provider). No fix of the audit takes the Anthropic key out of a text: taking both keys out of errors is PR
+#129's own (`redactKeys`, DS-8). The comment on the SEC-47 allowances now names the provider's own limit, not only
+Anthropic's.
+
+Stays open:
+- **The owner of the env file (SEC-3).** `setEnvValues` keeps the link, not the owner: root that saves a key with
+  `configure` or `configure-deepseek` leaves a file of root's that a service of another user cannot read. setup keeps
+  the owner. A server built by `bootstrap.sh` does not meet it: `agentctl.sh` runs as the service user.
+- **A file others may read (SEC-3, R1220D-1).** Where the folder takes no new file, `setEnvValues` still rewrites in
+  place an env file of mode 644 and narrows it to 600 afterwards (B3 in `test/review-web.test.ts` pins it), where setup
+  refuses such a file. The owner's decision.
+
+### After the pull request (#131)
+
+CI failed on pull request #131 (run 50675522229, Node.js 22.18) and the agent review of its head f3881e5 raised two
+lows in `deploy.sh`. Each has a test of its name that fails on f3881e5 and passes now on Node.js 22.18 and 22.22.0:
+CI131-1 fails only under Node.js 22.18, where the bug was. Fixes by Claude Opus 5.5. The fixtures `freshInstall` and
+`running` of `test/audit-1111/install-helpers.ts` and the private copies of INS-2, INS-U6, R2I-9, FRESH-4 and FRESH-12
+now use `privateNode`; the deploy tests of SEC-59 note chmod and still run the real one. No test was weakened.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| CI131-1 | low (tests only) | CI runs the tests on Node.js 22.18, the oldest one the agent supports: 86 of 2275 failed there and all passed on 22.22.0. Each ran the installer over a test install whose private Node.js was the Node.js of the tests. SEC-56 keeps a private copy only when it is at least the pinned v22.22.0, so on 22.18 the installer went to download Node.js, which no test reaches ("Node.js could not be downloaded from nodejs.org" or a SHA-256 that is not the pinned one). The installer was right; the fixtures were not | `privateNode` gives the test installs a private copy that runs the Node.js of the tests and says it is the pinned version when that one is older, as the copy an install downloaded would. The installers, the shipped files and CI's Node.js 22.18 are unchanged. SEC-56's own tests keep their copies that say the versions they test: an outdated copy is still downloaded again and a current one kept. `test/audit-1220/CI131-1.test.ts` fails on f3881e5 under Node.js 22.18 |
+| R131A-1 | low | R1220E-4 and SEC-59: the first step of `deploy.sh` made the code root:root and only took away go-w; the group read of the service user came in the third step, after npm and the copy. On a server deployed until now from a checkout made under umask 077 (files 600, folders 700) the service user could not read its code from the first step on. When npm then failed it stayed so ("the server runs what it ran") and the next restart ended in EACCES | `readable` is defined first and runs on the code folder in the first step. It takes the tree for root, takes away go-w and only then gives it to the group of the service user: in the first step the service user may still own the code and could give its group write again between a chmod and the chown that hands that group the code. The third step and the dependencies use the same `readable`. "R131A-1: code copied under umask 077 ..." in `test/audit-1220/SEC-59.test.ts` fails on f3881e5 |
+| R131A-2 | low | SEC-59: `install -d -o foxleague-agent -g foxleague-agent -m 700 /opt/foxleague-agent/.npm` follows a link to a folder. On a server set up before SEC-59 code running as the service user could leave `.npm` as a link to a folder of root (such as `/etc/systemd/system`), which the takeover deploy then gave to the service user. A link in the place of `app` was refused, one in the place of `.npm` was not | A link in the place of `.npm` stops the deploy as one in the place of `app` does, in the same words, before anything is copied or handed over. "R131A-2: a link in the place of npm's cache ..." in `test/audit-1220/SEC-59.test.ts` fails on f3881e5 |
+
+Read again and holding: the other names in `/opt/foxleague-agent` that the deploy acts on as root. `.deps-next` is
+removed with `rm -rf` (a link goes, not the folder it names) and made again; the work folders are new ones of
+`mktemp`. `docs/SERVER.md` says what a deploy does now.
+
+Stays open:
+- **The tests on an older Node.js (CI131-1).** Where the tests run on a Node.js older than the pin, the test installs
+  run that Node.js while it says it is the pinned one: a difference between the two versions themselves is not tested
+  there. A new test that runs `install.sh` over a private copy of its own needs `privateNode` (or a copy at the pin)
+  to pass on CI's Node.js 22.18.
 
 ## DeepSeek models next to Claude (2026-12-20)
 

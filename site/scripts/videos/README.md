@@ -175,116 +175,116 @@ Checked against commit d80eb2a (2026-11-22): 132 quoted lines, 0 changed.
 
 | Video | File:line | Text on screen | Check |
 |---|---|---|---|
-| windows | `get.ps1:99` | Ready? (Enter means yes, n means no): / Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
-| windows | `get.ps1:869` | Windows 1/6: checking this PC | ok |
-| windows | `get.ps1:873` | 64-bit Windows, build 26100: new enough for WSL 2. | ok |
-| windows | `get.ps1:883` | Windows 2/6: WSL, the part of Windows that runs Linux | ok |
-| windows | `get.ps1:884` | Asking Windows about WSL (this can take a minute). | ok |
-| windows | `get.ps1:886` | WSL 2 is installed. | ok |
-| windows | `get.ps1:942` | Windows 3/6: Ubuntu, the Linux the agent runs in | ok |
-| windows | `get.ps1:961` | Ubuntu is not installed yet. It is downloaded now with Microsoft's own command: wsl --install -d Ubuntu | ok |
-| windows | `get.ps1:964` | - The download can look stuck at 0%. A click into this window pauses it (Windows then selects text): | ok |
-| windows | `get.ps1:965` | press Enter once and it goes on. | ok |
-| windows | `get.ps1:966` | - A window "Welcome to WSL" may open by itself: close it, the agent does not need it. | ok |
-| windows | `get.ps1:967` | Then Ubuntu itself asks you to choose a Linux username and a password (here or in a window of its own). | ok |
-| windows | `get.ps1:968` | - They are new and yours to choose: they are not your Windows login. | ok |
-| windows | `get.ps1:969` | - Nothing shows while you type the password. That is normal. Type it, press Enter, type it again. | ok |
-| windows | `get.ps1:970` | - Remember it: Ubuntu asks for it when a command starts with sudo. This installer never sees it. | ok |
-| windows | `get.ps1:971` | - Ubuntu may also ask "Help improve Ubuntu!" (Y/n/e): either answer is fine for the agent. | ok |
-| windows | `get.ps1:972` | - When Ubuntu then shows its own prompt (a line that ends with $), type  exit  and press Enter | ok |
-| windows | `get.ps1:973` | to come back to this installer. | ok |
-| windows | `get.ps1:977` | Ready? (Enter means yes, n means no): | ok |
-| windows | `get.ps1:980` | When Ubuntu shows a line that ends with $, type  exit  and press Enter to come back here. | ok |
-| windows | `get.ps1:993` | Ubuntu is installed and has a user of its own. | ok |
-| windows | `get.ps1:1042` | Windows 4/6: Ubuntu's settings (systemd, curl) | ok |
-| windows | `get.ps1:1053` | systemd is already turned on in /etc/wsl.conf. | ok |
-| windows | `get.ps1:1090` | systemd runs in Ubuntu. | ok |
-| windows | `get.ps1:1093` | curl, tar and the certificates for https are there. | ok |
-| windows | `get.ps1:1103` | Windows 5/6: the agent's installer, inside Ubuntu | ok |
-| windows | `get.ps1:1110` | From here on it is the same installer as on Linux, with its own seven steps. Its questions are answered here. | ok |
-| windows | `get.ps1:1137` | Windows 6/6: keeping the agent running | ok |
-| windows | `get.ps1:1147` | WSL stops Ubuntu a short while after its last window closes and does not start it with Windows. | ok |
-| windows | `get.ps1:1155` | So a scheduled task of your Windows user is now there to keep it running: "FoxLeague Agent (WSL)" (started at logon and every 5 minutes). | ok |
-| windows | `get.ps1:1156` | It keeps Ubuntu up while you are logged in to Windows. The agent does not play while the PC is off or asleep. | ok |
-| windows | `get.ps1:1157` | To see the task: Start, Task Scheduler, Task Scheduler Library. To remove it, type: | ok |
-| windows | `get.ps1:1158` | Unregister-ScheduledTask -TaskName 'FoxLeague Agent (WSL)' -Confirm:$false | ok |
-| windows | `get.ps1:1168` | The task is running. | ok |
-| windows | `get.ps1:1179` | Done | ok |
-| windows | `get.ps1:1182` | Dashboard   http://localhost:8870 | ok |
-| windows | `get.ps1:1184` | The agent runs inside Ubuntu, not in Windows itself. | ok |
-| windows | `get.ps1:1185` | Its folder, from Windows Explorer: \\wsl$\Ubuntu\home\ana\foxleague-agent | ok |
-| windows | `get.ps1:1186` | Updates are one click in the dashboard (Update now). | ok |
-| windows | `get.ps1:1187` | The commands the installer listed above are typed inside Ubuntu. To open it: wsl -d Ubuntu --cd ~ | ok |
-| windows | `get.ps1:1231` | Removing what the Windows installer added | ok |
-| windows | `get.ps1:1245` | Removed the scheduled task "FoxLeague Agent (WSL)". That is all this installer added to Windows. | ok |
-| windows | `get.ps1:1249` | Stopped the hidden wsl.exe that the task had started: it kept Ubuntu running. | ok |
-| windows | `get.ps1:1260` | The agent itself runs inside Ubuntu. Your folder and wallet words stay there either way. | ok |
-| windows | `get.ps1:1261` | Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
-| windows | `get.ps1:1281` | Running ./install.sh --uninstall in /home/ana/foxleague-agent inside Ubuntu: | ok |
-| windows | `get.ps1:1284` | Done: the agent is stopped and its background service in Ubuntu is removed. | ok |
-| windows | `get.ps1:1317` | WSL, Ubuntu and the line systemd=true in Ubuntu's /etc/wsl.conf are left as they are: | ok |
-| windows | `get.ps1:1318` | other programs may use them. | ok |
-| windows | `get.ps1:1319` | Ubuntu stops a short while after its last window closes. | ok |
-| windows | `get.ps1:1323` | foxleague-agent installer for Windows | ok |
-| windows | `get.ps1:1324` | The agent runs in Ubuntu, a Linux inside Windows (WSL 2). This installer sets that up and then starts the | ok |
-| windows | `get.ps1:1325` | same guided installer as on Linux. It is safe to paste the line again at any time: it goes on where it stopped. | ok |
-| windows, mac, linux | `get.sh:125` | Downloading foxleague-agent 1.0.0 into /home/ana/foxleague-agent / Downloading foxleague-agent 1.0.0 into /Users/ana/foxleague-agent | ok |
-| windows, mac, linux | `get.sh:128` | The download matches the release's checksum. | ok |
-| windows, mac, linux | `get.sh:259` | Starting the installer | ok |
-| windows, mac, linux | `install.sh:235` | Downloading Node.js v22.22.0 (a private copy, nothing is installed system-wide) | ok |
-| windows, mac, linux | `install.sh:270` | Node.js v22.22.0 at /home/ana/foxleague-agent/.node/bin/node / Node.js v22.22.0 at /Users/ana/foxleague-agent/.node/bin/node | ok |
-| windows, mac, linux | `install.sh:745` | Removing the background service | ok |
-| windows, mac, linux | `install.sh:759` | Stopped. Your folder, your wallet words (.env), your data and your PEM files are untouched. | ok |
-| windows, mac, linux | `install.sh:766` | The agent wallets may still hold funds. Keep the recovery words; delete the folder | ok |
-| windows, mac, linux | `install.sh:767` | only when the wallets are empty. | ok |
-| windows, linux | `install.sh:771` | Background services of ana still start without a login (linger). | ok |
-| windows, linux | `install.sh:772` | To turn that off: loginctl disable-linger ana | ok |
-| windows, mac, linux | `install.sh:856` | foxleague-agent installer | ok |
-| windows, mac, linux | `install.sh:857` | It sets up local agents that manage FoxLeague teams for you, with a dashboard on this machine. | ok |
-| windows, mac, linux | `install.sh:858` | Nothing is shared with anyone: your wallet words and keys stay in this folder. | ok |
-| windows, mac, linux | `install.sh:872` | 1/7 Node.js and dependencies | ok |
-| windows, mac, linux | `install.sh:880` | 2/7 Your wallet | ok |
-| windows, mac, linux | `install.sh:889` | (empty line) | ok |
-| windows, mac, linux | `install.sh:892` | A new wallet was created. Its recovery words are the ONLY way to get your funds back. | ok |
-| windows, mac, linux | `install.sh:897` | Write them down on paper now. Never type them into a website, a chat or a screenshot. | ok |
-| windows, mac, linux | `install.sh:898` | (empty line) | ok |
-| windows, mac, linux | `install.sh:900` | (empty line) | ok |
-| windows, mac, linux | `install.sh:905` | Type yes when the words are written down: | ok |
-| windows, mac, linux | `install.sh:914` | Good. The words stay in /home/ana/foxleague-agent/.env (readable only by you). / Good. The words stay in /Users/ana/foxleague-agent/.env (readable only by you). | ok |
-| windows, mac, linux | `install.sh:915` | To see them again later: cd /home/ana/foxleague-agent && ./cli.sh backup-words / To see them again later: cd /Users/ana/foxleague-agent && ./cli.sh backup-words | ok |
-| windows, mac, linux | `install.sh:922` | 3/7 Dashboard login | ok |
-| windows, mac, linux | `install.sh:926` | Choose the username and password for the dashboard. | ok |
-| windows, mac, linux | `install.sh:955` | Dashboard port on this machine [8870]: | ok |
-| windows, mac, linux | `install.sh:980` | 4/7 Keys (you can skip any of them now and add it later in the dashboard: Getting started, then Keys) | ok |
-| windows, mac, linux | `install.sh:983` | 1. AI key (Anthropic), needed for the agents to play. About 5 minutes: | ok |
-| windows, mac, linux | `install.sh:984` | a. Sign up or log in:                 https://platform.claude.com | ok |
-| windows, mac, linux | `install.sh:985` | b. Add credit ($10, about two weeks): https://platform.claude.com/settings/billing | ok |
-| windows, mac, linux | `install.sh:986` | c. Set a monthly limit ($60):         https://platform.claude.com/settings/limits | ok |
-| windows, mac, linux | `install.sh:987` | d. Create key (Somewhere else), name foxleague-agent, Expires Never, copy it (once): | ok |
-| windows, mac, linux | `install.sh:988` | https://platform.claude.com/settings/keys | ok |
-| windows, mac, linux | `install.sh:990` | 2. Telegram, optional (a morning summary of every agent, talk to your manager): | ok |
-| windows, mac, linux | `install.sh:997` | 3. CEX top-up, optional (EGLD top-ups from an exchange, each one approved by you on Telegram). | ok |
-| windows, mac, linux | `install.sh:1006` | Nothing you paste is shown on screen. Press Enter at any key to skip it. | ok |
-| windows, mac, linux | `install.sh:1012` | Enter keys now? (y/n) [y]: | ok |
-| windows, mac, linux | `install.sh:1023` | 5/7 Settings | ok |
-| windows, mac, linux | `install.sh:1026` | A new install starts in DRY RUN: the agents plan and simulate, nothing is signed. | ok |
-| windows, mac, linux | `install.sh:1027` | When you are happy, press Go LIVE in the dashboard. This machine still has to allow it: | ok |
-| windows, mac, linux | `install.sh:1029` | Allow this machine to sign real transactions once you press Go LIVE? (y/n) [y]: | ok |
-| windows, mac, linux | `install.sh:1036` | 6/7 PEM files (to log into FoxLeague as your agents' teams and watch them) | ok |
-| windows, mac, linux | `install.sh:1039` | Each new agent you add in the dashboard gets its own pem/agentN.pem automatically. | ok |
-| windows, mac, linux | `install.sh:1052` | 7/7 Background service | ok |
-| windows, mac, linux | `install.sh:1065` | Running. | ok |
-| windows, mac, linux | `install.sh:1069` | Done | ok |
-| windows, mac, linux | `install.sh:1072` | Dashboard     http://localhost:8870   (user: ana) | ok |
-| windows, mac, linux | `install.sh:1073` | Open that address in your browser (in most terminals: hold Ctrl and click it; on a Mac, Cmd). | ok |
-| windows, mac, linux | `install.sh:1074` | Agent 1       erd1gupzwzfxh2lk2gwk7s7lfa9jqtm98h88m6z0dsfg49d8552jlckacd4d5s | ok |
-| windows, mac, linux | `install.sh:1075` | PEM files     /home/ana/foxleague-agent/pem / PEM files     /Users/ana/foxleague-agent/pem | ok |
-| windows, mac, linux | `install.sh:1077` | Next steps | ok |
-| windows, mac, linux | `install.sh:1078` | 1. Open the dashboard. Its Getting started guide walks you through the rest, step by step. | ok |
-| windows, mac, linux | `install.sh:1079` | 2. Send EGLD to agent 1's wallet above (MultiversX network), enough to cover this: | ok |
-| windows, mac, linux | `install.sh:1080` | part of it buys the 5,000 FOXSY registration, 1 stays as the gas reserve, the rest pays the first games. | ok |
-| windows, mac, linux | `install.sh:1095` | Keep your recovery words safe. Anyone with them controls the agent wallets. | ok |
-| windows, mac, linux | `install.sh:1101` | Open the dashboard in your browser now? (y/n) [y]: | ok |
+| windows | `get.ps1:103` | Ready? (Enter means yes, n means no): / Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
+| windows | `get.ps1:881` | Windows 1/6: checking this PC | ok |
+| windows | `get.ps1:885` | 64-bit Windows, build 26100: new enough for WSL 2. | ok |
+| windows | `get.ps1:895` | Windows 2/6: WSL, the part of Windows that runs Linux | ok |
+| windows | `get.ps1:896` | Asking Windows about WSL (this can take a minute). | ok |
+| windows | `get.ps1:898` | WSL 2 is installed. | ok |
+| windows | `get.ps1:954` | Windows 3/6: Ubuntu, the Linux the agent runs in | ok |
+| windows | `get.ps1:973` | Ubuntu is not installed yet. It is downloaded now with Microsoft's own command: wsl --install -d Ubuntu | ok |
+| windows | `get.ps1:976` | - The download can look stuck at 0%. A click into this window pauses it (Windows then selects text): | ok |
+| windows | `get.ps1:977` | press Enter once and it goes on. | ok |
+| windows | `get.ps1:978` | - A window "Welcome to WSL" may open by itself: close it, the agent does not need it. | ok |
+| windows | `get.ps1:979` | Then Ubuntu itself asks you to choose a Linux username and a password (here or in a window of its own). | ok |
+| windows | `get.ps1:980` | - They are new and yours to choose: they are not your Windows login. | ok |
+| windows | `get.ps1:981` | - Nothing shows while you type the password. That is normal. Type it, press Enter, type it again. | ok |
+| windows | `get.ps1:982` | - Remember it: Ubuntu asks for it when a command starts with sudo. This installer never sees it. | ok |
+| windows | `get.ps1:983` | - Ubuntu may also ask "Help improve Ubuntu!" (Y/n/e): either answer is fine for the agent. | ok |
+| windows | `get.ps1:984` | - When Ubuntu then shows its own prompt (a line that ends with $), type  exit  and press Enter | ok |
+| windows | `get.ps1:985` | to come back to this installer. | ok |
+| windows | `get.ps1:989` | Ready? (Enter means yes, n means no): | ok |
+| windows | `get.ps1:992` | When Ubuntu shows a line that ends with $, type  exit  and press Enter to come back here. | ok |
+| windows | `get.ps1:1005` | Ubuntu is installed and has a user of its own. | ok |
+| windows | `get.ps1:1054` | Windows 4/6: Ubuntu's settings (systemd, curl) | ok |
+| windows | `get.ps1:1065` | systemd is already turned on in /etc/wsl.conf. | ok |
+| windows | `get.ps1:1102` | systemd runs in Ubuntu. | ok |
+| windows | `get.ps1:1105` | curl, tar and the certificates for https are there. | ok |
+| windows | `get.ps1:1115` | Windows 5/6: the agent's installer, inside Ubuntu | ok |
+| windows | `get.ps1:1122` | From here on it is the same installer as on Linux, with its own seven steps. Its questions are answered here. | ok |
+| windows | `get.ps1:1149` | Windows 6/6: keeping the agent running | ok |
+| windows | `get.ps1:1159` | WSL stops Ubuntu a short while after its last window closes and does not start it with Windows. | ok |
+| windows | `get.ps1:1167` | So a scheduled task of your Windows user is now there to keep it running: "FoxLeague Agent (WSL)" (started at logon and every 5 minutes). | ok |
+| windows | `get.ps1:1168` | It keeps Ubuntu up while you are logged in to Windows. The agent does not play while the PC is off or asleep. | ok |
+| windows | `get.ps1:1169` | To see the task: Start, Task Scheduler, Task Scheduler Library. To remove it, type: | ok |
+| windows | `get.ps1:1170` | Unregister-ScheduledTask -TaskName 'FoxLeague Agent (WSL)' -Confirm:$false | ok |
+| windows | `get.ps1:1180` | The task is running. | ok |
+| windows | `get.ps1:1191` | Done | ok |
+| windows | `get.ps1:1194` | Dashboard   http://localhost:8870 | ok |
+| windows | `get.ps1:1196` | The agent runs inside Ubuntu, not in Windows itself. | ok |
+| windows | `get.ps1:1197` | Its folder, from Windows Explorer: \\wsl$\Ubuntu\home\ana\foxleague-agent | ok |
+| windows | `get.ps1:1198` | Updates are one click in the dashboard (Update now). | ok |
+| windows | `get.ps1:1199` | The commands the installer listed above are typed inside Ubuntu. To open it: wsl -d Ubuntu --cd ~ | ok |
+| windows | `get.ps1:1243` | Removing what the Windows installer added | ok |
+| windows | `get.ps1:1257` | Removed the scheduled task "FoxLeague Agent (WSL)". That is all this installer added to Windows. | ok |
+| windows | `get.ps1:1261` | Stopped the hidden wsl.exe that the task had started: it kept Ubuntu running. | ok |
+| windows | `get.ps1:1272` | The agent itself runs inside Ubuntu. Your folder and wallet words stay there either way. | ok |
+| windows | `get.ps1:1273` | Also stop the agent and remove its background service in Ubuntu? (Enter means yes, n means no): | ok |
+| windows | `get.ps1:1293` | Running ./install.sh --uninstall in /home/ana/foxleague-agent inside Ubuntu: | ok |
+| windows | `get.ps1:1296` | Done: the agent is stopped and its background service in Ubuntu is removed. | ok |
+| windows | `get.ps1:1329` | WSL, Ubuntu and the line systemd=true in Ubuntu's /etc/wsl.conf are left as they are: | ok |
+| windows | `get.ps1:1330` | other programs may use them. | ok |
+| windows | `get.ps1:1331` | Ubuntu stops a short while after its last window closes. | ok |
+| windows | `get.ps1:1335` | foxleague-agent installer for Windows | ok |
+| windows | `get.ps1:1336` | The agent runs in Ubuntu, a Linux inside Windows (WSL 2). This installer sets that up and then starts the | ok |
+| windows | `get.ps1:1337` | same guided installer as on Linux. It is safe to paste the line again at any time: it goes on where it stopped. | ok |
+| windows, mac, linux | `get.sh:190` | Downloading foxleague-agent 1.0.0 into /home/ana/foxleague-agent / Downloading foxleague-agent 1.0.0 into /Users/ana/foxleague-agent | ok |
+| windows, mac, linux | `get.sh:193` | The download matches the release's checksum. | ok |
+| windows, mac, linux | `get.sh:324` | Starting the installer | ok |
+| windows, mac, linux | `install.sh:239` | Downloading Node.js v22.22.0 (a private copy, nothing is installed system-wide) | ok |
+| windows, mac, linux | `install.sh:274` | Node.js v22.22.0 at /home/ana/foxleague-agent/.node/bin/node / Node.js v22.22.0 at /Users/ana/foxleague-agent/.node/bin/node | ok |
+| windows, mac, linux | `install.sh:778` | Removing the background service | ok |
+| windows, mac, linux | `install.sh:792` | Stopped. Your folder, your wallet words (.env), your data and your PEM files are untouched. | ok |
+| windows, mac, linux | `install.sh:799` | The agent wallets may still hold funds. Keep the recovery words; delete the folder | ok |
+| windows, mac, linux | `install.sh:800` | only when the wallets are empty. | ok |
+| windows, linux | `install.sh:804` | Background services of ana still start without a login (linger). | ok |
+| windows, linux | `install.sh:805` | To turn that off: loginctl disable-linger ana | ok |
+| windows, mac, linux | `install.sh:889` | foxleague-agent installer | ok |
+| windows, mac, linux | `install.sh:890` | It sets up local agents that manage FoxLeague teams for you, with a dashboard on this machine. | ok |
+| windows, mac, linux | `install.sh:891` | Nothing is shared with anyone: your wallet words and keys stay in this folder. | ok |
+| windows, mac, linux | `install.sh:905` | 1/7 Node.js and dependencies | ok |
+| windows, mac, linux | `install.sh:913` | 2/7 Your wallet | ok |
+| windows, mac, linux | `install.sh:922` | (empty line) | ok |
+| windows, mac, linux | `install.sh:925` | A new wallet was created. Its recovery words are the ONLY way to get your funds back. | ok |
+| windows, mac, linux | `install.sh:930` | Write them down on paper now. Never type them into a website, a chat or a screenshot. | ok |
+| windows, mac, linux | `install.sh:931` | (empty line) | ok |
+| windows, mac, linux | `install.sh:933` | (empty line) | ok |
+| windows, mac, linux | `install.sh:938` | Type yes when the words are written down: | ok |
+| windows, mac, linux | `install.sh:947` | Good. The words stay in /home/ana/foxleague-agent/.env (readable only by you). / Good. The words stay in /Users/ana/foxleague-agent/.env (readable only by you). | ok |
+| windows, mac, linux | `install.sh:948` | To see them again later: cd /home/ana/foxleague-agent && ./cli.sh backup-words / To see them again later: cd /Users/ana/foxleague-agent && ./cli.sh backup-words | ok |
+| windows, mac, linux | `install.sh:955` | 3/7 Dashboard login | ok |
+| windows, mac, linux | `install.sh:959` | Choose the username and password for the dashboard. | ok |
+| windows, mac, linux | `install.sh:989` | Dashboard port on this machine [8870]: | ok |
+| windows, mac, linux | `install.sh:1014` | 4/7 Keys (you can skip any of them now and add it later in the dashboard: Getting started, then Keys) | ok |
+| windows, mac, linux | `install.sh:1017` | 1. AI key (Anthropic), needed for the agents to play. About 5 minutes: | ok |
+| windows, mac, linux | `install.sh:1018` | a. Sign up or log in:                 https://platform.claude.com | ok |
+| windows, mac, linux | `install.sh:1019` | b. Add credit ($10, about two weeks): https://platform.claude.com/settings/billing | ok |
+| windows, mac, linux | `install.sh:1020` | c. Set a monthly limit ($60):         https://platform.claude.com/settings/limits | ok |
+| windows, mac, linux | `install.sh:1021` | d. Create key (Somewhere else), name foxleague-agent, Expires Never, copy it (once): | ok |
+| windows, mac, linux | `install.sh:1022` | https://platform.claude.com/settings/keys | ok |
+| windows, mac, linux | `install.sh:1024` | 2. Telegram, optional (a morning summary of every agent, talk to your manager): | ok |
+| windows, mac, linux | `install.sh:1031` | 3. CEX top-up, optional (EGLD top-ups from an exchange, each one approved by you on Telegram). | ok |
+| windows, mac, linux | `install.sh:1040` | Nothing you paste is shown on screen. Press Enter at any key to skip it. | ok |
+| windows, mac, linux | `install.sh:1046` | Enter keys now? (y/n) [y]: | ok |
+| windows, mac, linux | `install.sh:1057` | 5/7 Settings | ok |
+| windows, mac, linux | `install.sh:1060` | A new install starts in DRY RUN: the agents plan and simulate, nothing is signed. | ok |
+| windows, mac, linux | `install.sh:1061` | When you are happy, press Go LIVE in the dashboard. This machine still has to allow it: | ok |
+| windows, mac, linux | `install.sh:1063` | Allow this machine to sign real transactions once you press Go LIVE? (y/n) [y]: | ok |
+| windows, mac, linux | `install.sh:1070` | 6/7 PEM files (to log into FoxLeague as your agents' teams and watch them) | ok |
+| windows, mac, linux | `install.sh:1073` | Each new agent you add in the dashboard gets its own pem/agentN.pem automatically. | ok |
+| windows, mac, linux | `install.sh:1086` | 7/7 Background service | ok |
+| windows, mac, linux | `install.sh:1101` | Running. | ok |
+| windows, mac, linux | `install.sh:1111` | Done | ok |
+| windows, mac, linux | `install.sh:1114` | Dashboard     http://localhost:8870   (user: ana) | ok |
+| windows, mac, linux | `install.sh:1115` | Open that address in your browser (in most terminals: hold Ctrl and click it; on a Mac, Cmd). | ok |
+| windows, mac, linux | `install.sh:1116` | Agent 1       erd1gupzwzfxh2lk2gwk7s7lfa9jqtm98h88m6z0dsfg49d8552jlckacd4d5s | ok |
+| windows, mac, linux | `install.sh:1117` | PEM files     /home/ana/foxleague-agent/pem / PEM files     /Users/ana/foxleague-agent/pem | ok |
+| windows, mac, linux | `install.sh:1119` | Next steps | ok |
+| windows, mac, linux | `install.sh:1120` | 1. Open the dashboard. Its Getting started guide walks you through the rest, step by step. | ok |
+| windows, mac, linux | `install.sh:1121` | 2. Send EGLD to agent 1's wallet above (MultiversX network), enough to cover this: | ok |
+| windows, mac, linux | `install.sh:1122` | part of it buys the 5,000 FOXSY registration, 1 stays as the gas reserve, the rest pays the first games. | ok |
+| windows, mac, linux | `install.sh:1137` | Keep your recovery words safe. Anyone with them controls the agent wallets. | ok |
+| windows, mac, linux | `install.sh:1152` | Open the dashboard in your browser now? (y/n) [y]: | ok |
 | linux | `site/src/content/docs/start/install-linux.mdx:37` | curl -fsSL https://raw.githubusercontent.com/foxsyai/foxleague-agent/main/get.sh \| bash | ok |
 | linux | `site/src/content/docs/start/install-linux.mdx:136` | cd ~/foxleague-agent | ok |
 | linux | `site/src/content/docs/start/install-linux.mdx:137` | ./install.sh --uninstall | ok |

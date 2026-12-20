@@ -78,7 +78,8 @@ rarity and the cost of building the card.
 **Never above the market.** The agent sees the market price of each rarity, worked out from what cards really sold
 for on FoxLeague (the median of each trading day's median price over the last 30 days (60 or 90 days when fewer
 than 5 days traded; with too few sales even then the agent sees no market price), so one day of cheap sales counts
-once) and aims below it: it bids the reserve or the smallest raise that wins. Your limits per rarity are the
+once; two wallets that trade with each other count once for a rarity, their newest sale, so a few sales between them
+cannot set the price) and aims below it: it bids the reserve or the smallest raise that wins. Your limits per rarity are the
 most it may pay. A card is three of the rarity below fused, so by default each limit is three times the one below plus
 5 percent, counted from a Common at 525 (a pack card's 500 plus 5 percent) and rounded: 1,650 for an Uncommon,
 5,200 for a Rare, 16,400 for an Epic and 51,700 for a Legendary. The limit for a Common itself is 500 FOXSY (a pack

@@ -51,9 +51,19 @@ export const SHOP_FINAL = /already processed|refunded|cannot be used/i
 export const ORGANIZER_HASH_ANSWER = /^(?:Transaction already processed|This payment |This transaction was already used|Our support team is handling this payment|Organizer payments are not in force|Transaction paid |Payment \()/i
 export const CREATE_STILL_PENDING = /^On-chain tournament creation could not be confirmed yet/i
 
-/** A final answer for a seat's hash: seated, used, refunded, or the tournament closed (a paid entry is refunded). */
+/**
+ * FoxLeague's answer to a wallet that holds the seat (tournaments.rs join_seated_before_status), at the start of its
+ * refusal: a join refusal can quote another player's title, so the same words inside it are no seat (audit 2026-12-20, SEC-11).
+ */
+export const JOIN_SEATED = /^You are already in this tournament\b/i
+
+/**
+ * A final answer for a seat's hash: seated, used, refunded, or the tournament closed (a paid entry is refunded). Read
+ * only at the start of FoxLeague's own answers (docs/FOXLEAGUE-INTEGRATION.md 10.4): a refusal can quote another
+ * player's title, and a word inside it is no answer about the payment (audit 2026-12-20, SEC-12).
+ */
 // "Do NOT pay again" is not final: the entry is verified but the seat not recorded yet (tournaments.rs; OPEN-6).
-const JOIN_FINAL = /already|refunded|not open for registration/i
+const JOIN_FINAL = /^(?:You are already in this tournament|You already have an active 1v1|Tournament is not open for registration|Transaction was rejected on chain .*refunded|This entry payment was (?:already used|refunded))/i
 
 /**
  * "Registration deadline has passed": final too, but only as the answer to the ask that carried the payment's hash.
@@ -63,7 +73,7 @@ const JOIN_FINAL = /already|refunded|not open for registration/i
  * un-pass, so the seat is settled; the ledger row keeps counting until the refund checks see the entry gone
  * (audit 2026-11-11, EDGE-5).
  */
-const JOIN_DEADLINE_PASSED = /deadline has passed/i
+const JOIN_DEADLINE_PASSED = /^Registration deadline has passed/i
 
 /** A shop purchase as the executor keeps it with its payment (the pending row's payload). */
 export interface ShopOrder { product: string; player_nonces?: number[]; quantity?: number }

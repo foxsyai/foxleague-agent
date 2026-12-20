@@ -2,12 +2,15 @@
 // the terminal log or a chat), and checks that each key is what the README requires.
 
 import { createHmac } from 'node:crypto'
-import { chmodSync, closeSync, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { chmodSync, existsSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { whitelisted } from '../cex/binance.ts'
 import { DEFAULT_AI } from '../store/settings.ts'
 import { aiClient, keyGap, redactKeys } from '../strategist/providers.ts'
 import { MODELS, providerOf } from '../strategist/strategist.ts'
+import { linkTarget, rewriteInPlace, writeNewDurably, type EnvWriteIo } from '../util/env-file.ts'
+
+export type { EnvWriteIo }
 
 /** Reads one line from an interactive terminal without echoing it. */
 export function promptHidden(question: string): Promise<string> {
@@ -42,33 +45,14 @@ export function promptHidden(question: string): Promise<string> {
   })
 }
 
-/** The write that puts new content into an open env file and the mode change after it (a test passes failing ones). */
-export interface EnvWriteIo {
-  write?: (fd: number, data: Buffer) => void
-  chmod?: (path: string, mode: number) => void
-}
-
-/** Writes all of `data` from the start of the file. */
-function writeAll(fd: number, data: Buffer): void {
-  for (let done = 0; done < data.length; ) done += writeSync(fd, data, done, data.length - done, done)
-}
-
-/** A new file (mode 600, never over an existing one), its content synced to disk before it returns. */
-function writeNewDurably(path: string, data: Buffer): void {
-  const fd = openSync(path, 'wx', 0o600)
-  try {
-    writeAll(fd, data)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
-}
 
 /**
  * Sets KEY=value lines in an env file (mode 600), replacing existing ones. `backupDir` (the data directory) holds the
- * copy of the old file while it is rewritten in place, when its own directory refuses a new file.
+ * copy of the old file while it is rewritten in place, when its own directory refuses a new file. An env file that is
+ * a link stays one: the file it names is written, also one not made yet, as setup writes the words (R1220M-1).
  */
-export function setEnvValues(file: string, values: Record<string, string>, backupDir = resolve(process.env.AGENT_DATA_DIR ?? 'data'), io: EnvWriteIo = {}): void {
+export function setEnvValues(envFile: string, values: Record<string, string>, backupDir = resolve(process.env.AGENT_DATA_DIR ?? 'data'), io: EnvWriteIo = {}): void {
+  const file = linkTarget(envFile)
   let text = existsSync(file) ? readFileSync(file, 'utf8') : ''
   for (const [k, v] of Object.entries(values)) {
     if (!/^[A-Z0-9_]+$/.test(k)) throw new Error(`bad key ${k}`)
@@ -99,72 +83,6 @@ export function setEnvValues(file: string, values: Record<string, string>, backu
   renameSync(tmp, file)
 }
 
-/**
- * Rewrites the env file where it is. It is opened for writing first, so a file this user may read but not write
- * fails before anything is copied. A rewrite in place can be cut short (a full disk, a power cut), so the current
- * content is then copied to <backupDir>/env.backup (mode 600) and synced; the new content is written over the old,
- * cut to its length and synced. A failure names the backup. The backup is removed as soon as the new content is on
- * disk (a mode change that fails afterwards does not keep it), so the recovery words stay in one place, and one left
- * by an earlier failure stops the next try: a damaged env file never overwrites the good copy.
- */
-function rewriteInPlace(file: string, data: Buffer, backupDir: string, io: EnvWriteIo): void {
-  const backup = join(backupDir, 'env.backup')
-  if (existsSync(backup)) throw new Error(`${backup} holds the env file from an earlier rewrite that failed: compare it with ${file}, restore it if ${file} is damaged, delete it and try again`)
-  let fd: number
-  try {
-    fd = openSync(file, 'r+')
-  } catch (err) {
-    throw new Error(`could not open ${file} for writing (${err instanceof Error ? err.message : String(err)}); ${file} was not changed`, { cause: err })
-  }
-  try {
-    try {
-      mkdirSync(backupDir, { recursive: true, mode: 0o700 })
-      writeNewDurably(backup, readFileSync(file))
-      syncDirectory(backupDir)
-    } catch (err) {
-      try {
-        rmSync(backup, { force: true })
-      } catch {
-        // nothing to remove
-      }
-      throw new Error(`could not back up ${file} to ${backup} before rewriting it (${err instanceof Error ? err.message : String(err)}); ${file} was not changed`, { cause: err })
-    }
-    try {
-      ;(io.write ?? writeAll)(fd, data)
-      ftruncateSync(fd, data.length)
-      fsyncSync(fd)
-    } catch (err) {
-      throw new Error(`could not rewrite ${file} (${err instanceof Error ? err.message : String(err)}); its previous content is in ${backup}`, { cause: err })
-    }
-  } finally {
-    closeSync(fd)
-  }
-  // The new content is on disk: the copy goes now, whatever happens to the mode below.
-  try {
-    rmSync(backup)
-  } catch (err) {
-    // The new file is saved; the copy only blocks the next rewrite until it is deleted (the error then says so).
-    console.error(`saved ${file}, but could not delete ${backup} (${err instanceof Error ? err.message : String(err)}): delete it yourself`)
-  }
-  try {
-    ;(io.chmod ?? chmodSync)(file, 0o600)
-  } catch (err) {
-    throw new Error(`saved ${file}, but could not set its mode to 600 (${err instanceof Error ? err.message : String(err)}): run chmod 600 ${file}`, { cause: err })
-  }
-}
-
-/** Makes a new file's name durable too (a directory fsync); a platform that cannot do it has nothing to sync. */
-function syncDirectory(dir: string): void {
-  let fd: number | undefined
-  try {
-    fd = openSync(dir, 'r')
-    fsyncSync(fd)
-  } catch {
-    // not supported here
-  } finally {
-    if (fd !== undefined) closeSync(fd)
-  }
-}
 
 // ---- checks ----
 
@@ -205,6 +123,9 @@ const TELEGRAM_CLOCK_SLACK_S = 60
 /** The service's own reader, started once the chat is linked, still acts on messages this old (telegram.ts, startPolling). */
 const READER_LOOKS_BACK_S = 300
 
+/** The messages one link has read so far, by update id. */
+export type LinkMessages = Map<number, { id: string; who: string; text: string }>
+
 /**
  * The private chats that wrote to the Telegram bot since the link was started (`sinceMs`), every waiting message
  * read, not only the first few: Telegram lists the earliest waiting updates first, so 20 earlier lines from anyone
@@ -215,10 +136,13 @@ const READER_LOOKS_BACK_S = 300
  * offset moves only when more updates wait behind a full page, and then only as far as the first message the
  * service's own reader could still act on (a full page of such messages, a flood, is passed whole). The end of the
  * queue is never confirmed: the owner's code and the commands sent after it wait for that reader.
+ *
+ * What was read stays in `seen`, which the caller keeps for as long as the link: a look that fails on a later page or
+ * at the page limit still fails (who else sent the code is not known then), and the next one goes on from there with
+ * the code already read (SEC-45).
  */
-export async function telegramRecentChats(token: string, sinceMs: number): Promise<{ id: string; who: string; text: string }[]> {
+export async function telegramRecentChats(token: string, sinceMs: number, seen: LinkMessages = new Map()): Promise<{ id: string; who: string; text: string }[]> {
   const startedS = Math.floor(sinceMs / 1000)
-  const seen = new Map<number, { id: string; who: string; text: string }>()
   let offset: number | undefined
   for (let page = 0; page < TELEGRAM_MAX_PAGES; page++) {
     const r = (await (await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=${TELEGRAM_PAGE}${offset === undefined ? '' : `&offset=${offset}`}`, { signal: AbortSignal.timeout(15_000) })).json()) as {
@@ -238,17 +162,33 @@ export async function telegramRecentChats(token: string, sinceMs: number): Promi
     const keep = list.find(u => typeof u.message?.date === 'number' && u.message.date >= startedS - READER_LOOKS_BACK_S)
     offset = keep && keep !== list[0] ? keep.update_id : list.at(-1)!.update_id + 1
   }
-  throw new Error('too many messages wait at your agent\'s Telegram account to read them in one go: send the 6 digits again, then try once more')
+  throw new Error('too many messages wait at your agent\'s Telegram account to read them in one go: what was read is kept, so only press I sent it again')
 }
+
+/** A chat may send this many different wrong codes in one link: more than a person mistypes, nothing for a guesser (900,000 codes). */
+const WRONG_CODES = 5
 
 /**
  * The owner's chat: the private chat that sent the one-time setup code. Anyone can find and message a
  * new Telegram bot, so "the only chat that wrote" could be a stranger's; a code only the owner saw cannot.
- * Null when no chat, or more than one, sent it.
+ * Null when no chat, or more than one, sent it. A chat that sent more than WRONG_CODES other six-digit codes was
+ * guessing: it is left out, so its hit neither links it nor stands in the owner's way (SEC-46).
  */
 export function pickOwnerChat(chats: { id: string; text: string; who?: string }[], code: string): string | null {
-  const ids = new Set(chats.filter(c => c.text.trim() === code).map(c => c.id))
+  const wrong = new Map<string, Set<string>>()
+  for (const { id, text } of chats) {
+    const tried = text.trim()
+    if (tried !== code && /^\d{6}$/.test(tried)) wrong.set(id, (wrong.get(id) ?? new Set()).add(tried))
+  }
+  const ids = new Set(chats.filter(c => c.text.trim() === code && (wrong.get(c.id)?.size ?? 0) <= WRONG_CODES).map(c => c.id))
   return ids.size === 1 ? [...ids][0]! : null
+}
+
+/** The command line's look for the owner's chat: one that fails is made again, at most three in all, with what it had read. */
+export async function findOwnerChat(token: string, sinceMs: number, code: string): Promise<string | null> {
+  const seen: LinkMessages = new Map()
+  const look = async () => pickOwnerChat(await telegramRecentChats(token, sinceMs, seen), code)
+  return look().catch(look).catch(look)
 }
 
 export async function telegramSend(token: string, chatId: string, text: string): Promise<void> {

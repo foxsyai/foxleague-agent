@@ -7,27 +7,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { generateMnemonicInto } from '../../src/wallet/wallet.ts'
-import { LOGIN_LINES, REPO, freshInstall, guided, tmp } from './install-helpers.ts'
+import { LOGIN_LINES, REPO, freshInstall, guided, privateNode, tmp } from './install-helpers.ts'
 
 test('FRESH-12: the installer goes on when the key step fails, and says where the keys can be added', { timeout: 120_000 }, async () => {
   const i = freshInstall()
   // The install's Node.js with a `configure` that ends as it did on a refused Telegram token.
-  writeFileSync(
-    join(i.root, '.node', 'bin', 'node'),
-    [
-      '#!/usr/bin/env bash',
-      'for a in "$@"; do',
-      `  if [ "$a" = backup-words ]; then echo shown >> ${JSON.stringify(i.shownLog)}; echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi`,
-      '  if [ "$a" = configure ]; then echo "Telegram token rejected: Unauthorized" >&2; exit 1; fi',
-      'done',
-      `exec ${JSON.stringify(process.execPath)} "$@"`,
-      '',
-    ].join('\n'),
-  )
-  chmodSync(join(i.root, '.node', 'bin', 'node'), 0o755)
+  privateNode(join(i.root, '.node', 'bin'), [
+    'for a in "$@"; do',
+    `  if [ "$a" = backup-words ]; then echo shown >> ${JSON.stringify(i.shownLog)}; echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi`,
+    '  if [ "$a" = configure ]; then echo "Telegram token rejected: Unauthorized" >&2; exit 1; fi',
+    'done',
+  ])
   writeFileSync(join(i.root, '.env'), LOGIN_LINES, { mode: 0o600 })
   // yes, keep the login, the port, Enter keys now: y, the live permission.
   const r = await guided(i, ['yes', '', '18997', 'y', 'n'])

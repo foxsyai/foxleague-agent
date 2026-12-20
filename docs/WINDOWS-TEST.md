@@ -133,9 +133,18 @@ cd ([Environment]::GetFolderPath('Desktop')); curl.exe -fsSLo lines.txt http://<
 Every other line is in `lines.txt`. The install itself, in that folder:
 
 ```powershell
-$env:FOXAGENT_GET_URL = 'http://<laptop address>:8765/get.sh'
-$env:FOXAGENT_RELEASES = 'http://<laptop address>:8765'
+$env:FOXAGENT_GET_URL = 'http://127.0.0.1:8765/get.sh'
+$env:FOXAGENT_RELEASES = 'http://127.0.0.1:8765'
 Get-Content -Raw .\get.ps1 | iex
+```
+
+`get.ps1` takes plain http only from this computer itself (SEC-57). Both addresses are read inside Ubuntu, so a relay
+there passes `127.0.0.1:8765` on to the laptop. It runs in a second PowerShell window, inside Ubuntu
+(`wsl -d Ubuntu --cd ~`), until the install is done. A PC without Ubuntu stops at "Windows 5/6" the first time (curl
+could not connect): start the relay then and paste the lines again.
+
+```sh
+python3 -c "import http.server as h,urllib.request as u;f=lambda s:(lambda b:(s.send_response(200),s.end_headers(),s.wfile.write(b)))(u.urlopen('http://<laptop address>:8765'+s.path).read());h.HTTPServer(('127.0.0.1',8765),type('R',(h.BaseHTTPRequestHandler,),{'do_GET':f})).serve_forever()"
 ```
 
 That is the pasted line with the file read from disk. The uninstall line is

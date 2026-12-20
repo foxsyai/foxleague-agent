@@ -14,6 +14,13 @@ import { createHash } from 'node:crypto'
 export const MAX_KEY = 120
 /** The most key paths kept: a settings answer with more is not judged at all. */
 export const MAX_KEYS = 2000
+/**
+ * The most characters one fingerprint may write out, the path of every key and value counted before it is built: a path
+ * is written again for everything under it, so one key of megabytes over 2,000 more wrote gigabytes (audit 2026-12-20,
+ * SEC-23). A settings answer past it is not judged, like one with more than MAX_KEYS. Real settings write about 6,000;
+ * MAX_KEYS keys with the longest path named write about 500,000.
+ */
+export const MAX_WRITTEN = 1_000_000
 /** How deep the walk goes; a deeper setting counts by its parent's key. */
 export const MAX_DEPTH = 6
 /** The most keys or pages a line names; the rest are counted. */
@@ -60,7 +67,7 @@ export interface ConfigPrint {
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
-/** The fingerprint of a settings answer; null for one that is not an object or is larger than MAX_KEYS. */
+/** The fingerprint of a settings answer; null for one that is not an object or is larger than MAX_KEYS or MAX_WRITTEN. */
 export function configPrint(config: unknown): ConfigPrint | null {
   if (!isObject(config)) return null
   const named = new Set<string>()
@@ -68,25 +75,32 @@ export function configPrint(config: unknown): ConfigPrint | null {
   const values: string[] = []
   let odd = 0
   let nodes = 0
+  let written = 0
+  /** Counts `chars` about to be written out: false once the whole fingerprint is past MAX_WRITTEN. */
+  const spend = (chars: number): boolean => (written += chars) <= MAX_WRITTEN
+  /** A value as written under its path; a text is counted before it is quoted. */
+  const value = (path: string, v: unknown): boolean => {
+    if (!spend(path.length + 1 + (typeof v === 'string' ? v.length : 0))) return false
+    values.push(`${path}=${JSON.stringify(v ?? null)}`)
+    return true
+  }
   const walk = (v: unknown, path: string, raw: string, shaped: boolean, depth: number): boolean => {
     if (++nodes > MAX_KEYS * 8) return false
     if (Array.isArray(v)) {
       for (let i = 0; i < v.length; i++) {
         const x = v[i]
         if (isObject(x) || Array.isArray(x)) {
-          if (!walk(x, `${path}[]`, `${raw}[]`, shaped, depth)) return false
-        } else values.push(`${raw}[${i}]=${JSON.stringify(x ?? null)}`)
+          if (!spend(raw.length + 2) || !walk(x, `${path}[]`, `${raw}[]`, shaped, depth)) return false
+        } else if (!value(`${raw}[${i}]`, x)) return false
       }
       return true
     }
-    if (!isObject(v)) {
-      values.push(`${raw}=${JSON.stringify(v ?? null)}`)
-      return true
-    }
+    if (!isObject(v)) return value(raw, v)
     if (depth >= MAX_DEPTH) return true
     for (const [k, x] of Object.entries(v)) {
       const ok = shaped && KEY.test(k)
       if (!KEY.test(k)) odd++
+      if (!spend(raw.length + k.length + 3)) return false
       const p = path ? `${path}.${k}` : k
       const r = raw ? `${raw}.${JSON.stringify(k)}` : JSON.stringify(k)
       all.add(r)

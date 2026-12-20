@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Mnemonic } from '@multiversx/sdk-core'
-import { LOGIN_LINES, REPO, answers, pack, realTree, sh, stubs, tmp } from '../audit-1111/install-helpers.ts'
+import { LOGIN_LINES, REPO, answers, pack, privateNode, realTree, sh, stubs, tmp } from '../audit-1111/install-helpers.ts'
 
 /** The file a unit starts: its ExecStart's last argument. */
 function started(unit: string): string {
@@ -31,7 +31,7 @@ test('R2I-9: ./install.sh --no-service over an older install leaves its backgrou
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'foxleague-agent', version: '0.11.0' }, null, 2))
   writeFileSync(join(dir, 'src', 'service.ts'), '// the old code\n')
   writeFileSync(join(dir, '.env'), `AGENT_MNEMONIC="${Mnemonic.generate().getWords().join(' ')}"\n${LOGIN_LINES}`, { mode: 0o600 })
-  writeFileSync(join(dir, '.node', 'bin', 'node'), ['#!/usr/bin/env bash', 'for a in "$@"; do if [ "$a" = backup-words ]; then echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done', `exec ${JSON.stringify(process.execPath)} "$@"`, ''].join('\n'), { mode: 0o755 })
+  privateNode(join(dir, '.node', 'bin'), ['for a in "$@"; do if [ "$a" = backup-words ]; then echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done'])
   writeFileSync(join(dir, '.node', 'bin', 'npm'), readFileSync(join(s.dir, 'npm')), { mode: 0o755 })
   const unit = join(home, '.config', 'systemd', 'user', 'foxleague-agent.service')
   mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true })
@@ -63,7 +63,7 @@ test('R2I-9 control: ./install.sh --no-service over an older install without its
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'foxleague-agent', version: '0.11.0' }, null, 2))
   writeFileSync(join(dir, 'src', 'service.ts'), '// the old code\n')
   writeFileSync(join(dir, '.env'), `AGENT_MNEMONIC="${Mnemonic.generate().getWords().join(' ')}"\n${LOGIN_LINES}`, { mode: 0o600 })
-  writeFileSync(join(dir, '.node', 'bin', 'node'), ['#!/usr/bin/env bash', 'for a in "$@"; do if [ "$a" = backup-words ]; then echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done', `exec ${JSON.stringify(process.execPath)} "$@"`, ''].join('\n'), { mode: 0o755 })
+  privateNode(join(dir, '.node', 'bin'), ['for a in "$@"; do if [ "$a" = backup-words ]; then echo " 1. (the recovery words, shown by the stand-in)"; exit 0; fi; done'])
   writeFileSync(join(dir, '.node', 'bin', 'npm'), readFileSync(join(s.dir, 'npm')), { mode: 0o755 })
   const env = { HOME: home, USER: 'tester', PATH: `${s.dir}:${process.env.PATH}` }
   const get = await sh(join(REPO, 'get.sh'), [], { ...env, FOXAGENT_SOURCE: pack(realTree(tmp(), '3.2.0')), FOXAGENT_NO_RUN: '1' })

@@ -67,7 +67,8 @@ the normal tick).
   platform time slot, sized from what recently filled. It names the start to the minute, 2 hours to 30 days ahead, so a
   narrow gap in a busy calendar can still hold a small tournament; a tournament it creates by itself starts at least 3
   days ahead, so teams have days to see it and join before it closes (2 hours stay for one you ask for). It reads the free starts from FoxLeague's own
-  calendar. Each of your agents is offered a start of its own, so two of them do not plan the same minute. Only starts
+  calendar. Its title is in Latin letters (accents are fine): one with letters of another alphabet is refused, as is one
+  that imitates FoxLeague or its staff. Each of your agents is offered a start of its own, so two of them do not plan the same minute. Only starts
   its squad can carry are offered: while the squad still owes matches to another tournament, such as Champions
   FoxLeague, the starts that would wear it out are skipped and the agent is told why. While a Champions FoxLeague
   edition it plays in is under way, it creates no tournament and is offered no start until the edition is over. It is
@@ -116,7 +117,10 @@ the normal tick).
   needs competitive matches it cannot get from a targeted challenge, a tournament or ranked. Then FoxLeague itself keeps every stronger team out. The agent may post one at any of your amounts and as
   often as FoxLeague's one active 1v1 allows; since that rating ignores condition, it waits while a fresh team at the
   top would be more than 10 percent stronger than your starting eleven at today's condition. While one waits for a
-  taker it plays no ranked game, trains no starter and sets no eleven that would break that. And it may take an open challenge another team posted. It can leave its
+  taker it plays no ranked game, trains no starter and sets no eleven that would break that. While a targeted 1v1 of its
+  own waits (until it is played or expires), a ranked start, training a starter or a weaker eleven must keep its win
+  chance against that rival at 55 percent or more and the rival's eleven at most 10 percent stronger, read again at that
+  moment. And it may take an open challenge another team posted. It can leave its
   own unaccepted challenge when a better one appears.
 - **Match preparation**: about an hour before each match session locks (inside its active hours), it syncs if the gains matter, sets the
   formation and lineup for that opponent (from the formations it played last and how strong its eleven is next to ours) and recovers condition only for key starters in a match that matters.

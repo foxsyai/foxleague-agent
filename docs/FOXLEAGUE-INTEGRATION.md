@@ -215,6 +215,8 @@ while one of them has no block for more than 60 s (100 rounds), while one cannot
 60 s ahead of the computer's clock, and says so ("the MultiversX network has produced no block since ... : nothing is
 signed, the next plan tries again"). The check runs in the executor before anything is booked or prepared (a dry run
 too) and once more right before each signature (`send`, the registration relay), where a refusal releases the booking.
+The kill switch, a pause, the agent's removal, Back to dry run and a stop of the service are read there too, right before
+each signature (`stopReason`, SEC-10).
 Right before a signature a status that could not be read is asked once more after 5 s (`HALT_REREAD_MS`, R80A-1): the
 seat of a created tournament is signed up to a minute after its organizer payment; one gateway blip there left the
 tournament without its seat. Never more than once and never for a block that is too old (a halt). An action that signs nothing (lineups, training, a casual game, a free seat) does not wait on the chain. FoxLeague's
@@ -353,6 +355,7 @@ Public (`backend/src/routes/leaderboard.rs:17`, `:437-477`). Returns `UserPublic
 | `team_name`, `badge` | **`team_name` null means not registered** (`frontend/src/App.tsx:304-313`) |
 | `verified`, `tournament_wins`, `active_title`, `player_count` | Checkmark, titles, roster size |
 | `is_developer`, `developer_team_name` | Developer-mode team, if any |
+| `best_xi_ovr` | The team's best XI OVR, one decimal (the average OVR of its best eleven, chosen from every card it owns, listed ones too); null when FoxLeague's own read of it failed (`leaderboard.rs:677` at 157c5e2af). The agent reads a rival's strength never under it (`rivalStrength` in `src/foxleague/api.ts`, SEC-1); null leaves the roster alone |
 
 Errors: `User not found` (no login yet), `DB error`.
 
@@ -418,6 +421,13 @@ There is no player-facing balance route; the web app reads the chain directly
 | FOXSY | `GET {gateway}/address/{addr}/esdt/FOXSY-5d5f3e` then `data.tokenData.balance` | `GET {api}/accounts/{addr}/tokens/FOXSY-5d5f3e` then `balance` (404 "not found" means 0) |
 | EGLD and nonce | `GET {gateway}/address/{addr}` then `data.account.balance` / `.nonce` | `GET {api}/accounts/{addr}` |
 | Player NFTs (how the backend reads them) | `GET {gateway}/address/{addr}/esdt`, keys starting with `FXLP-6f28e5-` (`backend/src/chain.rs:5954`) | `GET {api}/accounts/{addr}/nfts?collection=FXLP-6f28e5&size=10000` (`backend/src/chain.rs:6124`) |
+
+The agent reads FOXSY and WEGLD by their token from the gateway (`Chain.esdts`, SEC-22): a token the wallet does not hold
+answers `"balance": "0"` (MultiversX `mx-chain-vm-common-go`, `esdtDataStorage.go`). An answer without a whole
+number is a failed read, never zero. The cards are read by their collection,
+`GET {api}/accounts/{addr}/nfts?collections=FXLP-6f28e5&size=10000&fields=identifier,nonce,balance`. They come from the
+gateway's whole list when the API does not give them all. No balance comes from that list: anyone can send the wallet
+tokens and a list of more than 8 MB is not read.
 
 Both tokens have 18 decimals. The web app flags "low EGLD" under 0.01 EGLD
 (`chainBalance.ts:22-23`, `:204-206`). It polls the header balance every 20 s and after every spend
@@ -674,6 +684,10 @@ itself is public.
    clamped 10..300) (`xexchangeSwap.ts:38-40`, `:154-167`; `backend/src/routes/config.rs:840-853`).
 5. Refuse when the quote is more than 5 percent above spot from `getReservesAndTotalSupply`
    (`xexchangeSwap.ts:186-189`). The pair fee is 0.3 percent (`xexchangeSwap.ts:65-67`).
+   The agent also refuses a swap that pays more than 15 percent over the median FOXSY price it has seen in the last two
+   days (`executor.ts`, `overUsualPrice`, since 2026-12-20): the spot price of a pool pushed up a moment before is no
+   reference. When it saw no price in those two days, the last price it saw counts, however old (R1220A-2). An agent
+   that has seen no price yet makes its first swap within the swap allowances alone.
 6. Re-quote right before signing and abort if the fresh `amountIn > maxIn`
    (`frontend/src/components/FoxsySwapModal.tsx:332-351`).
 
@@ -781,9 +795,17 @@ Response (`sync.rs:80-102`, `:697-706`):
   The game server signs `sc_address || collection || caller pubkey || timestamp || (nonce || attributes)*`
   with ed25519 (`sync.rs:543-590`); the contract rebuilds and checks it
   (`contracts/foxleague-players/src/player_nft.rs:1672-1702`). Do not modify the payload.
+  Every byte of it is paid at the full gas price, so the agent signs it only when each part fits its place above and
+  nothing follows the last card's attributes (`src/executor/tx.ts` `syncTx`, SEC-20): numbers of at most 16 bytes, a
+  timestamp of at most 8 bytes, a 64-byte signature, then at most one nonce (8 bytes) and attributes for each card sent,
+  the attributes hex of at most 500 bytes (their length is not documented; FoxLeague's test card takes 41, so this is an assumed margin). The
+  payload is prepared again right before the signature: one that costs more network fee than the first, the one booked,
+  is not signed and the next plan tries again.
 - `gas_limit` = 15,000,000 + 3,000,000 per card, capped at 600,000,000 (`sync.rs:36-38`, `:655`).
 - `wait_seconds` (0 to 8): sleep this long before signing, so a card received moments ago has
   propagated across shards (`sync.rs:40-56`, `:658-693`).
+- The agent asks twice: once for its checks (the rules, the caps, the EGLD for the fee, the booking) and once right before
+  it signs. The second payload is signed only when it pays no more FOXSY and no higher network fee than the first (SEC-17).
 
 Refusals: `Wallet address mismatch`, `Chain is temporarily unavailable. Please retry shortly.`,
 `Stat sync is temporarily disabled: the chain and the contract disagree about time. Your stats are safe and nothing was charged. Please try again later.`,
@@ -1049,7 +1071,7 @@ Silver top is `min(silver_max, gold_min - 1)` = 4,999, although `silver_max` is 
 | Route | Auth | What | Source |
 |---|---|---|---|
 | `GET /api/tournaments?status=&format=&tier=&kind=` | public | `Tournament[]`, featured first then newest start, at most 500, no paging. `kind=standard` (more than 2 teams) or `kind=challenge` (1v1) | `tournaments.rs:615-631`, `:1143-1464` |
-| `GET /api/tournaments/{id}[?wallet_address=]` | public | `{tournament, participants[], rounds[], matches[], standings?, whitelist[], user_can_join_private?, user_is_participant?, ...}`; `matches` are reveal-gated | `tournaments.rs:1494-1788`; `backend/src/tournament_models.rs:389-465` |
+| `GET /api/tournaments/{id}[?wallet_address=]` | public | `{tournament, participants[], rounds[], matches[], standings?, whitelist[], user_can_join_private?, user_is_participant?, ...}`; `matches` are reveal-gated. A tournament FoxLeague does not have answers HTTP 200 with `success: false`, error `Tournament not found` (`get_tournament`, not a 404); a stranger gets the same answer for a row still hidden (create-and-join), which only its creator sees, so the agent reads that answer as "deleted" only for its own challenge with its own session (R1220A-5) | `tournaments.rs:1494-1788`; `backend/src/tournament_models.rs:389-465` |
 | `GET /api/tournaments/{id}/lobby` | public | seated teams with the formation and OVR of their join snapshot | `tournaments.rs:5687-5799` |
 | `GET /api/tournaments/{id}/standings` | public | `TournamentStanding[]` (played, won, drawn, lost, goals, points), revealed matches only | `tournaments.rs:5822`, `:5994-6018` |
 | `GET /api/tournaments/{id}/entry-status` | auth | `{is_participant, has_escrow, entry_amount (atomic string), joinable}` | `tournaments.rs:6025-6089` |
@@ -1213,6 +1235,11 @@ same request when you sent a hash and are not seated (`tournaments.rs:314-445`):
 | 1v1: not busy with a tournament (R). Busy: from 1 h before one of your own unrevealed matches until its broadcast ends (no other end); in `groups_knockout` every team of a group from 1 h before the group's last kickoff until every group match has ended; in `swiss` every team of a round from 1 h before its own match in it until every match of the round has ended. The play gate's rows (`matches.rs` `tournament_busy_rows_sql`, `tournament_busy_now`) since #512 (2026-10-15); before, the tournament's whole `blocking_window`. A failed read answers "retry" here (fail closed) and is treated as free at create (fail open, nothing paid there). `GET /api/tournaments/{id}?wallet_address=` answers the same rows for a 1v1 in `viewer_blocked_tournament_window` (false on its own failed read) | `You have a tournament match within the hour. Finish it first.` |
 | One seat, capacity | `You are already in this tournament`; `Tournament is full` (refund if paid) |
 
+A join refusal can quote a title another player wrote ("still in <title>", section 21), so the agent reads the seat only
+in an answer that starts with `You are already in this tournament` (`JOIN_SEATED`, SEC-11). The retry of a paid seat
+reads a final answer the same way, only in one that starts as FoxLeague's own answers above and below do (`JOIN_FINAL`,
+SEC-12); any other refusal keeps the hash, asked again for an hour and then said to the owner.
+
 Payment verification (10 s budget; `backend/src/chain_verify.rs:316-347`, `tournaments.rs:4057-4495`):
 `Transaction {status} on chain {EM} cannot confirm tournament entry`,
 `Your payment isn't confirmed on chain yet {EM} it may still settle. Please retry the tournament entry in a moment.`,
@@ -1249,6 +1276,11 @@ even when it empties (`tournaments.rs:5464-5468`). Errors:
 `Cannot leave {EM} tournament is no longer open`, `Cannot leave {EM} registration deadline has passed`,
 `You are not in this tournament`, `Failed to refund entry on chain: {e}. Please retry shortly.`,
 `Refunds are unavailable right now: your seat and entry fee are untouched. Please retry shortly.`
+
+The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
+alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
+contract holds nothing (SEC-16). No view of a single shop refund is documented here, so one
+is credited on FoxLeague's word (12.1).
 
 ### 10.6 Cancel and delete (creator)
 
@@ -1674,7 +1706,11 @@ fusion (13.3); from it, asks the prepare (once more after the pace refusal), tak
 an unanswered prepare as no "yes"; it signs the served data with the served gas only when it is exactly the fusion
 planned: the fee of the rarity and nothing more (the cost it names too), the three planned cards in their order as
 transfers and as signed inputs, `fusionMint`, the position asked, an expiry 2 to 20 minutes ahead, a 64-byte
-signature, gas inside 24.3M to 48.6M. Its own card checks stay (the gate on the live count, no listing, no transfer
+signature, gas inside 24.3M to 48.6M. The card the answer says it mints (`preview`) must be the one planned too
+(`fusionPreviewCheck`, SEC-21): the next rarity, the position chosen and each stat at least what the formula above gives
+from the live stats in the snapshot, before any floor; a better card is signed, an answer without a readable preview is
+not. The signed new card and the inputs' signed attributes are not compared: their encoding is not documented. Its own
+card checks stay (the gate on the live count, no listing, no transfer
 lock, no fusion cooldown, no injury or ban, outside the 18, 18 cards left); the sync check, can-fuse and the pool are
 not asked from the switch. The prepare is a write on FoxLeague, so the agent asks it only once every check of its own
 has passed: the cards, the fee within Max shop payment and the FOXSY for it, the caps and the EGLD for gas, these two
@@ -1756,7 +1792,7 @@ Live auction state: view `getAuction(nonce)` returns
 |---|---|---|
 | `GET /api/marketplace/listings?position=&rarity=&min_price=&max_price=&sort_by=price_asc\|price_desc\|overall_desc&limit=` | listing rows (card stats, `is_auction`, `min_price`, `highest_bid`, `ends_at`, `transferred_at`, `transfer_cooldown_hours`); limit default 50, max 200; prices whole FOXSY | `marketplace.rs:89-383` |
 | `GET /api/marketplace/floor-prices` | `[{rarity, floor_price, count}]` (the reserve for auctions), cached 5 s | `marketplace.rs:547-587` |
-| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`) | `marketplace.rs:589-636` |
+| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`). Within a window (30, 60 or 90 days) a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; a sale listed without wallets always counts | `marketplace.rs:589-636` |
 | `GET /api/marketplace/player-sales/{nonce}` | sales of one card | `marketplace.rs:638-673` |
 
 ---
@@ -2365,7 +2401,7 @@ retyped and no request changes. The agent reads none of the new fields of the an
 | #868 and #869 (owner 2026-12-02): a Champions FoxLeague edition offers 36 seats; not full at the deadline it is played with the largest of 24, 28 and 32 that is not more than the teams seated, with the same shape (four pots, 8 league matches a team, the same knockout and the same 24 prize places); the teams that joined last do not play, their seat is removed before the draw, their entry is refunded on chain and their invitation closes as a leave closes it; below 24 it is cancelled (`league_overflow.rs`). The tournament detail gives `league_bucket` {`teams`, `seated`, `refunded`, `viewer_refunded`} | The plan read "36 teams" and the owner "the top 24 of its 36 teams"; the rules did not depend on the size (LK-ALL takes every invitation; the busy window is still estimated for 36 teams, the longer side) | The snapshot's invitations line says 36 seats and the smaller sizes, the prize line says places 25 and below get none, the accept reason and the site say the prize goes to the top 24 at every size (CHAMP-SIZE). A refunded last joiner's entry keeps counting as spend until the edition completes; then the contract holds nothing for the agent and it never sat, so `refunds.ts` credits it: the cautious side. Crediting it at once from `league_bucket.viewer_refunded` stays open |
 | #869 (owner 2026-12-02): invitations come in four waves (two, three times the empty seats, then everyone left), each stays open until the deadline and the first teams to accept take the seats; an Accept on a full edition is refused before anything is paid | The agent accepts at its next plan, up to about 70 minutes after an invitation shows, so a seat can fill first | Nothing changed: the accept is refused before payment when the edition is full (FoxLeague's gate and the fresh read of the invitation). A faster invitation check inside active hours stays open |
 | #825, #852 and a60850434: a player deletes their own account in Settings (new page `legal/account-deletion.md`) | None: the agent never deletes an account | The page is left out on purpose with its reason (SYNC-5) |
-| #860: the Best XI OVR keeps every card the team owns (listed, transfer-locked, injured and suspended cards); a second number, available now, is for reading only and the OVR range never checks it | None: the agent's range guard reads `best_xi_ovr`, the number FoxLeague checks | The manual copy carries the new section |
+| #860: the Best XI OVR keeps every card the team owns (listed, transfer-locked, injured and suspended cards); a second number, available now, is for reading only and the OVR range never checks it | The agent's range guard reads `best_xi_ovr`, the number FoxLeague checks. Since 2026-12-20 a rival's strength is never read under it either: the public roster leaves listed cards out (SEC-1) | The manual copy carries the new section |
 | #799 and #864: a card listed on another marketplace starts no transfer cooldown; bought there or sent on, it gets the wallet-to-wallet one | None: the agent uses only FoxLeague's marketplace | The manual copy carries the new rules |
 | #823 (owner 2026-11-24): the settings carry a new block with a switch, `android_play` (`live`, `live_from`): the moment FoxLeague's website shows the Google Play badge of its Android app (`config_registry.rs` APPS_ANDROID_PLAY_LIVE_FROM), never inside the game | Undecided, every plan read the generic "a FoxLeague rule your instructions do not cover yet" line about it; the owner would be told of a rule switch the agents do not know once its moment came within 7 days (the agent review of PR #119) | `android_play` is in `NOT_RULE_SWITCHES` (`config-watch.ts`): no snapshot line, nothing told to the owner (R119A-1). A switch the agent does not know still gets the generic line and the notice |
 | #838, #856, #865, #857 and the panel rows of 2026-12-05: a fusion warning about the saved 18, Report and Hide this team, Common pack wording, a KICK OFF line naming the listed cards | None: app wording | The manual copy carries the new wording |

@@ -3,10 +3,12 @@
 // say how it went. It never installs by itself. The checks that decide what may be installed are in release.ts
 // (signature, version, archive) and install.ts (disk); this file only orders them.
 
-import { mkdirSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { Store } from '../store/db.ts'
 import { DEFAULT_SOURCE, UpdateError, archiveName, downloadArchive, fetchRelease, isNewer, type FetchLike, type Manifest } from './release.ts'
-import { activate, confirmStart, refreshLauncher, selfUpdateRefusal, stage, startNote, waitingRelease, type Layout, type Runner } from './install.ts'
+import { activate, confirmStart, refreshLauncher, selfUpdateRefusal, stage, startNote, takeUpdateLock, waitingRelease, type Layout, type Runner } from './install.ts'
 
 export const CHECK_EVERY_MS = 10 * 60_000
 /**
@@ -75,6 +77,96 @@ export interface UpdateView {
 const NO_SERVICE = 'No background service runs this agent, so nothing starts it again by itself'
 const KV_NOTIFIED = 'update_notified'
 const KV_LAST = 'update_last'
+/** The newest signed version any check of this install was offered, and the one the owner was told is gone. */
+const KV_HIGHEST = 'update_highest'
+const KV_GONE_TOLD = 'update_gone_told'
+
+/**
+ * Keeps the newest signed version this install was offered and returns it when `offered` is older (SEC-51). An old
+ * manifest keeps its good signature, so without this a source that serves one for ever passes for "you run the newest
+ * version". The running version is not compared: the maintainers run a release before it is published.
+ */
+function seenNewer(kv: UpdaterDeps['kv'], offered: string): string | null {
+  const seen = kv.get(KV_HIGHEST)
+  if (isNewer(seen, offered)) return seen
+  if (seen !== offered) kv.set(KV_HIGHEST, offered)
+  return null
+}
+
+/**
+ * The refusal of SEC-51, with what the owner can do (R1220D-3). The install line keeps no record of what was seen, so
+ * pasted again it takes the release the source names, its signature checked over an install (SEC-58). The running
+ * version, when the caller knows it, says whether that would be a step forward at all.
+ */
+const wentBack = (offered: string, seen: string, installed?: string): string => {
+  const why = `the release server names ${offered} as the newest release although ${seen} was out before: the newer one was withdrawn or is being hidden from this agent`
+  const wait = 'wait for the next release, which is offered here as usual'
+  const paste = `paste the install line again (it checks the release's signature too), else ${wait}`
+  if (installed === undefined) return `${why}. If ${offered} is newer than the version you run, to take it now ${paste}`
+  if (isNewer(offered, installed)) return `${why}. You run ${installed}: to take ${offered} now ${paste}`
+  return `${why}. You run ${installed}, which is not older: nothing to do but ${wait}`
+}
+
+/**
+ * The newest release a source names, for a command in a terminal. UpdateError when the agent whose data folder this is
+ * was offered a newer one before. An install that never ran has no database yet. One that cannot be opened does not
+ * stop an update, which may be what mends it: it is said instead.
+ */
+export async function newestRelease(source: string, keys: readonly string[], dataDir: string, o: { fetch?: FetchLike; installed?: string } = {}): Promise<{ manifest: Manifest }> {
+  const rel = await fetchRelease(source, keys, o)
+  if (!existsSync(join(dataDir, 'agent.db'))) return rel
+  let store: Store
+  try {
+    store = new Store(dataDir)
+  } catch {
+    console.error('  The agent\'s database could not be opened: a newer release that is gone from the release server would not be noticed.')
+    return rel
+  }
+  const seen = seenNewer({ get: k => store.getKv(k) ?? null, set: (k, v) => store.setKv(k, v) }, rel.manifest.version)
+  if (seen !== null) throw new UpdateError(wentBack(rel.manifest.version, seen, o.installed))
+  return rel
+}
+
+/**
+ * Downloads, checks, prepares and switches to the release a verified manifest names. The install's update lock is held
+ * from before the download until the switch, and the archive goes into a file of this call's own: two updates started
+ * from different processes wrote the same file, so one could unpack what the other had put there (SEC-50).
+ */
+async function takeRelease(o: { layout: Layout; source: string; manifest: Manifest; dataDir: string; fetch?: FetchLike; run?: Runner; preparing(): void }): Promise<void> {
+  const release = takeUpdateLock(o.layout)
+  try {
+    const dir = join(o.dataDir, 'update')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    clearDownloads(dir)
+    const archive = join(dir, `${randomUUID()}-${archiveName(o.manifest.version)}`)
+    try {
+      await downloadArchive(o.source, o.manifest, archive, { fetch: o.fetch })
+      o.preparing()
+      activate(o.layout, await stage(o.layout, o.manifest, archive, { run: o.run, locked: true }))
+    } finally {
+      rmSync(archive, { force: true })
+    }
+  } finally {
+    release()
+  }
+}
+
+/**
+ * Removes the archives that updates which were killed left in the download folder; the update lock is held, so none is
+ * in use. An archive's name on anything but a plain file (a link, a folder) is not an update's doing: refused, not removed.
+ */
+function clearDownloads(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (!e.name.endsWith('.tar.gz')) continue
+    if (!e.isFile()) throw new UpdateError(`${join(dir, e.name)} is not a download of the agent (a link or a folder): look at it and remove it`)
+    try {
+      rmSync(join(dir, e.name), { force: true })
+    } catch (err) {
+      // It costs only room; a folder that may not be written to is told by the download that follows.
+      console.error('an old download could not be removed:', err)
+    }
+  }
+}
 
 export class Updater {
   private readonly d: UpdaterDeps
@@ -218,6 +310,16 @@ export class Updater {
   private async ask(): Promise<UpdateView> {
     try {
       const rel = await fetchRelease(this.source, this.d.keys, { fetch: this.d.fetch })
+      const seen = seenNewer(this.d.kv, rel.manifest.version)
+      if (seen !== null) {
+        // Told once for each version that is gone, unlike a server that is down: the page shows it only when asked.
+        const why = wentBack(rel.manifest.version, seen, this.d.installed)
+        if (this.d.kv.get(KV_GONE_TOLD) !== seen) {
+          this.d.kv.set(KV_GONE_TOLD, seen)
+          this.d.notify(`foxleague-agent: ${why}. Nothing was installed.`)
+        }
+        throw new UpdateError(why)
+      }
       this.checkError = null
       this.available = isNewer(rel.manifest.version, this.d.installed) ? rel.manifest : null
       if (this.available && this.d.kv.get(KV_NOTIFIED) !== this.available.version) {
@@ -281,17 +383,11 @@ export class Updater {
   }
 
   private async install(version: string, by: string): Promise<void> {
-    const dir = join(this.d.dataDir, 'update')
-    const archive = join(dir, archiveName(version))
     try {
       // Asked again and verified again, for exactly the version the owner saw: nothing is taken from memory.
       const rel = await fetchRelease(this.source, this.d.keys, { fetch: this.d.fetch, version })
       if (!isNewer(rel.manifest.version, this.d.installed)) throw new UpdateError('that release is not newer than the running one')
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
-      await downloadArchive(this.source, rel.manifest, archive, { fetch: this.d.fetch })
-      this.state = 'preparing'
-      const name = await stage(this.d.layout, rel.manifest, archive, { run: this.d.run })
-      activate(this.d.layout, name)
+      await takeRelease({ layout: this.d.layout, source: this.source, manifest: rel.manifest, dataDir: this.d.dataDir, fetch: this.d.fetch, run: this.d.run, preparing: () => void (this.state = 'preparing') })
       if (!this.restarts) {
         // Nothing would start the agent again: it plays on with the release it runs, and its owner starts the new one.
         this.state = 'idle'
@@ -307,8 +403,6 @@ export class Updater {
       this.setLast('failed', version, message, err instanceof UpdateError && err.terminal)
       this.state = 'idle'
       this.d.notify(message)
-    } finally {
-      rmSync(archive, { force: true })
     }
   }
 }
@@ -321,20 +415,11 @@ export async function terminalUpdate(o: { layout: Layout; installed: string; key
   const how = selfUpdateRefusal(o.layout, { isServer: o.isServer })
   if (how !== null) throw new UpdateError(how)
   const source = o.source ?? DEFAULT_SOURCE
-  const rel = await fetchRelease(source, o.keys, { fetch: o.fetch })
+  const rel = await newestRelease(source, o.keys, o.dataDir, { fetch: o.fetch, installed: o.installed })
   if (!isNewer(rel.manifest.version, o.installed)) return null
   o.say(`Version ${rel.manifest.version} is out (you run ${o.installed}); its signature is good.`)
   if (rel.manifest.notes.trim()) o.say(rel.manifest.notes.trim())
-  const dir = join(o.dataDir, 'update')
-  const archive = join(dir, archiveName(rel.manifest.version))
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  try {
-    o.say('Downloading it')
-    await downloadArchive(source, rel.manifest, archive, { fetch: o.fetch })
-    o.say('Preparing it next to the running version (Node.js and dependencies)')
-    activate(o.layout, await stage(o.layout, rel.manifest, archive, { run: o.run }))
-  } finally {
-    rmSync(archive, { force: true })
-  }
+  o.say('Downloading it')
+  await takeRelease({ layout: o.layout, source, manifest: rel.manifest, dataDir: o.dataDir, fetch: o.fetch, run: o.run, preparing: () => o.say('Preparing it next to the running version (Node.js and dependencies)') })
   return rel.manifest.version
 }

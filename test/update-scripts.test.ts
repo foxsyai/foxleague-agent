@@ -7,6 +7,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, sy
 import { join } from 'node:path'
 import { archiveName } from '../src/update/release.ts'
 import { REPO, buildRelease, publish, serve, testKey, tmp } from './update-fixtures.ts'
+import { privateNode } from './audit-1111/install-helpers.ts'
 
 const KEY = testKey()
 
@@ -136,8 +137,7 @@ test('INS-2: ./install.sh --update takes the newest signed release, prepares it,
   symlinkSync(join(REPO, 'node_modules'), join(running, 'node_modules'))
   writeFileSync(join(root, 'versions', 'active'), 'v3.1.0\n')
   // The install's private Node.js, as the installer leaves it: its npm is the one an update runs.
-  mkdirSync(join(root, '.node', 'bin'), { recursive: true })
-  symlinkSync(process.execPath, join(root, '.node', 'bin', 'node'))
+  privateNode(join(root, '.node', 'bin'))
   cpSync(join(s.dir, 'npm'), join(root, '.node', 'bin', 'npm'))
   // The background service exists, so the update restarts it.
   mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true })

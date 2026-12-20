@@ -33,7 +33,8 @@ EGLD and FOXSY prices at the top), 1 stays in the wallet as the gas reserve, the
 in the morning summary on Telegram (at once with `/updates all`) and, with a Binance key, Telegram and the platform
 LIVE, a top-up proposal comes at once (once a day per agent), when it falls under your **Top-up warning** ($10 unless you change it). Send EGLD, the agent buys
 FOXSY with it by itself; FOXSY and WEGLD work too. When a swap fits in the wallet's WEGLD, the agent spends that
-first, all of it if needed: WEGLD pays no network fees, so none of it is kept as a reserve.
+first, all of it if needed: WEGLD pays no network fees, so none of it is kept as a reserve. A swap that would pay more
+than 15 percent over the FOXSY price the agent saw over the last two days waits for the next plan.
 
 ## What you get back
 

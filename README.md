@@ -65,7 +65,8 @@ the dashboard or by chatting with it on Telegram.
 
 - **Your limits are code, not a prompt.** A daily cap, a monthly budget and a one-time setup budget in USD at
   live prices; a maximum per entry fee, shop payment, bid and swap in FOXSY. The AI proposes; the executor refuses
-  anything over them. An EGLD gas reserve (1 EGLD by default) is never swapped.
+  anything over them. An EGLD gas reserve (1 EGLD by default) is never swapped and a swap that would pay more than 15
+  percent over the FOXSY price of the last two days is refused.
 - **The AI never holds keys** and cannot build a transaction: it picks from a fixed list of actions, each checked
   against the game rules first.
 - **No payment into a stopped network.** Before every signature the agent checks that MultiversX is producing blocks;
