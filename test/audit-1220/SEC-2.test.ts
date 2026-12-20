@@ -55,3 +55,8 @@ test('SEC-2: an agent that has seen no price yet still makes its first swap', as
   const r = await swap(2, [])
   assert.equal(r.status, 'dry_run', r.summary)
 })
+
+test('SEC-2: with few prices seen, a pushed price read at an earlier try does not become the usual one', async () => {
+  const r = await swap(2, [[90, USUAL], [30, USUAL * 2]])
+  assert.equal(r.status, 'refused', r.summary)
+})

@@ -459,7 +459,8 @@ export class Executor {
    */
   private overUsualPrice(usdPerFoxsy: number): string | null {
     const now = Date.now()
-    const usual = medianOf(this.foxsyUsdSeen(now).filter(o => now - o.t >= 600_000).map(o => o.p))
+    // The lower one of two middle prices: the caps value FOXSY at the higher one, a price to pay is held to the lower.
+    const usual = medianOf(this.foxsyUsdSeen(now).filter(o => now - o.t >= 600_000).map(o => o.p), 'lower')
     if (usual === null || usdPerFoxsy <= usual * SWAP_MAX_OVER_USUAL) return null
     return `the swap asks $${usdPerFoxsy.toFixed(6)} per FOXSY, ${Math.round((usdPerFoxsy / usual - 1) * 100)} percent over its usual price of the last two days ($${usual.toFixed(6)}): the next plan tries again`
   }
@@ -1593,9 +1594,9 @@ export class Executor {
  */
 const SWAP_MAX_OVER_USUAL = 1.15
 
-/** The median (the upper one of two), or null for no values. */
-function medianOf(values: number[]): number | null {
-  return [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)] ?? null
+/** The median, of two middle values the upper or the lower one, or null for no values. */
+function medianOf(values: number[], middle: 'upper' | 'lower' = 'upper'): number | null {
+  return [...values].sort((x, y) => x - y)[Math.floor((values.length - (middle === 'lower' ? 1 : 0)) / 2)] ?? null
 }
 
 /** HALT, right before a signature: MultiversX produces no block (or that cannot be read). Nothing was signed or sent. */
