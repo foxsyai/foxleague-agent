@@ -15,7 +15,7 @@ if [ -d ../next-foxleague/.git ]; then npm run -s cli -- manual-status || true; 
 # it (SEC-59). A server set up before that has it as the service user's: taken back here, before root writes into it.
 # The dependencies come next, before anything is copied (R1220E-4). npm installs them from this checkout's lock file as
 # the service user, in a folder of its own, with a cache of that user that outlives the deploy: npm checks every archive
-# against the lock file's hash, and a warm cache needs no registry. What it made is root's and waits beside the code.
+# against the lock file's hash and a warm cache needs no registry. What it made is root's and waits beside the code.
 # When npm fails nothing was copied: the server keeps the code and the dependencies that run and nothing is restarted.
 sendfile() { printf "base64 -d > \"\$work/%s\" <<'FOXAGENT_B64_END'\n" "$1"; base64 < "$1"; printf 'FOXAGENT_B64_END\n'; }
 {

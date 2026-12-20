@@ -1,6 +1,6 @@
 // R1220E-4 (review of SEC-59, 2026-12-20): deploy.sh gave npm a cache in its own work folder, removed at the end, so
 // every deploy needed the npm registry. npm ran after rsync had put the new code on the disk: a registry that could
-// not be reached left the new code with the old dependencies and no restart, and the service's own next start (a
+// not be reached left the new code with the old dependencies and no restart. The service's own next start (a
 // crash, a reboot) ran that mix at a moment nobody chose. The dependencies are now installed before anything is
 // copied, with a cache of the service user that outlives the deploy (npm checks every archive against the lock
 // file's hash). SEC-59 stays: root owns the code, npm runs as the service user, a failed npm keeps the old
@@ -67,7 +67,7 @@ function server(): Server {
   }
 }
 
-test('R1220E-4: the dependencies are installed before the new code is copied, and an npm that fails leaves the old code, the old dependencies and no restart', { timeout: 60_000 }, async () => {
+test('R1220E-4: the dependencies are installed before the new code is copied: an npm that fails leaves the old code, the old dependencies and no restart', { timeout: 60_000 }, async () => {
   const s = server()
   const r = await s.run({ registryDown: true })
   assert.notEqual(r.status, 0, r.out)
