@@ -39,7 +39,7 @@ function withOpen(ids: number[], answer: (id: number) => unknown) {
   return { m, reads }
 }
 
-test('R1220A-5: an open challenge of ours FoxLeague no longer has counts as nobody played it, and is noted once', async () => {
+test('R1220A-5: an open challenge of ours FoxLeague no longer has counts as nobody played it and is noted once', async () => {
   const { m, reads } = withOpen([801, 802], notFound)
   assert.equal(await readOpenTakers(m.store, m.fox as never, liveWallet, 0, new Date()), 0)
   assert.deepEqual(JSON.parse(m.store.getKv('open_1v1_takers') ?? '{}'), { 801: 0, 802: 0 })

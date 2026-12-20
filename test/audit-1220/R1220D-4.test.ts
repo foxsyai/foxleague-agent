@@ -55,7 +55,7 @@ test('R1220D-4: another user on a loopback or a wildcard address is still "other
   ] as const) {
     assert.equal(owner(row(V4.loop, ME), r), 'other', what)
   }
-  // This user's own listeners on those addresses, and a socket that does not listen is not counted.
+  // This user's own listeners on those addresses count; a socket that does not listen does not.
   assert.equal(owner(row(V4.any, ME)), 'own')
   assert.equal(owner(row(V6.loop, ME)), 'own')
   assert.equal(owner(row(V4.loop, ME), row(V4.loop, OTHER, '01')), 'own', 'an open connection is not a listener')

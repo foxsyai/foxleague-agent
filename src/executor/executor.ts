@@ -1655,7 +1655,7 @@ const SWAP_MAX_OVER_USUAL = 1.15
 /** How long the FOXSY prices seen count toward the usual price: two days. */
 const PRICE_WINDOW_MS = 2 * 86_400_000
 
-/** The newest of these readings, or null for none. */
+/** The newest of these readings (null for none). */
 function newestOf<T extends { t: number }>(readings: T[]): T | null {
   return readings.reduce<T | null>((a, o) => (a === null || o.t > a.t ? o : a), null)
 }

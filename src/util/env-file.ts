@@ -1,4 +1,4 @@
-// Writing the env file that holds the recovery words: a new file synced to disk, and the rewrite in place for a folder
+// Writing the env file that holds the recovery words: a new file synced to disk and the rewrite in place for a folder
 // that takes no new file (a server built by deploy/bootstrap.sh). setEnvValues (src/setup/keys.ts) and the words of
 // setup (src/wallet/wallet.ts, R1220D-1) both use it.
 

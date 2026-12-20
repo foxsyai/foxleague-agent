@@ -53,7 +53,7 @@ test('R1220A-2: a paused pool takes no reading and the old one stays the referen
   assert.notEqual(r.status, 'dry_run', r.summary)
 })
 
-test('R1220A-2 control: an ordinary price after days of silence is paid, and a fresh install still swaps', async () => {
+test('R1220A-2 control: an ordinary price after days of silence is paid; a fresh install still swaps', async () => {
   assert.equal((await swap(1.1, ranUntil(49))).r.status, 'dry_run')
   assert.equal((await swap(2, [])).r.status, 'dry_run', 'no price seen yet: its first swap is bounded by the allowances alone')
 })

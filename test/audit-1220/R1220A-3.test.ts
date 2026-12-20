@@ -52,7 +52,7 @@ test('R1220A-3: cards that cannot be read leave FOXSY and WEGLD in the snapshot,
   assert.match(renderDigest(s), /Wallet: .* cards unknown/)
 })
 
-test('R1220A-3 control: cards read give their count, and the refunds still refuse on cards unread', async () => {
+test('R1220A-3 control: cards read give their count; the refunds still refuse on cards unread', async () => {
   const { s, chain } = await snapOf(() => json([nft(2), nft(375)]))
   assert.equal(s.chain?.nftCount, 2)
   assert.ok(!s.warnings.some(w => w.startsWith('cards')))

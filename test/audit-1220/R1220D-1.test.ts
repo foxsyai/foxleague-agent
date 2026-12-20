@@ -16,7 +16,7 @@ import { generateMnemonicInto } from '../../src/wallet/wallet.ts'
 const root = process.getuid?.() === 0
 const WORDS = /^AGENT_MNEMONIC="(\w+ ){23}\w+"\n$/m
 
-/** A server's layout: <work>/etc (mode 550) holding env (mode `mode`, `content`), and a data folder of the user's. */
+/** A server's layout: <work>/etc (mode 550) holding env (mode `mode`, `content`) and a data folder of the user's. */
 function server(t: { after: (fn: () => void) => void }, mode: number, content = '') {
   const work = mkdtempSync(join(tmpdir(), 'foxagent-r1220d1-'))
   const etc = join(work, 'etc')

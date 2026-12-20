@@ -716,7 +716,7 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   const wallet = 'wallet' in target ? target.wallet : null
   const address = wallet ? wallet.address : (target as { watch: string }).watch
 
-  // FOXSY and WEGLD apart from the cards: the cards give a count only, and cards unread never cost the balances (R1220A-3).
+  // FOXSY and WEGLD apart from the cards: the cards give a count only and cards unread never cost the balances (R1220A-3).
   const [config, account, esdts, cards, profile, teamRead, egldUsd, pool] = await Promise.all([
     attempt(warnings, 'config', () => fox.config()),
     attempt(warnings, 'account', () => chain.account(address)),

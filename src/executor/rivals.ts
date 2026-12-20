@@ -51,7 +51,7 @@ function deletedOnFoxLeague(err: unknown): boolean {
 
 /**
  * Reads who took the open 1v1s this agent created in the last 7 days, so oneVOnesThisWeek counts them: an open challenge
- * names no opponent at its create (audit 2026-12-20, SEC-13). Each is noted once its taker is known, or once FoxLeague
+ * names no opponent at its create (audit 2026-12-20, SEC-13). Each is noted once its taker is known or once FoxLeague
  * says it no longer has it (0, R1220A-5). Returns how many may have been played against a team that could not be read:
  * unknown, never "another team" (the rule counts them against the rival it judges). One that still waits has no taker yet.
  * Each is read with the agent's own session (`wallet`): FoxLeague shows a challenge still hidden to its creator only.

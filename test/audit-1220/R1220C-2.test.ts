@@ -39,7 +39,7 @@ test('R1220C-2: after the 30 plans by hand, Restore in a loop next to Plan now b
     for (let i = 0; i < 40; i++) await svc.tick(1)
     assert.equal(plans, 30, 'the 30 plans by hand')
 
-    // Ten hours of a loop a signed-in page can run without the password: Plan now every minute, and Retire, Restore and
+    // Ten hours of a loop a signed-in page can run without the password: Plan now every minute; Retire, Restore and
     // Resume whenever no restored plan waits. The restored plan runs when the service's timer would fire.
     plans = 0
     let restoredAt: number | null = null

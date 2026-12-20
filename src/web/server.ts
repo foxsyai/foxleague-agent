@@ -917,7 +917,7 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
     retry.unref()
   })
 
-  // The owner is sent to http://localhost:PORT, and a browser may take localhost for [::1] first. Bound to 127.0.0.1,
+  // The owner is sent to http://localhost:PORT and a browser may take localhost for [::1] first. Bound to 127.0.0.1,
   // the dashboard holds [::1]:PORT as well, so no other program of the machine can stand there next to it (R1220C-1).
   // The same app answers there, with every check (the Host, the origin, the cookies). Taken by another program, it is
   // handled as the port is (SEC-43): the sessions end and the owner is warned once. Only "no IPv6 here" is let go.

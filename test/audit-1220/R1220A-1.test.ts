@@ -1,6 +1,6 @@
 // R1220A-1 (review of SEC-14, 2026-12-20): while a targeted 1v1 of ours waits, a ranked start, training a starter or a
 // weaker eleven must keep the 55 percent win chance of the create against its rival. A challenge created at the bar left
-// no ranked start until it was played or expired (up to 240 minutes), and the plan learned it only from the refusals.
+// no ranked start until it was played or expired (up to 240 minutes) and the plan learned it only from the refusals.
 // The snapshot now says so in one line while one waits: the rival, the deadline and the bar (prompt.ts stays as it is).
 
 import assert from 'node:assert/strict'

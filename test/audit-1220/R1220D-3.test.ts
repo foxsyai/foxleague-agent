@@ -1,7 +1,7 @@
 // R1220D-3 (review of SEC-51, 2026-12-20): an install on 1.1.2 that was offered 1.1.4 and did not take it is refused
 // 1.1.3 once 1.1.4 is withdrawn, although 1.1.3 is signed and newer than what runs. The refusal stays (the owner's
 // decision): a source that hides a release is still reported. Its words now say what the owner can do: the install
-// line pasted again takes the release the source names when it is newer than the running one, or the next release is
+// line pasted again takes the release the source names when it is newer than the running one; else the next release is
 // offered as usual.
 
 import assert from 'node:assert/strict'
@@ -39,7 +39,7 @@ function agent(base: string, kv: Map<string, string>, installed: string): { up: 
   return { up: new Updater(d), d, said }
 }
 
-test('R1220D-3: a newer signed release held back by SEC-51 is refused with words that say the install line takes it, or the next release comes as usual', { timeout: 120_000 }, async () => {
+test('R1220D-3: a newer signed release held back by SEC-51 is refused with words that say the install line takes it or that the next release comes as usual', { timeout: 120_000 }, async () => {
   const { web, latest } = await source()
   const kv = new Map<string, string>()
   try {

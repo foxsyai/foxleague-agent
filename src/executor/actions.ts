@@ -103,7 +103,7 @@ class ParseError extends Error {}
 
 /**
  * What reads as each letter of the staff words in plain text: the letter, the digits and the signs of a title that look
- * the same (SEC-38; R1220B-1: every letter, not some), and `*`, which stands for a Latin letter that has no plain form
+ * the same (SEC-38; R1220B-1: every letter, not some) and `*`, which stands for a Latin letter that has no plain form
  * (a small capital, an open o): such a letter may look like any of them (R1220B-4).
  */
 const LOOKS_LIKE: Record<string, string> = { a: 'a4', e: 'e3', g: 'g69', i: 'il1!', l: 'il1!', o: 'o0', s: 's5', t: 't7' }
@@ -129,7 +129,7 @@ const IMPERSONATION = new RegExp(
 )
 
 /**
- * Whether a text in plain letters (plainLetters, or a team name in ASCII) spells one of the staff words: lower case, with
+ * Whether a text in plain letters (plainLetters or a team name in ASCII) spells one of the staff words: lower case, with
  * `()` read as o and `rn` as m (R1220B-1). No staff word holds `rn` or `()`, so the swap hides none.
  */
 function imitatesStaff(plain: string): boolean {

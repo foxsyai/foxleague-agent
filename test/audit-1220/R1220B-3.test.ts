@@ -1,4 +1,4 @@
-// R1220B-3 (review of SEC-34, 2026-12-20): txt() swaps a hand-made list of double quotes, and marks of the same kind were
+// R1220B-3 (review of SEC-34, 2026-12-20): txt() swaps a hand-made list of double quotes and marks of the same kind were
 // missing: U+2760 (named a quotation mark by Unicode, next to U+275D and U+275E that were listed), U+05F2, U+02F6 and
 // doubled marks that read as a double quote just as two apostrophes do (two grave accents, two modifier acute accents,
 // two Hebrew geresh, two turned commas, two saltillos). The list stays made by hand: the frame is the real guard.

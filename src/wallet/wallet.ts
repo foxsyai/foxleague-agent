@@ -174,7 +174,7 @@ function replacePrivately(file: string, content: string): void {
 }
 
 /**
- * The file `file` names: the file itself, or the one its links lead to, also one a link names that is not made yet
+ * The file `file` names: the file itself or the one its links lead to, also one a link names that is not made yet
  * (R1220D-5: the link stays and that file is made).
  */
 function linkTarget(file: string): string {
