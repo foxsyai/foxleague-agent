@@ -744,13 +744,14 @@ export class Strategist {
    * A new key from the admin panel, used from the next call: the key of `provider`, by default this model's. Its pending
    * keep-alives are dropped: the key can belong to another workspace, which holds no cache of the manual, so a
    * keep-alive would write it there and give the pair up; the next real call starts the chain under the new key
-   * (R128A-2).
+   * (R128A-2). Only a new Anthropic key does that: the cache kept alive is Anthropic's and a DeepSeek key has no say
+   * over it (DS-11).
    */
   setApiKey(apiKey: string, provider: Provider = this.provider): void {
     this.keys[provider] = apiKey
     if (provider === this.provider) this.client = this.connect()
     this.keyEpoch++
-    this.stopKeepAlive()
+    if (provider === 'anthropic') this.stopKeepAlive()
   }
 
   /** Takes effect from the next call (the web UI's model and effort picker). Another provider's model gets its own connection. */
@@ -806,6 +807,7 @@ export class Strategist {
    * more than sending it at the plain price (cacheManual); a cache that served or stored it is read again 50 minutes
    * after its last use while more calls of its model and effort are due (KEEP-1): a read costs a fraction of the input
    * price and renews the hour, so the cache is written once and every plan of a cycle longer than the hour reads it.
+   * Both are Claude's only: a DeepSeek request carries no breakpoint and starts no keep-alive (cacheManual, DS-11).
    */
   private async createWithManual(params: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model' | 'system'>, cancel?: AbortSignal, effort: Effort = this.effort): Promise<Anthropic.Beta.BetaMessage> {
     const model = this.model
@@ -828,9 +830,11 @@ export class Strategist {
    * and those two cost at most what three plain sends do. One later call or none (the end of the active hours, a single
    * plan in the day, a chat while every agent is paused) never pays it back: the plain price, as before KEEP-1. A pair
    * whose keep-alive failed asks that rule instead, one call within the cache's life (KEEP-8). A schedule that cannot
-   * be read says no: the plain price.
+   * be read says no: the plain price. A DeepSeek model never: DeepSeek caches by itself, so its request asks nothing of
+   * the schedule and the keep-alive, which only follows a cached request, never starts for it (DS-11).
    */
   private cacheManual(model: string, effort: Effort, now: number): boolean {
+    if (providerOf(model) !== 'anthropic') return false
     if (!this.keepWarm) return true
     const key = `${model}:${effort}`
     const last = Math.max(this.cachedAt.get(key) ?? Number.NEGATIVE_INFINITY, keepAlives.get(key)?.at ?? Number.NEGATIVE_INFINITY)

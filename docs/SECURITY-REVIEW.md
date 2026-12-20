@@ -3391,7 +3391,10 @@ change and nothing switches by itself. They are asked through the same SDK at De
 change: the same list of actions, the same rules, the same caps and the same password gates. DeepSeek's facts (address,
 models, prices, peak hours, efforts, error codes) are from its API documentation as read on 2026-12-20. Each row is a
 risk this change brings and how it is held; `test/deepseek/` has one file per row with the same id. They failed on
-45d40ff and pass now, but for two guards that passed there too: DS-2 and the case of DS-3 that reads a plan.
+45d40ff and pass now, but for two guards that passed there too: DS-2 and the case of DS-3 that reads a plan. DS-11
+comes from the rebase onto PR #128 (the game manual's cache kept alive between plans): it failed on d89593a (the rebased
+branch before its fix) and passes now. DS-2 passes on e7c1915, the head of PR #128, too: the requests to Anthropic it
+pins are that pull request's. Its keep-alive requests leave byte for byte as there too (address, headers and body).
 
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
@@ -3404,6 +3407,7 @@ risk this change brings and how it is held; `test/deepseek/` has one file per ro
 | DS-7 | medium (one account stops the whole team) | An account stop of one provider (401, 402, 403) would hold back the agents on the other, with a message about the wrong company | The stop is kept by provider and names it. The agents on the other provider plan on. Only an answer of the same provider ends it |
 | DS-8 | high (a key in a log) | A second key to keep, show, check and leave out of logs | `DEEPSEEK_API_KEY` has the same file mode 600, mask, password and check as the Anthropic key; a key typed in the other one's box is refused. Both are taken out of errors before they reach a log or a message |
 | DS-9 | medium (the owner does not know where the data goes) | Plans, the chat and shadow plans by a DeepSeek model send the team's data to another company in another country | One sentence next to the key says so. The test reads every request of a plan, a chat message and an owner's order: no recovery words, no wallet key and no AI key is in them |
+| DS-11 | low (AI cost and a wrong message to the owner) | The keep-alive of PR #128 follows every request that read or wrote the manual's cache. DeepSeek reports the hits of its own cache as reads, so after the rebase each DeepSeek plan asked the schedule of the Claude cache and started a `max_tokens: 0` request to DeepSeek every 50 minutes while its agents had plans due: a request DeepSeek does not document, which costs and which DeepSeek may refuse (the owner would then be told that a cache cannot be kept alive). A DeepSeek key saved in the dashboard also dropped the pending Claude keep-alive (R128A-2), so a lone Claude agent could pay the cache write once more | The breakpoint rule (`cacheManual`) says no to a DeepSeek model before anything else: its request asks nothing of the schedule and no keep-alive follows it. Only a new Anthropic key drops the keep-alives. A Claude agent next to DeepSeek agents keeps its keep-alive as PR #128 says. The DeepSeek agents' plans never count toward its horizon: the schedule counts only calls of the same model and effort |
 
 Stays open:
 - No live call to DeepSeek was made: there was no key. Not known until one is: whether the request and the tool schemas

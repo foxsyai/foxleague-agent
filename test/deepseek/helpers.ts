@@ -133,6 +133,7 @@ export async function service(cfg: Config, o: { agents?: number; own?: Record<nu
     first.db.close()
   }
   const svc = new Service(cfg)
+  ;(svc as unknown as { started: boolean }).started = true // as start() sets it: the cache rule reads the schedule (R128A-4)
   svc.ensureAgents()
   const agents = o.agents ?? 1
   for (let i = 1; i < agents; i++) svc.store.addAgent(i, svc.wallet(i).address)
