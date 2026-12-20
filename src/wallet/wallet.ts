@@ -4,7 +4,7 @@
 // sign, and the strategist never sees it.
 
 import { randomBytes } from 'node:crypto'
-import { chmodSync, chownSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fchownSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import {
   Address,
@@ -140,8 +140,15 @@ function replacePrivately(file: string, content: string): void {
   const target = before ? realpathSync(file) : file
   const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`
   try {
-    writeFileSync(tmp, content, { mode: 0o600, flag: 'wx' })
-    if (before && before.uid !== process.getuid?.()) chownSync(tmp, before.uid, before.gid)
+    // Through the descriptor, never the name: in a folder of another user the name could be swapped in between.
+    const fd = openSync(tmp, 'wx', 0o600)
+    try {
+      writeFileSync(fd, content)
+      if (before && before.uid !== process.getuid?.()) fchownSync(fd, before.uid, before.gid)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
     renameSync(tmp, target)
   } catch (err) {
     rmSync(tmp, { force: true })
