@@ -24,7 +24,7 @@ import type { UserSecretKey } from '@multiversx/sdk-core'
 import { MAINNET } from './config.ts'
 import { atomicToFloat, formatAtomic } from './util/encoding.ts'
 import { TOP_UP_REARM, fundsUsd, lowOnFunds, playableUsd } from './snapshot/funds.ts'
-import { Executor, formatResult, urgentResult } from './executor/executor.ts'
+import { Executor, formatResult, urgentResult, type ExecutionResult } from './executor/executor.ts'
 import { describeAction, parseAction, type PlannedAction } from './executor/actions.ts'
 import { withInvitationAccepts } from './executor/invitations.ts'
 import { budgetView } from './executor/budget.ts'
@@ -49,7 +49,7 @@ import { egldOnBinance, findWithdrawal, travelRuleCountry, whitelisted, withdraw
 import { credentialsFromEnv } from './web/auth.ts'
 import { startWeb } from './web/server.ts'
 import { sleep } from './util/http.ts'
-import { cut } from './util/text.ts'
+import { cut, onOneLine, printable } from './util/text.ts'
 import { numberToIndex, agentName, pemName, whichAgents } from './names.ts'
 import { RELEASE_KEYS } from './update/keys.ts'
 import { detectLayout } from './update/install.ts'
@@ -545,7 +545,10 @@ export class Service {
     this.strategist = cfg.anthropicApiKey ? new Strategist(cfg.anthropicApiKey, choice.model, choice.effort, this.cacheRule()) : null
     this.executor = new Executor({
       cfg, chain: this.chain, fox: this.fox, store: this.store,
-      notify: (i, text, result) => (this.loud.has(i) || urgentResult(result) ? this.notify(text) : this.report(text)),
+      notify: (i, text, result) => {
+        const said = result ? resultText(i, result) : onOneLine(text)
+        return this.loud.has(i) || urgentResult(result) ? this.notify(said) : this.report(said)
+      },
       // A graceful stop: an action still being prepared signs nothing (one already sent finishes and is booked).
       stopping: () => this.stopping,
       // The owner's pause of the actions whose rules FoxLeague changed, while the copy is behind (P-W7).
@@ -635,7 +638,7 @@ export class Service {
   }
 
   notify(text: string): void {
-    console.log(`[${new Date().toISOString()}] ${text}`)
+    console.log(`[${new Date().toISOString()}] ${printable(text)}`)
     this.telegram?.send(text)
   }
 
@@ -645,7 +648,7 @@ export class Service {
    */
   report(text: string): void {
     if (this.updatesMode() === 'all') return this.notify(text)
-    console.log(`[${new Date().toISOString()}] ${text}`)
+    console.log(`[${new Date().toISOString()}] ${printable(text)}`)
   }
 
   /** Agents running a plan or an action the owner asked for on Telegram: its plan and results are told at once. */
@@ -1944,7 +1947,7 @@ export class Service {
       // A stop that began while the snapshot was read: no plan is asked for (or paid) now (LIFE-3).
       if (this.stopping) return 'stopping'
       // Onboarding: the free team badge, once (plain code, never paid for; a failure never stops the tick).
-      await ensureBadge({ store: this.store, fox: this.fox, notify: t => this.report(t) }, index, this.wallet(index), snap.team, agent.dryRun || !this.executor.liveEnabled).catch(() => undefined)
+      await ensureBadge({ store: this.store, fox: this.fox, notify: t => this.report(onOneLine(t)) }, index, this.wallet(index), snap.team, agent.dryRun || !this.executor.liveEnabled).catch(() => undefined)
       // League + Knockout invitations reach the owner (the agent accepts them within the limits, LK-ALL);
       // from the snapshot's own read, quiet when it failed.
       await this.noticeInvitations(index, snap).catch(() => undefined)
@@ -2362,7 +2365,7 @@ export class Service {
    */
   private async retryPending(agent: AgentRow): Promise<void> {
     await this.executor.exclusive(agent.index, () =>
-      retryPendingPayments({ store: this.store, fox: this.fox, notify: t => this.report(t), alert: t => this.notify(t) }, agent.index, this.wallet(agent.index)),
+      retryPendingPayments({ store: this.store, fox: this.fox, notify: t => this.report(onOneLine(t)), alert: t => this.notify(onOneLine(t)) }, agent.index, this.wallet(agent.index)),
     )
   }
 
@@ -2587,6 +2590,11 @@ export class Service {
         return `unknown command /${cmd} (see /help)`
     }
   }
+}
+
+/** An action's result as the owner reads it: what FoxLeague answered can quote another player's title, so it stays on its line (SEC-35). */
+function resultText(index: number, r: ExecutionResult): string {
+  return formatResult(index, { ...r, summary: onOneLine(r.summary), reason: onOneLine(r.reason) })
 }
 
 /** One line naming the retired agents for /status and the start message (empty without any). */

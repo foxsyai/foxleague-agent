@@ -76,6 +76,20 @@ function pieceOf(text: string): string | null {
   return piece
 }
 
+/**
+ * Text for the owner to read (Telegram, the service log, a terminal) without its control and format characters: each
+ * run becomes a space, so an escape code, a right-to-left override or a zero-width character in a title another player
+ * wrote does nothing there. Line breaks stay. A lone half of a character becomes U+FFFD.
+ */
+export function printable(text: string): string {
+  return text.toWellFormed().replace(/[\p{Cf}\u2028\u2029]+|(?:(?!\n)\p{Cc})+/gu, ' ')
+}
+
+/** The same on one line, for text that can quote another player: a line break in a title never starts a line of ours (SEC-35). */
+export function onOneLine(text: string): string {
+  return printable(text).replace(/\n+/g, ' ')
+}
+
 /** `s` cut to at most `max` UTF-16 units, never between the two halves of a character; a lone half in `s` becomes U+FFFD. */
 export function cut(s: string, max: number): string {
   const whole = s.toWellFormed()

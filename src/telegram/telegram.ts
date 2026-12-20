@@ -4,6 +4,7 @@
 // Messages and buttons from any other chat are ignored.
 
 import { sleep } from '../util/http.ts'
+import { printable } from '../util/text.ts'
 
 export type CommandHandler = (command: string, args: string[], rawArgs: string) => Promise<string>
 export type Button = { label: string; data: string }
@@ -214,7 +215,7 @@ export function parseCommand(text: string): { command: string; args: string[]; r
  * becomes a replacement character: Telegram refuses a message that holds one, and a refusal drops it for good (ATK-4).
  */
 export function forTelegram(text: string): string {
-  return text.toWellFormed().replace(/[\p{Cf}\u2028\u2029]+|(?:(?!\n)\p{Cc})+/gu, ' ')
+  return printable(text)
 }
 
 /** A message in chunks Telegram takes: at a line break near the limit, else at the limit, never inside a character (ATK-4). */
