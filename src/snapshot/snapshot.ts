@@ -16,10 +16,10 @@ import { createsClosed, readCalendar, wearJudge, type ShapeCalendar } from './ca
 
 /** A rival's lineup strength, read at most every 20 minutes (a roster changes slowly; 25 agents share FoxLeague's rate). */
 const rivalSeen = new Map<string, { at: number; strength: number | null }>()
-export async function rivalStrengthCached(fox: Pick<FoxLeague, 'players'>, wallet: string): Promise<number | null> {
+export async function rivalStrengthCached(fox: Parameters<typeof rivalStrength>[0], wallet: string, ovr?: number | null): Promise<number | null> {
   const hit = rivalSeen.get(wallet)
   if (hit && Date.now() - hit.at < 20 * 60_000) return hit.strength
-  const strength = await rivalStrength(fox, wallet).catch(() => undefined)
+  const strength = await rivalStrength(fox, wallet, ovr).catch(() => undefined)
   // A failed read is not kept: the next plan asks again, as for the ELO below (OPEN-4).
   if (strength === undefined) return null
   rivalSeen.set(wallet, { at: Date.now(), strength })
@@ -593,7 +593,7 @@ async function readFields(fox: FoxLeague, wallet: AgentWallet, open: Tournament[
     const seats = await Promise.all(seated.slice(0, FIELD_SEATS).map(async (p): Promise<FieldSeat> => {
       const listed = board.find(u => u.id === p.user_id)
       const elo = listed?.elo_rating ?? (p.wallet_address ? await rivalEloCached(fox, p.wallet_address) : null)
-      const strength = p.wallet_address ? await rivalStrengthCached(fox, p.wallet_address) : null
+      const strength = p.wallet_address ? await rivalStrengthCached(fox, p.wallet_address, listed?.best_xi_ovr) : null
       return { userId: p.user_id, elo: typeof elo === 'number' ? elo : null, strength }
     }))
     out.push({ id: t.id, seated: seated.length, seats })

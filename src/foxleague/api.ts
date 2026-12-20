@@ -521,11 +521,6 @@ export class FoxLeague {
 }
 
 /**
- * The strongest eleven a rival can field, at full condition (synced stats; the roster is public). A rival's
- * own eleven is no longer public, and this is never less than it, so a check against it is at least as
- * strict as one against the real lineup. null when the rival holds fewer than eleven cards.
- */
-/**
  * One side's eleven as a match fielded it (a lineup of its public statistics), in the unit of lineup strength: the
  * sum over the 11 starters of their seven stats scaled by condition (stat x (50 + condition / 2) / 100). null
  * unless exactly 11 starters with every stat and their condition are there.
@@ -544,8 +539,20 @@ export function elevenStrength(side: unknown): number | null {
   return Math.round(sum)
 }
 
-export async function rivalStrength(fox: Pick<FoxLeague, 'players'>, wallet: string): Promise<number | null> {
-  const cards = await fox.players(wallet)
+/**
+ * The strongest eleven a rival can field, at full condition (the roster is public). A rival's own eleven is no longer
+ * public, and this is never less than it, so a check against it is at least as strict as one against the real lineup.
+ * null when the rival holds fewer than eleven cards.
+ *
+ * FoxLeague leaves the cards a team has listed for sale out of its roster, and an auction without a bid can be cancelled
+ * before the match: a rival could list its best cards and read weaker than it plays. Its public best XI OVR (the average
+ * of eleven cards' OVR, a card's OVR being the average of its seven stats) counts every card it owns, so the strength is
+ * never under it (audit 2026-12-20, SEC-1). `ovr`: that number when the caller has just read it, else the public profile
+ * is asked. A profile that cannot be read throws, as the roster does: unknown, never the roster alone. An answer without
+ * the number leaves the roster: a rival cannot take it out of FoxLeague's answer.
+ */
+export async function rivalStrength(fox: Pick<FoxLeague, 'players'> & Partial<Pick<FoxLeague, 'user'>>, wallet: string, ovr?: number | null): Promise<number | null> {
+  const [cards, best] = await Promise.all([fox.players(wallet), typeof ovr === 'number' ? ovr : fox.user?.(wallet).then(u => u?.best_xi_ovr)])
   if (cards.length < 11) return null
   // Each card at the stronger of its synced and its live stats: a rival syncs its unsynced training (one cheap
   // transaction) before the match it plays, so the live stats are what may face us (grand audit 2026-11-06, ATTACK-1).
@@ -556,5 +563,6 @@ export async function rivalStrength(fox: Pick<FoxLeague, 'players'>, wallet: str
     return Number.isFinite(live) && live > synced ? live : synced
   })
   if (totals.some(t => !Number.isFinite(t))) return null
-  return totals.sort((a, b) => b - a).slice(0, 11).reduce((sum, t) => sum + t, 0)
+  const shown = totals.sort((a, b) => b - a).slice(0, 11).reduce((sum, t) => sum + t, 0)
+  return typeof best === 'number' && Number.isFinite(best) ? Math.max(shown, Math.round(best * 11 * STATS.length)) : shown
 }
