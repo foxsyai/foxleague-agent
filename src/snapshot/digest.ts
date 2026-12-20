@@ -18,7 +18,7 @@ import type { PrizeSplit, ShopStatus, Tournament } from '../foxleague/types.ts'
 
 /**
  * What reads as a double quote after asSeen: the ASCII one, the typographic ones, guillemets, the marks of other scripts
- * and their look-alikes, and two or more single quotes, primes, accents or apostrophe-like letters in a row (asSeen
+ * with their look-alikes, plus two or more single quotes, primes, accents or apostrophe-like letters in a row (asSeen
  * writes a double prime as two and an acute accent as a space and a combining one; R1220B-3 added U+2760, U+05F2, U+02F6
  * and the doubled grave and acute accents, modifier accents, turned and reversed commas, Hebrew geresh, saltillos and
  * heavy comma ornaments). A list made by hand and partial: Unicode names no class for "looks like a double quote" and

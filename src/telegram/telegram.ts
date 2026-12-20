@@ -222,7 +222,7 @@ export function forTelegram(text: string): string {
 /**
  * Text with nothing Telegram makes tappable: a space after the slash of a `/command` and of `https://`, after the `@`
  * of a name and after the dot of an address (evil. com, 203. 0.113.7). In a message of the owner's own Telegram account
- * for the agent a tap on "/pause" in a rival's title would pause every agent, and a link there would look like the
+ * for the agent a tap on "/pause" in a rival's title would pause every agent; a link there would look like the
  * agent's (SEC-37). Only for the part of a message others can have written: the agent's own commands and links go out
  * as they are.
  *
