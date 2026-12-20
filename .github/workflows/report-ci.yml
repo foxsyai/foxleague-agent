@@ -24,9 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: checks
-    # Reads which pull requests a commit belongs to (below); writes nothing.
+    # Reads which pull requests a commit belongs to and whether one was moved to main (below); writes nothing.
     permissions:
       pull-requests: read
+      issues: read
     steps:
       # A pull request run counts only when it was a pull request INTO main: a run of a pull request into another
       # branch tests that branch's copy of ci.yml, while its result would land on the same head commit. GitHub
@@ -54,6 +55,35 @@ jobs:
               --jq ".[] | select(.head.sha == \"$SHA\" and .head.repo.full_name == \"$HEAD_REPO\") | .number" | wc -l)
             [[ "$n" -ge 1 ]] || { echo "::error::no open pull request into main has this head"; exit 1; }
           fi
+
+      # The step above finds a pull request into main with this head, which does not say that the run was of it: a fork
+      # can have a second one with the same commit into another branch, whose copy of ci.yml then ran (SEC-53). Of a
+      # fork's run GitHub names the fork, the branch and the commit, so every pull request that ever came from that
+      # branch must be into main and never have been moved there. A fork that is gone ("-") may be this one. The name of
+      # a branch is the contributor's text: it is compared here, never put into a filter. A read that fails stops the
+      # step: refused, never passed.
+      - name: The run of a fork was of its pull request into main
+        if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name != github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          refuse() { echo "::error::$1"; exit 1; }
+          again="open a new pull request into main from a new branch"
+          pulls=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=all&per_page=100" --paginate \
+            --jq '.[] | "\(.number) \(.state) \(.base.ref) \(.head.sha) \(.head.repo.full_name // "-") \(.head.ref)"')
+          found=""
+          while read -r number state base sha repo branch; do
+            [[ "$branch" == "$HEAD_BRANCH" && ( "$repo" == "$HEAD_REPO" || "$repo" == "-" ) ]] || continue
+            [[ "$base" == "main" ]] || refuse "pull request $number of the branch this CI run tested is not into main, so the run may have been of that one: $again"
+            moved=$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/events?per_page=100" --paginate \
+              --jq '.[] | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded") | .event' </dev/null)
+            [[ -z "$moved" ]] || refuse "pull request $number of the branch this CI run tested was moved from another branch, so the run may be from before: $again"
+            if [[ "$state" == "open" && "$sha" == "$SHA" ]]; then found="$number"; fi
+          done <<<"$pulls"
+          [[ -n "$found" ]] || refuse "no open pull request into main has this head and the branch this CI run tested"
 
       - name: The App's token, for commit statuses only
         id: app
