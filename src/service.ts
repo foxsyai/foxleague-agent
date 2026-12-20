@@ -2048,7 +2048,7 @@ export class Service {
     try {
       await this.retryPending(agent)
       const n = await creditRefunds({ store: this.store, chain: this.chain, fox: this.fox, wallet: this.wallet(index) }, agent, agent.dryRun || !this.executor.liveEnabled).catch(() => 0)
-      if (n) this.store.log({ agentIndex: index, kind: 'tick', status: 'info', summary: n === 1 ? '1 refunded bid or seat no longer counts against the budget' : `${n} refunded bids or seats no longer count against the budget` })
+      if (n) this.store.log({ agentIndex: index, kind: 'tick', status: 'info', summary: n === 1 ? '1 refunded payment no longer counts against the budget' : `${n} refunded payments no longer count against the budget` })
       const waits = o.scheduled ? this.accountWait(index) : null
       if (waits) return waits
       const snap = await this.snapshot(index, true)
@@ -2476,7 +2476,7 @@ export class Service {
    */
   private async retryPending(agent: AgentRow): Promise<void> {
     await this.executor.exclusive(agent.index, () =>
-      retryPendingPayments({ store: this.store, fox: this.fox, notify: t => this.report(foreign(t)), alert: t => this.notify(foreign(t)) }, agent.index, this.wallet(agent.index)),
+      retryPendingPayments({ store: this.store, fox: this.fox, chain: this.chain, notify: t => this.report(foreign(t)), alert: t => this.notify(foreign(t)) }, agent.index, this.wallet(agent.index)),
     )
   }
 

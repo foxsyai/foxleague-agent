@@ -20,6 +20,8 @@
 // contract holds nothing for the agent, so a seat it still holds can still be claimed and credited. A
 // finished tournament the agent never sat in (FoxLeague refunded a seat it could not give) is credited;
 // one whose detail cannot tell keeps counting.
+//
+// Shop payments on their way back (pending.ts, SEC-16): credited once the players contract marks the payment refunded.
 
 import { Address } from '@multiversx/sdk-core'
 import { MAINNET } from '../config.ts'
@@ -30,6 +32,7 @@ import type { TournamentDetail } from '../foxleague/types.ts'
 import type { AgentRow, Store } from '../store/db.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
 import { b64ToBigInt, u64Hex } from '../util/encoding.ts'
+import { creditShopRefund } from './pending.ts'
 
 export interface RefundDeps {
   store: Store
@@ -42,6 +45,8 @@ export interface RefundDeps {
 
 /** A bid this young may still be between its signature and its outcome (the executor waits up to 2 min). */
 const SETTLE_MS = 10 * 60_000
+/** A shop payment this old is in no cap any more (the longest is a calendar month): its refund is not asked about again. */
+const SHOP_REFUND_WATCH_MS = 31 * 86_400_000
 
 export async function creditRefunds(d: RefundDeps, agent: AgentRow, dryRun: boolean, now = Date.now()): Promise<number> {
   if (dryRun) return 0
@@ -157,6 +162,10 @@ export async function creditRefunds(d: RefundDeps, agent: AgentRow, dryRun: bool
   }
   for (const k of Object.keys(gone)) if (!byNonce.has(Number(k))) delete gone[k]
   if (JSON.stringify(gone) !== goneBefore) d.store.setKv(goneKey, JSON.stringify(gone))
+  for (const p of d.store.pending(agent.index, 'refund_due')) {
+    if (now - new Date(p.sentAt).getTime() > SHOP_REFUND_WATCH_MS) d.store.resolvePending(p.hash, 'done')
+    else if (await creditShopRefund(d.store, d.chain, agent.index, p.hash)) credited++
+  }
   if (d.fox) credited += await creditCancelledEntries({ ...d, fox: d.fox }, agent, now)
   return credited
 }

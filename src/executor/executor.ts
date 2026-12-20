@@ -23,7 +23,7 @@ import { agentName } from '../names.ts'
 import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
-import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
+import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, confirmShop, settleShopAnswer } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
@@ -1039,8 +1039,8 @@ export class Executor {
     // The hash of what was signed, computed here as the network computes it. The booked rows carry it from the
     // signature on, before the broadcast: whatever the broadcast answers (nothing, a 5xx, an unreadable body), the refund
     // checks can read what became of the payment and credit a refund (a bid outbid, a shop payment FoxLeague returned).
-    // Without it such a row counted for good (audit 2026-11-11, EDGE-4). A row is credited only on the chain's or
-    // FoxLeague's own word about this hash, and a credited row is out of every later check: once, never twice.
+    // Without it such a row counted for good (audit 2026-11-11, EDGE-4). A row is credited only on the chain's own word
+    // about this payment, and a credited row is out of every later check: once, never twice.
     const local = transactionHash(plain)
     if (local) this.settle(booking, local)
     const held = keep ? local : null
@@ -1553,11 +1553,10 @@ export class Executor {
               store.resolvePending(organizerHash, 'done')
               return finish('error', `${desc}: organizer payment ${organizerHash} made; FoxLeague may have created it: its creation is still pending on chain (${why}); the payment is on that tournament, not refunded, so the next plan reads your tournaments`, 0, organizerHash)
             }
-            // An answer that settles the hash (used or refunded): it is forgotten, and a refunded one stops counting.
+            // An answer that settles the hash (used or refunded): it is forgotten, and a refund the chain shows stops counting.
             if (err instanceof ApiRefusal && !err.isTxPending && ORGANIZER_HASH_ANSWER.test(err.message) && SHOP_FINAL.test(err.message)) {
-              store.resolvePending(organizerHash, 'done')
-              if (SHOP_REFUNDED.test(err.message)) creditShopPayment(store, agent.index, organizerHash)
-              return finish('error', `${desc}: organizer payment ${organizerHash} cannot be used: ${why}`, 0, organizerHash)
+              const settled = await settleShopAnswer(store, chain, agent.index, organizerHash, err.message)
+              return finish('error', `${desc}: organizer payment ${organizerHash} cannot be used: ${why}${settled === 'counting' ? '; it keeps counting against the budget until the players contract shows its refund' : ''}`, 0, organizerHash)
             }
             if (noAnswer) return finish('error', `${desc}: organizer payment ${organizerHash} made; the create got no answer (${why}): FoxLeague may have created it all the same, so the next plan reads your tournaments; if it did not, the next create of this amount uses this payment (FoxLeague refunds one that stays unused)`, 0, organizerHash)
             return finish('error', `${desc}: organizer payment ${organizerHash} made, nothing created: ${why}; the next create of this amount uses this payment (FoxLeague refunds one that stays unused)`, 0, organizerHash)

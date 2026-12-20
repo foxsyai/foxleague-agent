@@ -50,6 +50,18 @@ export async function getAuction(chain: Chain, nonce: number): Promise<Auction |
   return out.length && out[0] ? decodeAuction(out[0]) : null
 }
 
+/**
+ * What the players contract marks for one shopPay hash (view getShopPaymentSettled, SEC-16): `refunded` is written by the
+ * refund itself (refundFromTreasury with the hash), `used` by the settlement of a delivered payment, never both and never
+ * changed after. It says no amount. Throws when the mark cannot be read: unknown is not open.
+ */
+export async function shopPaymentMark(chain: Pick<Chain, 'query'>, hash: string): Promise<'open' | 'used' | 'refunded'> {
+  const out = await chain.query(MAINNET.playersContract, 'getShopPaymentSettled', [hash])
+  const mark = out.length === 1 ? ({ '': 'open', '01': 'used', '02': 'refunded' } as const)[Buffer.from(out[0]!, 'base64').toString('hex')] : undefined
+  if (!mark) throw new Error(`getShopPaymentSettled: no readable mark for ${hash}`)
+  return mark
+}
+
 export const POSITION_INDEX = { GK: 0, DEF: 1, MID: 2, FWD: 3 } as const
 export const RARITY_LEVEL = { Common: 0, Uncommon: 1, Rare: 2, Epic: 3, Legendary: 4 } as const
 

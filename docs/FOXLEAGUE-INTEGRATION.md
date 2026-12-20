@@ -1279,8 +1279,7 @@ even when it empties (`tournaments.rs:5464-5468`). Errors:
 
 The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
 alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
-contract holds nothing (SEC-16). No view of a single shop refund is documented here, so one
-is credited on FoxLeague's word (12.1).
+contract holds nothing (SEC-16). A shop refund has a proof of its own (12.1).
 
 ### 10.6 Cancel and delete (creator)
 
@@ -1464,6 +1463,25 @@ for an operator) (`config_registry.rs:3051-3057`). The outcome is appended to th
 ` Your payment is being refunded automatically.`, ` Your refund has been queued and will be issued by our team.`,
 ` The automatic refund could not be issued {EM} our team has been notified and will return your payment.`
 and others (`shop.rs:1316-1345`).
+
+**The proof of a refund** (SEC-16; read in FoxLeague `develop` at `1b5241cda`). `getShopPaymentSettled(<shopPay hash, 32
+bytes>)` on the players contract answers empty (open), `01` (used) or `02` (refunded). The refund writes `02` in its own
+transaction (`player_nft.rs` `refund_from_treasury`, `settle_payment_hash`), and a mark never changes. The backend sends the
+hash with every automatic refund since the contract answers this view (`shop_refund_reconcile.rs`
+`treasury_refund_preflight`), from both places that send one (`shop.rs` `auto_refund_shop_payment`, the re-issue sweep).
+- **When:** normally before the answer "being refunded automatically" arrives. A full 24-hour refund window, a paused
+  contract, an empty treasury or an unread chain defers it: tried again every hour (5 minutes when nothing was sent), with no
+  last time.
+- **No `02`, ever:** a refund FoxLeague's owner makes by hand (over the daily cap, refused by the contract, a submit with no
+  answer). It is `withdrawTreasury`, which takes no hash: the mark stays empty, or becomes `01` when the money came from
+  outside the contract.
+- **`02` without the whole amount:** the part of a condition recovery not applied and an organizer's deposit given back
+  without the private fee come back under the same mark. The mark says no amount.
+
+So the agent takes a shop payment out of its caps only when FoxLeague's answer is that it bought nothing and the mark is
+`02`. Open or unread, it keeps counting and is asked about at every tick for 31 days. One given up on after 60 minutes is
+asked about too, except a condition recovery and an organizer payment. A refund by hand keeps counting until the game day
+and the calendar month it was paid in are over, the safe side.
 
 **Final refusals for a hash** (`shop.rs:1143-1159`): `Transaction already processed`,
 `This payment was already refunded and cannot be used for a purchase.`,
@@ -2039,10 +2057,10 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   Legendary included (for the listing gate; `frontend/src/components/CardMatchWaiver.tsx`, quote route
   `players.rs:1168-1170`, contract `pay_fusion_match_waiver` refuses only a 0 price).
 - **Shop.** New confirm answers: "This payment is being refunded: the money has not been returned yet. It cannot be
-  used for a purchase; if it does not arrive, contact support." (`shop.rs:1530`; the agent treats it as final and does
-  not credit it, the conservative side), "Only a registered FoxLeague wallet can buy a Common pack ...", "Could not
-  check your registration right now." (`tx_pending`), the pack "budget window" texts; the refundable record is
-  consumed after delivery and a refund the contract refuses is handed to an operator (#503).
+  used for a purchase; if it does not arrive, contact support." (`shop.rs:1530`; the agent treats it as final and
+  credits it only once the contract marks the payment refunded, 12.1), "Only a registered FoxLeague wallet can buy a
+  Common pack ...", "Could not check your registration right now." (`tx_pending`), the pack "budget window" texts; the
+  refundable record is consumed after delivery and a refund the contract refuses is handed to an operator (#503).
 - **Sign-in budget.** `POST /api/auth/verify` answers 429 "Too many failed sign-in attempts" after 10 failed or
   replayed signatures per client or wallet in 60 s (5-minute lock); a fresh valid signature still passes.
 - **Tournaments contract (on mainnet since 2026-10-24).** The upgrades of 2026-10-16/17/22/23 add invitation tournaments,
