@@ -3383,6 +3383,107 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Security audit of the whole code (2026-12-20)
+
+A full audit of the code (Cloudflare's security-audit skill: read unit by unit, then across the units), run by
+contributors. A second model checked every finding on the code. Four are medium, the rest low; none is critical or high,
+and none was seen used. Each finding below has a test of its name in `test/audit-1220/` that fails on `main` at 45d40ff
+and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
+
+### Money and the chain
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-1 | medium | A rival that lists its best cards for sale read weaker than it plays: FoxLeague leaves listed cards out of the public roster, and an auction without a bid can be cancelled before the match. Of 46 public teams read, 3 looked weaker than they are, one at 25.1 OVR instead of 33.7 | A rival's strength is never under its public best XI OVR, which counts every card it owns. A profile that cannot be read is unknown, never the roster alone |
+| SEC-2 | medium | The swap bound held the price to the pool itself: a pushed pool sold FOXSY to the agent at any price the allowance covered | A swap that pays over 15 percent more than the usual price of the last two days (the lower median, without the last 10 minutes) is refused and the next plan tries again. FOXSY rose that much in a day on 5 of 956 days |
+| SEC-10 | low | Back to dry run or the agent's removal did not stop a live action already being prepared: its next payment was still signed | The agent row is read before every signature; dry run and a missing row stop it like the kill switch |
+| SEC-11 | low | A rival's tournament title quoted in a join refusal could be read as "already in this tournament", so an unseated payment was reported as seated | The words count only at the start of FoxLeague's own answer (`JOIN_SEATED`) |
+| SEC-12 | low | The retry of a paid seat took "already", "refunded", "not open for registration" or "deadline has passed" anywhere in a refusal as final, also inside a rival's title | Only FoxLeague's documented answers, matched from their first word, are final; any other keeps the hash for an hour, then the owner is told |
+| SEC-13 | low | 1v1s a rival played by taking our open challenges did not count in its two a week | The takers are read before a 1v1 join or a targeted create and counted; an unread taker counts against the rival being judged |
+| SEC-14 | low | A targeted 1v1 that waits had no protection when the agent tired or weakened its eleven | The change must keep the 10 percent and 55 percent bars against the rival, read again at that moment; unread refuses |
+| SEC-16 | low | An entry left the caps on FoxLeague's word that the team had left | It is credited once the contract holds nothing for the wallet; held or unread keeps counting. Shop refunds stay open |
+| SEC-17 | low | A live sync signed a second payload without checking its network fee again | A fee above the one checked and booked is refused before the signature |
+| SEC-20 | low | A sync's data field was checked only up to the endpoint's name, so a padded one raised the network fee far over the one booked | Every part is bounded and nothing may follow the last card; the payload prepared right before the signature may not cost more network fee than the one booked |
+| SEC-21 | low | A fusionMint burned three cards without a check of the new card FoxLeague announced | The preview must show the next rarity, the position chosen and each stat at least what the documented formula gives from the live stats. The signed bytes stay uncompared (open) |
+| SEC-22 | low | FOXSY and WEGLD came out of the list of every token in the wallet, which strangers can make too long to read, so paid actions stopped | FOXSY and WEGLD are read by token and the cards by collection; a failed read is unknown, never zero |
+| SEC-23 | low | The fingerprint of FoxLeague's settings counted keys but not their length, so one long key could exhaust the memory | Every path and value is counted before it is built; past 1,000,000 characters the answer is not judged |
+| SEC-24 | low | Two wallets of one player that sold a card back and forth moved the market price of its rarity, because each trading day counted once whoever traded: 7 fake sales at 40,000 outvoted 6 real ones at 11,000 | Within a window a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; the wallets are kept with each sale, and the sales already kept are read once more for them |
+
+### What other players write
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-30 | low | A FoxLeague refusal can quote a title another player wrote. The executor logs it and the next plan read that row outside any data frame | Every recent activity row sits in a frame of its own (`<<<ACTIVITY`), announced as data. The results and the refusals stay readable as facts |
+| SEC-31 | low | The previous plan came back as plain text ("your own words"), with any title the model had quoted in it | The previous plan sits in a frame of its own (`<<<PLAN`). The order of the request is unchanged |
+| SEC-32 | low | The manager chat wrote the team name as FoxLeague served it, next to the owner's strategy: a line break in it could write a false owner's message | The name goes through `txt()`, 20 characters at most. One that cannot be read says so, never "no team yet" |
+| SEC-33 | low | The digest printed served numbers without a type check: a text in one of 84 fields opened a line of its own, a false heading of the owner among them | A served number is printed only when it is one, else `unknown`. The flags of the registration line print as true, false or `?`. No value can start a line |
+| SEC-34 | low | `txt()` swapped only the ASCII double quote, so a title with a typographic one seemed to close its quotes and write the fields after it | Every kind of double quote, its look-alikes and doubled single quotes become an apostrophe |
+| SEC-35 | low | A FoxLeague refusal can quote a title another player wrote. The service log got it raw, so escape codes ran in the terminal that shows the log and a line break forged a log line | The log uses the filter Telegram uses (`printable`), and text that can quote a title stays on one line |
+| SEC-36 | low | `cli log`, `dry-run`, `simulate-as` and `plan` printed the same text raw to the owner's terminal | Every CLI output that can quote a title goes through the same filter. A result or an activity row other than a plan stays on one line |
+| SEC-37 | low | Links, @names and /commands in a title were tappable in the owner's chat: one tap on "/pause" pauses every agent | The parts of a message others can have written get a space after the slash, the @ or the dot. The bot's own commands and explorer links are unchanged |
+| SEC-38 | low | The check that a tournament title does not imitate FoxLeague was passed with look-alike letters, digits or a folded dot | The title is judged as it is read, look-alike digits and letters included. Letters of another alphabet are refused and accents are fine |
+
+### Sign-in, link and dashboard
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-40 | low | The sign-in lock was read once, before the body of `POST /login`. One address that reaches the dashboard without a proxy could open many requests while it was clean and have every password checked, not 5 | The lock is read again when the attempt's turn comes in the password queue, and the attempt is counted before the next one's turn |
+| SEC-41 | low | The lock and the password queue counted an IPv6 client as its /64 and nothing above it. 16 networks of one /48 filled the 32 places of the queue, so the owner was answered "Busy", and each /64 brought 5 more guesses | One /48 holds at most 4 places and shares a lock after 20 failures (30 s, doubling up to 1 h). A right password clears it. It never holds back a /64 that signed in since the start nor the password asked again behind a session |
+| SEC-42 | low | nginx limits `location = /login` and passes the target on as written. `//x/login` and `/x/..\login` are other pages for nginx and `/login` for the app, so they passed the limit of 30 a minute | The app answers 400 to a target that parses to `/login` and is not written `/login`. Checked behind nginx 1.31.8 with the repository's template |
+| SEC-43 | medium | While the agent restarts, another program of the machine can take the dashboard's port. The open page sent it the session cookie, which stayed valid, and the message did not say to keep away | Every session issued before ends, over restarts too. The owner is told not to open the dashboard or type the password there until it is back. The agent's own previous process has 5 seconds to end and signs nobody out. Open: a program that lets go of the port before the agent starts is not seen |
+| SEC-44 | low | With `WEB_UI_TRUST_PROXY=1` any local process writes `X-Real-IP` itself. With the owner's address, 5 wrong passwords locked the sign-in and every change that asks for the password again | Partial. A browser that signed in before counts by a signed cookie of its own, and the password asked again counts per session. Open: guesses with a new address each time, which needs a secret header or a Unix socket set in nginx |
+| SEC-45 | low | Link my Telegram lost the owner's code when a later page failed or a flood passed the page limit, because Telegram forgets a page once the next one is asked for. When a stranger had sent the right code too, a second press could link the stranger | The messages of one link are kept for as long as the link and the next look goes on from there. A look that did not read everything links nobody. The command line makes a failed look again, at most three in all |
+| SEC-46 | low | A chat was linked as the owner's whatever number of wrong 6-digit codes it had sent before the right one | A chat with more than 5 different wrong codes in one link is left out, counted over every look. Its hit does not stand in the owner's way. The dashboard tells the owner to ask for a new code |
+| SEC-47 | low | A session without the password could buy AI answers without end: Talk to the manager (side by side with Clear), Plan now and a loop of Retire, Restore and Resume | 120 messages at once, then one every 5 minutes. 30 plans started by hand per agent, then one every 30 minutes. The agent's schedule and `/do` are not held back. No amount of money is chosen |
+
+### Install, update and release
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-3 | low | `setup` wrote the recovery words into an existing `.env` in place, before its mode was narrowed: one made by hand and readable by others showed them | The words go into a new file of mode 600 that takes the place of the old one; a link stays a link and the owner stays the owner |
+| SEC-50 | medium | Two updates started from different processes wrote the same archive and the SHA-256 was computed on the bytes from the network. A release source could have foreign code unpacked and run | One update at a time from before the download, a file of its own for each download and a second hash on the disk right before the unpack |
+| SEC-51 | low | A release source could hide new versions by serving an old signed manifest: the agent said that it runs the newest version | The newest signed version offered is kept. A source that goes below it is reported to the owner once and at every check |
+| SEC-52 | low | The release tool signed whatever commit the local tag named, also one that nobody reviewed | The tag is resolved once, its commit must be on the main of origin and the tool names it before the passphrase |
+| SEC-53 | low | A fork's CI run for a pull request into another branch could turn the required status of main green | A fork's run counts only when every pull request from its branch is into main and was never moved there |
+
+Looked at and not a defect: SEC-15, an open 1v1's OVR range passed with unsynced training. The range reads the live
+stats, unsynced training included: read on 40 public teams on 2026-12-20, where the public number followed the live
+stats in every team whose cards were all to be seen.
+
+Older notes of this file that no longer hold: the Telegram links of a quoted title (R30A-1), the plan reading FoxLeague's
+refusals outside a data frame, five guesses for each /64, the look-alike titles, the flood during Link my Telegram, Plan
+now and Talk to the manager without a limit, the escapes in `cli log`, the number fields of ATK-5 and the fork path of
+the CI section. "Any `X-Real-IP` from a process on the machine" holds in part (SEC-44).
+
+Stays open:
+- **Shop refunds (with SEC-16).** A shop payment still leaves the caps on FoxLeague's word that it was refunded: no
+  answer is documented that proves one payment's refund on the chain.
+- **The signed card of a fusion (SEC-21).** The check is on FoxLeague's preview. The bytes the agent signs are not
+  compared: their encoding is not documented here.
+- **The dashboard's port (SEC-43).** A program that takes the port while the agent is stopped and lets go before it starts
+  is not seen; a session cookie it caught is good for up to 12 hours.
+- **`X-Real-IP` (SEC-44).** With `WEB_UI_TRUST_PROXY=1` a process on the server can still guess passwords without a lock,
+  one address at a time. Closing it takes a secret header or a Unix socket in the nginx file of each server.
+- **The sign-in (SEC-41).** An owner inside the attacking /48 who has not signed in since the start waits with it, up to an
+  hour at a time.
+- **AI answers (SEC-47).** 120 messages and 30 plans an agent can still be bought at once from a stolen session. The
+  counts are in memory. Only a limit in dollars closes it, the owner's choice.
+- **1v1s (SEC-13, SEC-14).** A rival at its two a week can still take the next open challenge. While a targeted challenge
+  waits (at most 240 minutes) ranked games and training are refused more often.
+- **The market price (SEC-24).** A rarity that one pair of wallets alone traded in the whole window keeps that pair's
+  price, and several wallets still move it, at 10 percent commission a sale.
+- **The swap (SEC-2).** The first swap of a fresh install has no price history and is bounded by the allowance alone.
+- **Titles (SEC-37, SEC-38).** Separators inside a word (`F.O.X.S.Y`) pass the check. Titles in another alphabet are
+  refused, the owner's own included.
+- **Served numbers** inside sentences of `gate.ts`, `own-tournaments.ts`, `calendar.ts` and the refusals of `rules.ts` are not
+  type-checked; a text there can only lengthen its own line.
+- **Releases (SEC-51).** The manifest has no signed expiry date: an install that was never offered a newer version cannot
+  tell that one is hidden.
+- **The fork path (SEC-53)** was proven against a stand-in for `gh`. On the first pull request from a fork check that
+  the job's token reads the issue events and that a change of base shows in them.
+- **AGENTS.md rule 6** names only the snapshot frame; it should read "a data frame of the request (the snapshot, the
+  recent activity or the previous plan)". Left to the maintainer, because a change there fails the review on purpose.
+
 ## FoxLeague's manual of 17 Dec and the XP booster at 1,000 FOXSY (2026-12-17)
 
 FoxLeague's mainnet is rc.119 (`origin/main` 157c5e2af, promotion #916). Its #914 (owner 2026-12-16) drops the XP
