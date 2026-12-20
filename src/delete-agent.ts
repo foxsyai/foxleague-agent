@@ -34,7 +34,7 @@ export async function neverUsedOrWhy(d: DeleteDeps, index: number): Promise<Agen
   if (d.topups?.waitingFor(index)) throw new Error(`${name} has a Binance top-up waiting or on its way: let it arrive or expire first`)
   let read: [Awaited<ReturnType<Chain['account']>>, Awaited<ReturnType<Chain['esdts']>>, Awaited<ReturnType<FoxLeague['user']>>]
   try {
-    read = await Promise.all([d.chain.account(agent.address), d.chain.esdts(agent.address), d.fox.user(agent.address)])
+    read = await Promise.all([d.chain.account(agent.address), d.chain.esdts(agent.address, { all: true }), d.fox.user(agent.address)])
   } catch (err) {
     throw new Error(`${name}: the wallet could not be read (${err instanceof Error ? err.message : String(err)}), so nothing was deleted; try again in a minute`)
   }

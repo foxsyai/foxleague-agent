@@ -419,6 +419,13 @@ There is no player-facing balance route; the web app reads the chain directly
 | EGLD and nonce | `GET {gateway}/address/{addr}` then `data.account.balance` / `.nonce` | `GET {api}/accounts/{addr}` |
 | Player NFTs (how the backend reads them) | `GET {gateway}/address/{addr}/esdt`, keys starting with `FXLP-6f28e5-` (`backend/src/chain.rs:5954`) | `GET {api}/accounts/{addr}/nfts?collection=FXLP-6f28e5&size=10000` (`backend/src/chain.rs:6124`) |
 
+The agent reads FOXSY and WEGLD by their token from the gateway (`Chain.esdts`, SEC-22): a token the wallet does not hold
+answers `"balance": "0"` (MultiversX `mx-chain-vm-common-go`, `esdtDataStorage.go`). An answer without a whole
+number is a failed read, never zero. The cards are read by their collection,
+`GET {api}/accounts/{addr}/nfts?collections=FXLP-6f28e5&size=10000&fields=identifier,nonce,balance`. They come from the
+gateway's whole list when the API does not give them all. No balance comes from that list: anyone can send the wallet
+tokens and a list of more than 8 MB is not read.
+
 Both tokens have 18 decimals. The web app flags "low EGLD" under 0.01 EGLD
 (`chainBalance.ts:22-23`, `:204-206`). It polls the header balance every 20 s and after every spend
 (`frontend/src/components/Layout.tsx:53-211`).
