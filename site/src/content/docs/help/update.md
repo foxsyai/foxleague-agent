@@ -91,8 +91,8 @@ start and the line names the command that starts it. One still stopping (a busy 
 up to three minutes) is waited for, then stays stopped too. Type it as yourself, without sudo: as root on your install it stops before it changes anything and says
 so, because root's files there would keep the agent from starting.
 
-Pasting the install line again also works: it downloads the newest version, checks it against the release's
-checksum, prepares it next to the installed one (Node.js and dependencies) and puts it in place only once that
+Pasting the install line again also works: it downloads the newest version, checks its signature with the key that
+came with the version you run and the download against the release's checksum, prepares it next to the installed one (Node.js and dependencies) and puts it in place only once that
 ended well, then runs the installer, which offers your earlier answers as the defaults. If the preparing fails
 (no network, for example), nothing was changed and the agent runs as before. While another update is being
 installed (**Update now**, `/upgrade` or `./install.sh --update`) the line says so and changes nothing: paste it

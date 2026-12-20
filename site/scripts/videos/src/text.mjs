@@ -7,7 +7,7 @@
 // Formats the lines below rely on:
 //   install.sh:40 say  = an empty line, then the text in bold yellow     install.sh:41 info = two spaces, then the text
 //   install.sh:59 ask  = "  question [default]: "                        install.sh:60 yes_no = ask "question (y/n)"
-//   get.sh:30 say      = as install.sh's                                 get.ps1:88 Write-FoxStep = empty line, yellow
+//   get.sh:32 say      = as install.sh's                                 get.ps1:88 Write-FoxStep = empty line, yellow
 //   get.ps1:89 Write-FoxLine = two spaces, then the text                 get.ps1:91 Write-FoxNote = the same, yellow
 //   get.ps1:98 Read-FoxLine  = Read-Host, which adds ": " to the question
 
@@ -50,9 +50,9 @@ export function texts(os) {
 
     // ---------------- get.sh, then the start of install.sh ----------------
     download: () => [
-      '', [gs(125, 'Downloading foxleague-agent $ver into $DIR', 'y')],
-      [gs(128, "  The download matches the release's checksum.")],
-      '', [gs(259, 'Starting the installer', 'y')],
+      '', [gs(175, 'Downloading foxleague-agent $ver into $DIR', 'y')],
+      [gs(178, "  The download matches the release's checksum.")],
+      '', [gs(309, 'Starting the installer', 'y')],
       ...say(860, 'foxleague-agent installer'),
       info(861, 'It sets up local agents that manage FoxLeague teams for you, with a dashboard on this machine.'),
       info(862, 'Nothing is shared with anyone: your wallet words and keys stay in this folder.'),

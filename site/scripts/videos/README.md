@@ -228,9 +228,9 @@ Checked against commit d80eb2a (2026-11-22): 132 quoted lines, 0 changed.
 | windows | `get.ps1:1329` | foxleague-agent installer for Windows | ok |
 | windows | `get.ps1:1330` | The agent runs in Ubuntu, a Linux inside Windows (WSL 2). This installer sets that up and then starts the | ok |
 | windows | `get.ps1:1331` | same guided installer as on Linux. It is safe to paste the line again at any time: it goes on where it stopped. | ok |
-| windows, mac, linux | `get.sh:125` | Downloading foxleague-agent 1.0.0 into /home/ana/foxleague-agent / Downloading foxleague-agent 1.0.0 into /Users/ana/foxleague-agent | ok |
-| windows, mac, linux | `get.sh:128` | The download matches the release's checksum. | ok |
-| windows, mac, linux | `get.sh:259` | Starting the installer | ok |
+| windows, mac, linux | `get.sh:175` | Downloading foxleague-agent 1.0.0 into /home/ana/foxleague-agent / Downloading foxleague-agent 1.0.0 into /Users/ana/foxleague-agent | ok |
+| windows, mac, linux | `get.sh:178` | The download matches the release's checksum. | ok |
+| windows, mac, linux | `get.sh:309` | Starting the installer | ok |
 | windows, mac, linux | `install.sh:239` | Downloading Node.js v22.22.0 (a private copy, nothing is installed system-wide) | ok |
 | windows, mac, linux | `install.sh:274` | Node.js v22.22.0 at /home/ana/foxleague-agent/.node/bin/node / Node.js v22.22.0 at /Users/ana/foxleague-agent/.node/bin/node | ok |
 | windows, mac, linux | `install.sh:749` | Removing the background service | ok |
