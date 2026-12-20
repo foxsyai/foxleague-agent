@@ -77,7 +77,8 @@ export function cookies(req: IncomingMessage): Record<string, string> {
  * The peer's address. X-Real-IP is honoured only behind our own proxy: WEB_UI_TRUST_PROXY=1 and the
  * request coming from this machine (nginx on a server sets the header from $remote_addr). Anywhere
  * else the header is attacker-controlled and the socket address is used, so a forged header cannot
- * dodge the per-address login lockout.
+ * dodge the per-address login lockout. Behind the proxy another process of the same machine can still write the header:
+ * what must not depend on it counts by the browser's mark or by the session (SEC-44).
  */
 function clientIp(req: IncomingMessage): string {
   const socket = req.socket.remoteAddress || '?'
@@ -110,6 +111,9 @@ function crossOrigin(req: IncomingMessage): boolean {
 
 /** The sign-in page's mark: a SameSite=Strict cookie, which a browser sends only with requests from the dashboard's own site. */
 const LOGIN_MARK = 'foxagent_login'
+
+/** The mark of a browser that signed in before (Sessions.markBrowser): sent to the sign-in page only. */
+const BROWSER_MARK = 'foxagent_browser'
 
 /**
  * Whether a POST /login comes from another website (ATTACK-2). The sign-in is a plain form, and the dashboard's pages
@@ -172,7 +176,7 @@ async function readBody(req: IncomingMessage, limit = 64 * 1024): Promise<string
   return Buffer.concat(chunks).toString('utf8')
 }
 
-function send(res: ServerResponse, status: number, body: string, type: string, extra: Record<string, string> = {}): void {
+function send(res: ServerResponse, status: number, body: string, type: string, extra: Record<string, string | string[]> = {}): void {
   res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': type, ...extra })
   res.end(body)
 }
@@ -259,8 +263,14 @@ export function raisesAiSpend(current: { model: string; effort: string }, next: 
 }
 
 const REVOKED_SESSIONS_KEY = 'revoked_sessions'
+/** Part of the key of the sessions once the port was in another program's hands: a new value ends every session (SEC-43). */
+const SESSION_EPOCH_KEY = 'session_epoch'
+/** The process that served the dashboard last, so the next one knows it when it still holds the port (SEC-43). */
+const DASHBOARD_PID_KEY = 'dashboard_pid'
 /** A dashboard port that could not be opened is tried again this often, until it is free. */
 export const LISTEN_RETRY_MS = 60_000
+/** The agent's previous process is gone 1.5 seconds after its stop (service.ts): who holds the port longer is another program. */
+export const PREVIOUS_EXIT_MS = 5_000
 
 /** A model and effort an agent plays with; for the all-agents pair, also what an agent with a model of its own inherits (R82A-1). */
 type AiPair = { model: string; effort: string; ownModelEffort?: string }
@@ -317,27 +327,33 @@ export function allAgentsAiNeedsPassword(all: AiPair, next: AiPair, agents: read
   })
 }
 
-export function startWeb(service: Service, creds: Credentials, port: number, host = '127.0.0.1', o: { retryMs?: number } = {}): Server {
+export function startWeb(service: Service, creds: Credentials, port: number, host = '127.0.0.1', o: { retryMs?: number; previousExitMs?: number } = {}): Server {
   // The marks of logged-out sessions live in the store, so a restart (an update restarts the service) does not
-  // bring a logged-out cookie back (ATTACK-6).
-  const sessions = new Sessions(creds.secretKey, creds.passwordHash, {
+  // bring a logged-out cookie back (ATTACK-6). Without an epoch the key is the one of the versions before SEC-43, so
+  // an update signs nobody out.
+  const openSessions = (epoch: string | undefined): Sessions => new Sessions(creds.secretKey, epoch ? `${creds.passwordHash}:${epoch}` : creds.passwordHash, {
     load: () => service.store.getKv(REVOKED_SESSIONS_KEY),
     save: value => service.store.setKv(REVOKED_SESSIONS_KEY, value),
   })
+  let sessions = openSessions(service.store.getKv(SESSION_EPOCH_KEY))
   const throttle = new LoginThrottle()
   const loginWork = new BoundedQueue()
   const secureCookie = process.env.WEB_UI_INSECURE_COOKIE !== '1'
   const cookieFlags = `HttpOnly; SameSite=Lax; Path=/${secureCookie ? '; Secure' : ''}`
-  /** The password again for a sensitive change, under the login's lockout (throws 429 or 403). */
+  /**
+   * The password again for a sensitive change, under a lockout like the login's (throws 429 or 403). It counts for the
+   * session, never for the address: a stranger who names the owner's address cannot block it, and a stolen session
+   * gets no more tries by naming others (SEC-44).
+   */
   const recheckPassword = (req: IncomingMessage, password: unknown): void => {
-    const ip = clientIp(req)
-    const gate = throttle.check(ip, undefined, { global: false }) // behind a session: only this address's own failures count
+    const client = `session:${sessions.csrfFor(cookies(req)[COOKIE_NAME] ?? '')}`
+    const gate = throttle.check(client, undefined, { global: false })
     if (!gate.ok) throw new HttpFail(429, `too many attempts; try again in ${gate.waitS} s`)
     if (!verifyPassword(String(password ?? ''), creds.passwordHash)) {
-      throttle.recordFailure(ip)
+      throttle.recordFailure(client)
       throw new HttpFail(403, 'wrong password')
     }
-    throttle.recordSuccess(ip)
+    throttle.recordSuccess(client)
   }
 
   /**
@@ -455,7 +471,8 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   }
 
   // Every showing of the sign-in page renews its mark (see foreignLogin); it holds nothing and opens nothing.
-  const loginMark = `${LOGIN_MARK}=1; Max-Age=${30 * 86_400}; HttpOnly; SameSite=Strict; Path=/login${secureCookie ? '; Secure' : ''}`
+  const loginOnly = (days: number) => `Max-Age=${days * 86_400}; HttpOnly; SameSite=Strict; Path=/login${secureCookie ? '; Secure' : ''}`
+  const loginMark = `${LOGIN_MARK}=1; ${loginOnly(30)}`
   const loginPage = (res: ServerResponse, status: number, error: string) => sendPage(res, status, PAGES.login.replace('{{ERROR}}', escapeHtml(error)), { 'set-cookie': loginMark })
 
   const server = createServer(async (req, res) => {
@@ -468,6 +485,10 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         throw new HttpFail(400, 'bad request')
       }
       const path = url.pathname
+      // nginx limits the sign-in page by its path and passes the target on as it was written. One that nginx takes for
+      // another page and this parser for /login ("//x/login", "/x/..\login") would pass that limit, so the sign-in
+      // answers to its own spelling only (SEC-42).
+      if (path === '/login' && (req.url ?? '').split('?', 1)[0] !== '/login') throw new HttpFail(400, 'bad request')
       const method = req.method ?? 'GET'
       const session = cookies(req)[COOKIE_NAME]
       const user = sessions.verify(session)
@@ -482,22 +503,33 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         // browser must not count wrong passwords against the owner's own address (ATTACK-2).
         if (foreignLogin(req)) return loginPage(res, 403, 'That sign-in did not come from this page. Try again here.')
         const ip = clientIp(req)
-        const gate = throttle.check(ip)
+        // A browser that signed in before answers for itself, not for its address (SEC-44).
+        const browser = sessions.browserOf(cookies(req)[BROWSER_MARK])
+        const client = browser ?? clientKey(ip)
+        const lock = () => throttle.check(client, undefined, { global: !browser })
+        const gate = lock()
         if (!gate.ok) return loginPage(res, 429, `Too many attempts. Try again in ${gate.waitS} s.`)
         const form = new URLSearchParams(await readBody(req, 4096))
         const username = form.get('username') ?? ''
         const password = form.get('password') ?? ''
         // Both checks always run, so the timing does not reveal which one failed.
         // Off the event loop and one at a time: a flood of attempts must not stall the executor or the kill switch.
-        const passOk = await loginWork.run(() => verifyPasswordAsync(password, creds.passwordHash), clientKey(ip))
-        if (passOk === null) return loginPage(res, 429, 'Busy: too many sign-in attempts at once. Try again in a few seconds.')
-        const userOk = username.length === creds.username.length && username === creds.username
-        if (!(passOk && userOk)) {
-          throttle.recordFailure(ip)
-          return loginPage(res, 401, 'Wrong username or password.')
-        }
-        throttle.recordSuccess(ip)
-        return send(res, 303, '', 'text/plain', { location: '/', 'set-cookie': `${COOKIE_NAME}=${sessions.issue(username)}; Max-Age=${SESSION_TTL_S}; ${cookieFlags}` })
+        // The lock is read again when this attempt's turn comes, and the attempt is counted before the next one's turn:
+        // requests opened while the address was still clean cannot get past the lock together (SEC-40).
+        const turn = await loginWork.run(async () => {
+          const now = lock()
+          if (!now.ok) return { ...now, signedIn: false }
+          const passOk = await verifyPasswordAsync(password, creds.passwordHash)
+          const userOk = username.length === creds.username.length && username === creds.username
+          const signedIn = passOk && userOk
+          if (!signedIn) throttle.recordFailure(client)
+          else for (const c of new Set([client, clientKey(ip)])) throttle.recordSuccess(c)
+          return { ...now, signedIn }
+        }, client, browser !== null)
+        if (turn === null) return loginPage(res, 429, 'Busy: too many sign-in attempts at once. Try again in a few seconds.')
+        if (!turn.ok) return loginPage(res, 429, `Too many attempts. Try again in ${turn.waitS} s.`)
+        if (!turn.signedIn) return loginPage(res, 401, 'Wrong username or password.')
+        return send(res, 303, '', 'text/plain', { location: '/', 'set-cookie': [`${COOKIE_NAME}=${sessions.issue(username)}; Max-Age=${SESSION_TTL_S}; ${cookieFlags}`, `${BROWSER_MARK}=${sessions.markBrowser()}; ${loginOnly(365)}`] })
       }
 
       if (!user) {
@@ -813,6 +845,29 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   // A port that cannot be opened (another program holds it) must not end the agent: the agents play without the
   // dashboard. The owner is told once, and the port is tried again until it is free.
   let told = false
+  // While another program holds the port, the page the owner left open sends it the session cookie and whoever opens the
+  // dashboard sees that program's page (SEC-43). So every session issued before ends, at once and for good, unless the
+  // holder is the agent's own previous process on its way out. The owner is warned once the port stays held.
+  let heldSince: number | null = null
+  let ended = false
+  let warned = false
+  const previousProcess = (): boolean => {
+    try {
+      const pid = Number(service.store.getKv(DASHBOARD_PID_KEY))
+      return Number.isInteger(pid) && pid > 0 && pid !== process.pid && process.kill(pid, 0)
+    } catch {
+      return false // it ended, belongs to someone else or is not known: never taken for our own
+    }
+  }
+  const endSessions = (): void => {
+    const epoch = randomBytes(16).toString('hex')
+    sessions = openSessions(epoch)
+    try {
+      service.store.setKv(SESSION_EPOCH_KEY, epoch)
+    } catch (err) {
+      console.error('the end of the dashboard sessions could not be saved: it holds until the next restart only:', err instanceof Error ? err.message : err)
+    }
+  }
   let closed = false
   let retry: NodeJS.Timeout | undefined
   const listen = (): void => {
@@ -820,8 +875,14 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   }
   server.on('listening', () => {
     console.log(`web UI on http://${host}:${port}`)
+    try {
+      service.store.setKv(DASHBOARD_PID_KEY, String(process.pid))
+    } catch {
+      // not recorded: should the next start meet this process on the port, it takes it for another program
+    }
     if (told) service.notify(`The dashboard is back: it answers on port ${port}.`)
-    told = false
+    told = ended = warned = false
+    heldSince = null
   })
   server.on('error', (err: NodeJS.ErrnoException) => {
     // Only a failed listen is handled here; any other error of the server ends the process, as it always did.
@@ -832,7 +893,25 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
       const how = service.cfg.isServer ? "set WEB_UI_PORT in the agent's env file and restart the service" : "set WEB_UI_PORT in the .env file of the agent's folder and restart the agent"
       service.notify(`The dashboard could not start: port ${port} on this machine ${why}. Your agents keep playing without the dashboard. The agent tries the port again every minute. To use another port, ${how}.`)
     }
-    retry = setTimeout(listen, o.retryMs ?? LISTEN_RETRY_MS)
+    let wait = o.retryMs ?? LISTEN_RETRY_MS
+    if (err.code === 'EADDRINUSE') {
+      heldSince ??= Date.now()
+      const left = heldSince + (o.previousExitMs ?? PREVIOUS_EXIT_MS) - Date.now()
+      if (!ended && (left <= 0 || !previousProcess())) {
+        ended = true
+        endSessions()
+      }
+      if (left > 0) wait = Math.min(wait, left)
+      else if (!warned) {
+        warned = true
+        service.notify(
+          `Another program on this machine holds port ${port}, the port of your dashboard. It can show a false sign-in page there. ` +
+            'Do not open the dashboard and do not type your password at that port until the agent says that the dashboard is back. ' +
+            `Every browser was signed out: sign in again once it is back. If you typed your password there while the agent was stopped, change it with ${service.cfg.isServer ? 'agentctl.sh' : './cli.sh'} set-web-password and restart the agent.`,
+        )
+      }
+    }
+    retry = setTimeout(listen, wait)
     retry.unref()
   })
   server.on('close', () => {

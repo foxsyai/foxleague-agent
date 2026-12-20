@@ -575,6 +575,11 @@ system once the agent runs.
   and on Telegram. Your agents keep playing without the dashboard; the agent tries the port again every minute.
   Close the other program or choose another port. For another port run `./install.sh` again; you can also set
   `WEB_UI_PORT` in `.env` and restart the agent.
+- **"Another program on this machine holds port ..., the port of your dashboard":** that program can show a false sign-in
+  page. Do not open the dashboard and do not type your password at that port until the agent says "The dashboard is
+  back". Every browser was signed out, because an open dashboard page may have sent its session to that program: sign in
+  again once the dashboard is back. If you typed your password there, change it with `./cli.sh set-web-password` and
+  restart the agent.
 - **The dashboard asks for the login although I am signed in:** the dashboard may be open in two browsers, for
   example a tab inside an editor and your default browser. Each has its own sign-in: log in there too.
 - **"The update to ... was not installed: this system's tar cannot unpack inside the agent's background service":**
