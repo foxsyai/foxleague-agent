@@ -3386,10 +3386,9 @@ Stays open:
 ## Security audit of the whole code (2026-12-20)
 
 A full audit of the code (Cloudflare's security-audit skill: read unit by unit, then across the units), run by
-contributors. Every finding was checked a second time on the code. Four are medium, the rest low; none is critical or
-high, and none was seen used. "Hardening" marks a weakness that needs another defect first. Each row has a test of its
-name in `test/audit-1220/` that fails on `main` at 45d40ff and passes now. Fixes by Claude Opus 5.5. No existing test was
-changed.
+contributors. Every finding was checked a second time on the code. Six are medium, the rest low; none is critical or high,
+and none was seen used. "Hardening" marks a weakness that needs another defect first. Each row has a test of its name in
+`test/audit-1220/` that fails on `main` at 45d40ff and passes now. Fixes by Claude Opus 5.5. No existing test was changed.
 
 ### Money and the chain
 
