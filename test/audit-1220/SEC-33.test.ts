@@ -105,14 +105,14 @@ test('SEC-33: a number that is none is unknown, never 0, absent or another value
   assert.match(digest, /Matches started today: unknown\/5/)
 })
 
-test('SEC-33: the line of a team not registered yet prints its served numbers and its flag in their shape only', () => {
+test('SEC-33: the line of a team not registered yet prints its served numbers and flags in their shape only', () => {
   const line = (more: object) => {
     const s = full()
     Object.assign(s.registration, { registered: false, ...more })
     return renderDigest(s).split('\n').filter(l => l.includes('NOT REGISTERED') || l.includes('MARKER'))
   }
   assert.deepEqual(line({}), ['NOT REGISTERED: fee paid on chain true, whitelisted true, relayer true (5000 relays left today), fee 5000 FOXSY'])
-  assert.deepEqual(line({ relayerEnabled: HOSTILE, relaysRemaining: HOSTILE }), ['NOT REGISTERED: fee paid on chain true, whitelisted true, relayer ? (unknown relays left today), fee 5000 FOXSY'])
+  assert.deepEqual(line({ whitelisted: HOSTILE, relayerEnabled: HOSTILE, relaysRemaining: HOSTILE }), ['NOT REGISTERED: fee paid on chain true, whitelisted ?, relayer ? (unknown relays left today), fee 5000 FOXSY'])
 })
 
 test('SEC-33: numbers are printed as before', () => {

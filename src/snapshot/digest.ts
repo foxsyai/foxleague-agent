@@ -76,6 +76,9 @@ export function when(v: unknown): string {
  */
 const known = (v: unknown, missing = 'unknown'): string => (typeof v === 'number' && Number.isFinite(v) ? String(v) : v === null || v === undefined ? missing : 'unknown')
 
+/** A yes or no the registration line prints: true, false or `?` for anything else (SEC-33). */
+const flag = (v: unknown): string => (typeof v === 'boolean' ? String(v) : '?')
+
 const SHORT: Record<string, string> = { speed: 'spd', accuracy: 'acc', defense: 'def', power: 'pow', control: 'ctl', vision: 'vis', stamina: 'sta' }
 /** XP a stat's pool needs for +1 (FoxLeague's stat bump), and the pool from which the squad line shows it. */
 export const XP_PER_POINT = 2000
@@ -398,7 +401,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   const r = s.registration
   if (!r.registered) {
     out.push(
-      `NOT REGISTERED: fee paid on chain ${r.feePaidOnChain ?? '?'}, whitelisted ${r.whitelisted ?? '?'}, relayer ${typeof r.relayerEnabled === 'boolean' ? r.relayerEnabled : '?'} (${known(r.relaysRemaining, '?')} relays left today), fee ${known(s.config?.registration_fee_foxsy, '?')} FOXSY`,
+      `NOT REGISTERED: fee paid on chain ${flag(r.feePaidOnChain)}, whitelisted ${flag(r.whitelisted)}, relayer ${flag(r.relayerEnabled)} (${known(r.relaysRemaining, '?')} relays left today), fee ${known(s.config?.registration_fee_foxsy, '?')} FOXSY`,
     )
   } else if (s.profile) {
     const p = s.profile
