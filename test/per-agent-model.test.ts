@@ -109,7 +109,7 @@ type Inner = {
   shadowStrategistFor(model: string, effort: string): Strategist
   strategistFor(model: string): Strategist
   nextAt: Map<number, number>
-  callExpectedWithinHour(now?: number, pair?: { model: string; effort: string }): boolean
+  callExpectedWithin(within: number, now?: number, pair?: { model: string; effort: string }): boolean
   wallet(i: number): { address: string }
 }
 
@@ -121,6 +121,7 @@ async function service(o: { agents?: number; all?: string; own?: Record<number, 
   const { Service } = await import('../src/service.ts')
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-pam-')), o.all))
   svc.ensureAgents()
+  ;(svc as unknown as { started: boolean }).started = true // as start() sets it: the cache rule reads the schedule (R128A-4)
   const inner = svc as unknown as Inner
   for (let i = 1; i < (o.agents ?? 1); i++) svc.store.addAgent(i, inner.wallet(i).address)
   for (const [i, own] of Object.entries(o.own ?? {})) svc.store.updateSettings(Number(i), own as Partial<AgentSettings>)
@@ -205,22 +206,27 @@ test('PAM-4 an own value the list does not know, written by hand on the server: 
   assert.equal(said(/its own/), 0)
 })
 
-test('PAM-5 the game manual\'s cache belongs to one model and effort: warmth and "another call due within the hour" are counted for that pair only', async t => {
-  // The strategist: the effort of each request, and the cache decision asked for that model and effort.
+test('PAM-5 the game manual\'s cache belongs to one model and effort: a living cache and "more calls due" are counted for that pair only; so is the keep-alive', async t => {
+  // The strategist: the effort of each request and the cache decision asked for that model and effort (R128A-3 asks it
+  // at the request again, as before KEEP-1), then the keep-alive's.
   const asks: string[][] = []
   let soon = true
   const s = new strategist.Strategist('test-key', OPUS, 'high', ((model: string, effort: string) => (asks.push([model, effort]), soon)) as () => boolean)
   const sent: Request[] = []
   ;(s as unknown as { client: unknown }).client = { beta: { messages: { stream: (p: Request) => ({ finalMessage: async () => (sent.push(p), { ...planned(p), usage: { input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 60_000 } }) }) } } }
   const plan = (s as unknown as { planFromRequest(r: string, c?: AbortSignal, effort?: string): Promise<unknown> }).planFromRequest.bind(s)
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   await plan('one', undefined, 'high')
   soon = false
   await plan('two', undefined, 'low')
   await plan('three', undefined, 'high')
   assert.deepEqual(sent.map(p => [p.output_config.effort, p.max_tokens, p.system[0]!.cache_control !== undefined]), [['high', 32_000, true], ['low', 16_000, false], ['high', 32_000, true]], 'warm at high, cold at low: another effort may not read that cache')
-  assert.deepEqual(asks, [[OPUS, 'high'], [OPUS, 'low']], 'the schedule is asked for the pair of the request (a warm cache asks nothing)')
+  assert.deepEqual(asks, [[OPUS, 'high'], [OPUS, 'low']], 'the schedule is asked for the pair of the request (a living cache asks nothing)')
+  t.mock.timers.tick(50 * 60_000)
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r))
+  assert.deepEqual(asks.slice(2), [[OPUS, 'high']], 'the keep-alive asks for its own pair, the only one cached')
   assert.equal(s.effort, 'high', 'the strategist\'s own effort is untouched by a request at another one')
+  t.mock.timers.reset()
 
   // The service: from its schedule, for one pair at a time.
   const m = await service({ agents: 3, own: { 0: { aiModel: HAIKU, aiEffort: 'high' }, 1: { aiModel: HAIKU, aiEffort: 'low' } } })
@@ -229,7 +235,7 @@ test('PAM-5 the game manual\'s cache belongs to one model and effort: warmth and
   m.inner.nextAt.set(0, now + 30 * 60_000)
   m.inner.nextAt.set(1, now + 120 * 60_000)
   m.inner.nextAt.set(2, now + 120 * 60_000)
-  const due = (model?: string, effort?: string) => m.inner.callExpectedWithinHour(now, model ? { model, effort: effort! } : undefined)
+  const due = (model?: string, effort?: string) => m.inner.callExpectedWithin(55 * 60_000, now, model ? { model, effort: effort! } : undefined)
   assert.equal(due(), true, 'without a pair: any call, as before')
   assert.equal(due(HAIKU, 'high'), true, 'agent 1 plans on Haiku 5.5 at high in 30 minutes')
   assert.equal(due(HAIKU, 'low'), false, 'agent 2 plans on Haiku 5.5 at low only in 2 hours')
@@ -237,13 +243,14 @@ test('PAM-5 the game manual\'s cache belongs to one model and effort: warmth and
   m.inner.nextAt.set(2, now + 20 * 60_000)
   assert.equal(due(SONNET, 'medium'), true)
   assert.equal(due(SONNET, 'high'), false)
-  // Each strategist of the service asks for its own model and the effort of the request.
-  const ask = (x: Strategist, model: string, effort: string) => (x as unknown as { expectsCallSoon(m: string, e: string): boolean }).expectsCallSoon(model, effort)
+  // Each strategist of the service keeps a cache alive for its own model and effort, within its model's horizon (R128A-3).
+  const ask = (x: Strategist, model: string, effort: string) => (x as unknown as { keepWarm(m: string, e: string, within: number): boolean }).keepWarm(model, effort, strategist.keepHorizonMs(model))
   assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'high'), true)
-  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), false)
+  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), true, 'agent 2 plans in 2 hours: within Haiku 5.5\'s 450 minutes')
+  m.inner.nextAt.set(1, now + 10 * 60 * 60_000)
+  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), false, 'in 10 hours: left to expire')
   assert.equal(ask(m.svc.strategist!, SONNET, 'medium'), true)
-  m.inner.nextAt.set(0, now + 120 * 60_000)
-  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'high'), false)
+  assert.equal(ask(m.svc.strategist!, SONNET, 'max'), false, 'nobody plans at that effort')
 })
 
 // ---- shadow plans per agent, each entry with its own effort ----
@@ -381,9 +388,9 @@ test('PAM-7 in the service: an agent with its own list asks the same model at th
     m.inner.nextAt.set(0, now + 30 * 60_000)
     m.inner.nextAt.set(1, now + 120 * 60_000)
     m.inner.nextAt.set(2, now + 120 * 60_000)
-    for (const effort of ['high', 'low', 'medium', 'xhigh']) assert.equal(m.inner.callExpectedWithinHour(now, { model: OPUS, effort }), true, effort)
-    assert.equal(m.inner.callExpectedWithinHour(now, { model: OPUS, effort: 'max' }), false)
-    assert.equal(m.inner.callExpectedWithinHour(now, { model: SONNET, effort: 'medium' }), false)
+    for (const effort of ['high', 'low', 'medium', 'xhigh']) assert.equal(m.inner.callExpectedWithin(55 * 60_000, now, { model: OPUS, effort }), true, effort)
+    assert.equal(m.inner.callExpectedWithin(55 * 60_000, now, { model: OPUS, effort: 'max' }), false)
+    assert.equal(m.inner.callExpectedWithin(55 * 60_000, now, { model: SONNET, effort: 'medium' }), false)
   } finally {
     await m.svc.stop()
   }

@@ -10,7 +10,8 @@
 // fails here until the numbers are looked at again), the list prices in MODELS, the default tick and active hours.
 // The cost of the default (Haiku 5.5 at high since the owner's decision of 2026-11-20, DEF-1; Sonnet 5.5 at medium
 // before) is derived from the measured token counts; no cost of a model is stated that was neither measured nor derived
-// this way.
+// this way. Since KEEP-1 (2026-12-20) a lone agent's plans read the manual from the cache, so the day is derived from one
+// cache write, the reads and the keep-alives.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -82,24 +83,41 @@ test('DOCS-4 the stated size of the rules and the manual holds for the text ever
   }
 })
 
-test('DOCS-4 the stated cost of a plan at the defaults is what its input costs at the list price, plus a short answer', () => {
-  // Priced as the code books it (usd): Haiku 5.5's card for a prompt over 100,000 tokens, which a plan's is. Its answer
-  // at high effort is about 16,300 tokens (src/strategist/strategist.ts, roomFor), about $0.04 at that card.
-  const input = usd(DEFAULT_AI.model, { input_tokens: planInputTokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, iterations: null } as unknown as Anthropic.Beta.BetaUsage)
-  for (const f of PLACES) {
-    const { perPlan } = stated(f)
-    assert.ok(input <= perPlan, `${f}: a lone plan reads about ${planInputTokens} tokens, $${input.toFixed(3)} on ${MODELS[DEFAULT_AI.model]!.label} before the answer; the page says about $${perPlan}`)
-    assert.ok(perPlan - input <= 0.05, `${f}: $${perPlan} a plan is more than the input ($${input.toFixed(3)}) and a short answer`)
-  }
-})
+/** What one request costs on the default model, priced as the code books it (usd): Haiku 5.5's card for a prompt over 100,000 tokens, which each of these is. */
+const price = (u: { input?: number; output?: number; read?: number; write?: number }) =>
+  usd(DEFAULT_AI.model, { input_tokens: u.input ?? 0, output_tokens: u.output ?? 0, cache_read_input_tokens: u.read ?? 0, cache_creation_input_tokens: u.write ?? 0, iterations: null } as unknown as Anthropic.Beta.BetaUsage)
 
-test('DOCS-4 the stated cost of a day is the plans of a default day at the stated cost of a plan', () => {
+/**
+ * A default day of a lone agent since KEEP-1 (2026-12-20): the first plan writes the manual's cache, the others read it,
+ * and in each 2-hour gap two keep-alives read it (50 and 100 minutes on), with one more before the last tick of the
+ * day falls outside the active hours. An answer at high effort is about 16,300 tokens (strategist.ts, roomFor).
+ */
+const ANSWER_TOKENS = 16_300
+const defaultDay = (() => {
+  const own = { input: planInputTokens - systemTokens, output: ANSWER_TOKENS }
+  const keepAlives = (plansADay - 1) * Math.floor(DEFAULT_SETTINGS.tickMinutes / 50) + 1
+  return price({ ...own, write: systemTokens }) + (plansADay - 1) * price({ ...own, read: systemTokens }) + keepAlives * price({ read: systemTokens })
+})()
+
+test('DOCS-4 the stated cost of a day is what a default day costs at the list prices: one cache write, then reads and keep-alives', () => {
   // 06:00 to 22:00 UTC since HOURS-1 (the owner, 2026-11-22): 16 hours at a 2-hour tick.
   assert.equal(plansADay, 8)
   for (const f of PLACES) {
-    const s = stated(f)
-    assert.equal(s.perDay.toFixed(2), (plansADay * s.perPlan).toFixed(2), `${f}: ${plansADay} plans of $${s.perPlan}`)
+    const { perDay } = stated(f)
+    assert.ok(Math.abs(perDay - defaultDay) <= 0.05, `${f}: a default day costs about $${defaultDay.toFixed(3)} on ${MODELS[DEFAULT_AI.model]!.label}; the page says about $${perDay}`)
   }
+})
+
+test('DOCS-4 the stated cost of a plan is its share of the stated day, the keep-alives included', () => {
+  for (const f of PLACES) {
+    const s = stated(f)
+    assert.equal(s.perPlan.toFixed(2), (s.perDay / plansADay).toFixed(2), `${f}: ${plansADay} plans in a day of $${s.perDay}`)
+  }
+})
+
+test('KEEP-1 (guard, arithmetic at the list prices) a default day costs less with the cache kept alive than with the manual sent at the plain price at every plan', () => {
+  const uncached = plansADay * price({ input: planInputTokens, output: ANSWER_TOKENS })
+  assert.ok(defaultDay < 0.8 * uncached, `$${defaultDay.toFixed(3)} against $${uncached.toFixed(3)}`)
 })
 
 test('DOCS-4 no page states a cost measured in our own testing (NUM-6, the owner 2026-11-22: general rules, never figures of a moment)', () => {
@@ -120,6 +138,7 @@ test('DOCS-4 no page keeps the old cost or a cost per agent that was not measure
     const text = read(f)
     assert.doesNotMatch(text, /About \$1 a day for a single agent/i, f)
     assert.doesNotMatch(text, /About \$1\.50 a day for a single agent/i, `${f}: the cost of Sonnet 5.5 at medium, the default before 2026-11-20`)
+    assert.doesNotMatch(text, /About \$0\.80 a day for a single agent/i, `${f}: the manual at the plain price at every plan, before 2026-12-20 (KEEP-1)`)
     assert.doesNotMatch(text, /about \$0\.40 a day/, `${f}: three or more agents at $0.40 a day each was never measured on today's manual`)
     assert.doesNotMatch(text, /\$20\. Then it can never cost more/, f)
   }

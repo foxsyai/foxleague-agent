@@ -3383,6 +3383,61 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The game manual's cache kept alive between plans (2026-12-20)
+
+Since 2026-10-24 (CR1) the manual was cached only when another call was due within 55 minutes. A lone agent at a tick of
+an hour or more is never in that case: its next plan comes a tick plus the window of its actions later, about 100
+minutes on at a 60-minute tick.
+On one such agent (Opus 5.5 at high effort, a contributor's own server) 137 plans in a row read nothing from the cache.
+With KEEP-1 to KEEP-7 running there since 2026-11-20, 5 of its 397 gaps between plans were 55 minutes or shorter. From
+7 to 19 December it made 175 plans: all 132 whose log entry still shows the cache figure read the manual from it (the
+other entries are cut before it), and no day's AI spend leaves room for a second cache write. KEEP-2 to KEEP-7 come
+from a review of the first version by Claude Fable, KEEP-8 and KEEP-9 from the review before this pull request; those
+two have not run on a live server yet. R128A-1 to R128A-3 come from the agent review of the pull request (#128), each
+with a test that failed before its fix. The tests are in `test/cache-when-reused.test.ts` (R128A-1 and R128A-2 among
+them), `test/fix-1220/R128A-3.test.ts` and PAM-5 in `test/per-agent-model.test.ts`.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| KEEP-1 | design (cost) | Every plan of a lone agent at a tick of an hour or more sent the rules and the manual (over 100,000 tokens) at the plain input price | Every call carries the one-hour breakpoint. 50 minutes after the last use of a cache that served or stored the manual, a `max_tokens: 0` request with the same tools, thinking, effort and system text reads it, which renews the hour; Anthropic documents this request ("Pre-warming the cache") and bills no output. It is sent only while another call of that model and effort is due within 9 hours (the longest permitted cycle), from the schedule CR1 already read. Its cost goes to the AI spend. At the list prices a default day on Haiku 5.5 goes from about $0.86 (the pages said $0.80) to about $0.63 (they say $0.65) |
+| KEEP-2 | medium (cost) | A keep-alive the API refuses, or one that writes the cache instead of reading it, would leave every plan paying the cache write with nobody told | The chain ends and the owner is told once per model and effort, with what happens from then on (KEEP-8) |
+| KEEP-3 | medium | The schedule was read outside the keep-alive's `try`: an error there would be an unhandled rejection, which turns the kill switch on | It is read inside it; the cache is left to expire |
+| KEEP-4 | low (cost) | Each strategist (all agents, an agent's own model, a shadow) kept the same cache alive by itself | One chain per model and effort for the process |
+| KEEP-5 | low | A refused keep-alive could turn the server-side fallbacks off for the plans | Only a real request decides that |
+| KEEP-6 | low | A slow answer that ended after a later call moved the keep-alive earlier | It counts from the latest request sent |
+| KEEP-7 | low | The CLI has no schedule and would have kept a cache alive for nobody | Without a schedule no keep-alive is sent; a stopping service sends none |
+| KEEP-8 | medium (cost) | After a refused or useless keep-alive every plan of a lone agent would go on paying the cache write, twice the input price, which is the cost CR1 removed | Until the process restarts that model and effort go back to CR1's rule: cached only when the cache still lives or another call is due in its life |
+| KEEP-9 | low (cost) | On a computer that slept the timer fires after the hour: the keep-alive would write the cache again and the owner would be told, wrongly, that it cannot be kept alive | A keep-alive that fires over 55 minutes after the cache's last use is not sent |
+| R128A-1 | medium (cost) | A reached workspace usage limit or an empty credit balance comes back as a 400 (`BadRequestError`), which the keep-alive took for a refusal of itself: the model and effort went back to CR1's rule until a restart and the owner was told the cache cannot be kept alive, next to the account alert of the failed plans. After the limit lifted a lone agent paid the plain price at every plan again | Such an account error (`isModelAccountError`) only ends the chain: the next plan that works writes the cache and keeps it alive again |
+| R128A-2 | low (cost) | After the owner saved an API key the pending keep-alive was the first request with it. A key of another workspace holds no cache of the manual, so the keep-alive wrote it at twice the input price and the pair was given up | `setApiKey` drops the strategist's pending keep-alives (the service calls it on every strategist); the next real call starts the chain under the new key |
+| R128A-3 | low (cost) | The 9-hour horizon was weighed against a new cache write, while main pays the plain price: on Haiku 5.5 at a 240-minute tick the manual cost about 20% more than on main and a day with a single plan paid the write with no reader (about $0.45 more on Opus 5.5, $0.90 on Fable 5.2) | The breakpoint is decided when the request is sent, by the keep-alive's own rule on the schedule, with a horizon from the model's read price: 50 minutes times one less than the number of reads that cost one plain send (Haiku 5.5 450 minutes, Sonnet 5.5 and Opus 5.5 950, Fable 5.2 1,950). A request writes the cache only when two more calls of its model and effort are due within that horizon, unless the cache still lives (used by any strategist of the pair in the last 55 minutes); a keep-alive is sent while one call is due within it. The reads of a chain then cost at most what the plain price would. At the default tick every model still caches and keeps the cache alive; Haiku 5.5 at a 240-minute tick, a single plan in the day and a chat while every agent is paused go at the plain price, as on main. A schedule that cannot be read at a request sends the plain price |
+| R128A-4 | low (cost) | Re-review of f61a20c: `cli tick N` builds a service it never starts, so that process has no schedule, every agent counted as planning now and two calls were found due. The request paid the one-hour cache write and the process ended with nobody to read it, where main paid the plain price (about $0.05 on Haiku 5.5, $0.90 on Fable 5.2 per `cli tick`) | The cache rule says no until `start()` ran (`started`), so a service that ticks once and ends sends the manual at the plain price as on main. `test/fix-1220/R128A-4.test.ts` failed on f61a20c; the tests that build a service without starting it say it was started, as they set its schedule |
+| R128A-5 | low (cost) | Re-review of 5a1ec06: setApiKey dropped the pending keep-alives, but a plan or a keep-alive already on its way armed one when its answer came. With no real call in the next 50 minutes that keep-alive was the first request with the new key: it wrote the cache at twice the input price, the pair was given up until a restart and the owner was told it cannot be kept alive | setApiKey counts the keys (`keyEpoch`): an answer to a request sent under an earlier key arms no keep-alive and gives nothing up, so the next real call starts the chain under the new key. `R128A-5` in `test/cache-when-reused.test.ts` failed on 5a1ec06 in both halves (the plan and the keep-alive on their way) |
+
+The rules prompt and the manual are unchanged byte for byte, no plan, cap or game rule changed and no key is read
+anywhere new. The stated cost of a default agent follows in its five places (DOCS-4 and MS-C derive it from the prices).
+R128A-3 changes no stated figure: at the default tick the first plan of the day still writes the cache and the others
+read it.
+
+Stays open:
+- The schedule estimates each next plan as CR1 did: the shortest cycle plus the whole window of the plan's actions. A
+  quiet plan doubles the tick, so a real cycle can be longer and a chain can carry a read or two more than estimated.
+  On Haiku 5.5 at the default tick two quiet plans in a row at the top of their jitter, right after a write, cost a
+  fifth of one plain send more than main (6 reads each); a whole day of them still costs less than main. Estimating
+  with the longest cycle would end the saving at the default tick on Haiku 5.5.
+- The write is judged on the next two plans only, the conservative side: Haiku 5.5 at a tick over about 130 minutes
+  (with the default 10 minutes of jitter) goes at the plain price as on main, although a chain over a long day there
+  would save a little.
+- After a new key the cache's life still counts from the old key's last use, so within that hour a call carries the
+  breakpoint and, on a key of another workspace, writes the cache once.
+- Whether a plan served by the server-side fallback leaves a cache entry the primary model's keep-alive can read is not
+  known. If it does not, that keep-alive writes and KEEP-8 gives the pair up until a restart.
+- Outside the active hours no plan is due, so the cache expires and the first plan of the day writes it again. While a
+  plan's actions still run, the time of the next one is CR1's estimate, so near the end of the active hours the cache
+  can also expire before the last plan of the day.
+- Only Opus 5.5 at high effort was watched on the live API. Anthropic lists every model the dashboard offers as
+  supported; KEEP-2 and KEEP-8 cover one that refuses.
+
 ## FoxLeague's manual of 17 Dec and the XP booster at 1,000 FOXSY (2026-12-17)
 
 FoxLeague's mainnet is rc.119 (`origin/main` 157c5e2af, promotion #916). Its #914 (owner 2026-12-16) drops the XP
