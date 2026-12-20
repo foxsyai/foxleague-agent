@@ -6,7 +6,7 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { PRICES, Strategist, inPeakHours, priceRange, rateCards, usd } from '../../src/strategist/strategist.ts'
 import { raisesAiSpend } from '../../src/web/server.ts'
-import { DEEP_KEY, FLASH, HAIKU, OPUS, PRO, SONNET, planInput, streamed, wire } from './helpers.ts'
+import { DEEP_KEY, FLASH, HAIKU, OPUS, PRO, SONNET, config, planInput, service, streamed, wire } from './helpers.ts'
 
 const at = (iso: string): number => Date.parse(iso)
 // 2026-12-21 is a Monday.
@@ -69,6 +69,18 @@ test('DS-4 the chat and /ask are booked by the hour too', async () => {
     })
   } finally {
     mock.timers.reset()
+  }
+})
+
+test('DS-4 an answer without its token counts is an error: its cost is not known and the AI spend stays a number', async () => {
+  const counts = [{}, { input_tokens: 1000 }, { output_tokens: 10 }, { input_tokens: null, output_tokens: 10 }, { input_tokens: '1000', output_tokens: 10 }, { input_tokens: -5, output_tokens: 10 }, { input_tokens: 1000, output_tokens: 10, cache_read_input_tokens: 'all' }]
+  for (const usage of counts) {
+    await wire(() => streamed({ model: FLASH, usage: usage as never }), async () => {
+      const { svc, tick } = await service(config({ deepseekApiKey: DEEP_KEY, model: FLASH }))
+      svc.store.setKv('model_usd_total', '1.5')
+      assert.match(await tick(0), /DeepSeek did not say how many tokens its answer used/, JSON.stringify(usage))
+      assert.equal(Number(svc.store.getKv('model_usd_total')), 1.5, `${JSON.stringify(usage)}: the total is still a number`)
+    })
   }
 })
 

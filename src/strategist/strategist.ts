@@ -662,7 +662,10 @@ const keepAliveFailed = new Set<string>()
  * One request to DeepSeek: the same prompt, manual, tools and question, in the fields its documentation names and
  * nothing else (no beta, no fallback, no cache breakpoint: its cache works by itself). Only a model of the list is
  * asked for, because the price of any other is not known. A connection that closes before the end of the answer is an
- * error of the SDK; an answer that ends without saying why it ended is one here, so neither is ever read as a plan.
+ * error of the SDK. Here an answer counts only with a known end: a call that ended as a call, a text that ended as a
+ * text or one of the two ends the planner itself turns into "nothing runs" (max_tokens, refusal). Any other end can
+ * leave a call cut short, and a shortened number or list still reads as valid. An answer without its token counts is
+ * an error too, because its cost is not known.
  */
 async function askDeepSeek(client: Anthropic, model: string, params: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model'>, signal: AbortSignal): Promise<Anthropic.Beta.BetaMessage> {
   if (!isKnownModel(model)) throw new Error(`the DeepSeek model ${named(model)} is not on the list: nothing was sent to DeepSeek`)
@@ -677,7 +680,12 @@ async function askDeepSeek(client: Anthropic, model: string, params: Omit<Anthro
     tool_choice: { type: 'auto' },
     messages: params.messages as Anthropic.MessageParam[],
   }, { signal }).finalMessage()
-  if (!response.stop_reason) throw new Error('DeepSeek ended its answer without a stop reason, so it may be incomplete: nothing of it runs')
+  const stop = response.stop_reason
+  if (!stop) throw new Error('DeepSeek ended its answer without a stop reason, so it may be incomplete: nothing of it runs')
+  const whole = response.content.some(b => b.type === 'tool_use') ? stop === 'tool_use' : stop === 'end_turn'
+  if (!whole && stop !== 'max_tokens' && stop !== 'refusal') throw new Error(`DeepSeek ended its answer with "${cut(String(stop), 60)}", so it may be incomplete: nothing of it runs`)
+  const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = response.usage
+  if (![input_tokens, output_tokens, cache_read_input_tokens ?? 0, cache_creation_input_tokens ?? 0].every(n => Number.isFinite(n) && n >= 0)) throw new Error('DeepSeek did not say how many tokens its answer used, so its cost is not known: nothing of it runs')
   return response as unknown as Anthropic.Beta.BetaMessage
 }
 

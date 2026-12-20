@@ -49,17 +49,18 @@ const line = (event: object): string => `event: ${(event as { type: string }).ty
 /**
  * An answer as both APIs stream it: one submit_plan call, or one text. `cut`: the connection closes in the middle of
  * the call, before message_delta and message_stop; `after` is what the stream still holds then. `noReason`: the answer
- * ends in order but never says why it stopped.
+ * ends in order but never says why it stopped. `stop`: the reason it gives instead of the usual one; `chop`: that many
+ * characters are missing at the end of the call, as when a model is stopped in the middle of it.
  */
-export function streamed(o: { model?: string; usage?: Usage; text?: string; summary?: string; actions?: unknown[]; cut?: boolean; noReason?: boolean; after?: string } = {}): Response {
+export function streamed(o: { model?: string; usage?: Usage; text?: string; summary?: string; actions?: unknown[]; cut?: boolean; noReason?: boolean; stop?: string; chop?: number; after?: string } = {}): Response {
   const usage = { cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...(o.usage ?? { input_tokens: 1000, output_tokens: 200 }) }
   const input = JSON.stringify({ summary: o.summary ?? 'nothing to do', actions: (o.actions ?? []).map(action => ({ action, reason: 'because' })) })
   const block = o.text !== undefined
     ? [{ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: o.text } }]
-    : [{ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 't', name: 'submit_plan', input: {} } }, { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: o.cut ? input.slice(0, -2) : input } }]
+    : [{ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 't', name: 'submit_plan', input: {} } }, { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: input.slice(0, input.length - (o.chop ?? (o.cut ? 2 : 0))) } }]
   const end = [
     { type: 'content_block_stop', index: 1 },
-    ...(o.noReason ? [] : [{ type: 'message_delta', delta: { stop_reason: o.text !== undefined ? 'end_turn' : 'tool_use', stop_sequence: null }, usage }]),
+    ...(o.noReason ? [] : [{ type: 'message_delta', delta: { stop_reason: o.stop ?? (o.text !== undefined ? 'end_turn' : 'tool_use'), stop_sequence: null }, usage }]),
     { type: 'message_stop' },
   ]
   const events = [

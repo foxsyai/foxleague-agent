@@ -72,6 +72,26 @@ test('DS-3 an incomplete answer is an error, never a plan: a closed connection, 
   }
 })
 
+test('DS-3 a call that stops half way under any other reason than its own end is an error: no shortened number, no shortened list', async () => {
+  const actions = [{ type: 'wait' }, { type: 'wait' }]
+  // Reasons DeepSeek has on its other API, one nobody has heard of, and an end of the turn with the call still open.
+  for (const stop of ['length', 'content_filter', 'insufficient_system_resource', 'pause_turn', 'something_new', 'end_turn']) {
+    for (const chop of [0, 30]) {
+      await wire(() => streamed({ model: FLASH, actions, stop, chop }), async () => {
+        await assert.rejects(new Strategist(DEEP_KEY, FLASH, 'high').plan(planInput()), new RegExp(`DeepSeek ended its answer with "${stop}".*nothing of it runs`), `${stop}, ${chop} characters missing`)
+      })
+    }
+  }
+  // The two the planner knows itself: nothing runs and the plan says why.
+  for (const [stop, says] of [['max_tokens', /truncated at max_tokens; nothing executed/], ['refusal', /declined to plan/]] as const) {
+    await wire(() => streamed({ model: FLASH, actions, stop, chop: 30 }), async () => {
+      const plan = await new Strategist(DEEP_KEY, FLASH, 'high').plan(planInput())
+      assert.match(plan.summary, says)
+      assert.equal(plan.actions.length, 0)
+    })
+  }
+})
+
 test('DS-3 a DeepSeek model that is not on the list is never asked for: its price is not known', async () => {
   await wire(() => streamed(), async sent => {
     for (const model of ['deepseek-chat', 'DeepSeek-V4-Pro', 'deepseek-flash-2']) {
