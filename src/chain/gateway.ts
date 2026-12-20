@@ -244,11 +244,14 @@ export class Chain {
    * The FOXSY, the WEGLD and the player cards the wallet holds (cards like "FXLP-6f28e5-0177"); one it does not hold is
    * left out. Each is asked for by name: anyone can send the wallet tokens, and a list of them all grows past what an
    * answer may hold (SEC-22). Throws when one could not be read: unknown, never zero. `all` gives every token of the
-   * wallet instead, for the one question that needs them (is it empty?).
+   * wallet instead, for the one question that needs them (is it empty?). `only` reads the two tokens or the cards alone:
+   * the snapshot needs the cards for a count only, so cards it cannot read never cost it the balances (R1220A-3).
    */
-  async esdts(address: string, opts: { all?: boolean } = {}): Promise<EsdtHolding[]> {
+  async esdts(address: string, opts: { all?: boolean; only?: 'tokens' | 'cards' } = {}): Promise<EsdtHolding[]> {
     if (opts.all) return this.everyEsdt(address)
-    const held = await Promise.all([this.tokenHeld(address, MAINNET.foxsyToken), this.tokenHeld(address, MAINNET.wegldToken), this.cardsHeld(address)])
+    if (opts.only === 'cards') return this.cardsHeld(address)
+    const tokens = [this.tokenHeld(address, MAINNET.foxsyToken), this.tokenHeld(address, MAINNET.wegldToken)]
+    const held = await Promise.all(opts.only === 'tokens' ? tokens : [...tokens, this.cardsHeld(address)])
     return held.flat()
   }
 

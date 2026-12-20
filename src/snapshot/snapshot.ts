@@ -138,7 +138,8 @@ export interface AgentSnapshot {
   watchOnly: boolean
   agent: { index: number | null; address: string; shard: number | null }
   gameDay: { resetHourUtc: number; nextResetAt: string; hoursToReset: number }
-  chain: { egld: bigint; nonce: number; foxsy: bigint; wegld: bigint; nftCount: number } | null
+  /** nftCount: null when the cards could not be read (R1220A-3); the balances are read apart. */
+  chain: { egld: bigint; nonce: number; foxsy: bigint; wegld: bigint; nftCount: number | null } | null
   /** frozen: xExchange has paused the pair, so the FOXSY price is its last trade (not a new observation). */
   prices: { egldUsd: number; egldPerFoxsy: number; foxsyUsd: number; frozen?: boolean } | null
   config: FoxConfig | null
@@ -715,10 +716,12 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   const wallet = 'wallet' in target ? target.wallet : null
   const address = wallet ? wallet.address : (target as { watch: string }).watch
 
-  const [config, account, esdts, profile, teamRead, egldUsd, pool] = await Promise.all([
+  // FOXSY and WEGLD apart from the cards: the cards give a count only, and cards unread never cost the balances (R1220A-3).
+  const [config, account, esdts, cards, profile, teamRead, egldUsd, pool] = await Promise.all([
     attempt(warnings, 'config', () => fox.config()),
     attempt(warnings, 'account', () => chain.account(address)),
-    attempt(warnings, 'esdts', () => chain.esdts(address)),
+    attempt(warnings, 'esdts', () => chain.esdts(address, { only: 'tokens' })),
+    attempt(warnings, 'cards', () => chain.esdts(address, { only: 'cards' })),
     attempt(warnings, 'profile', () => fox.user(address)),
     attempt(warnings, 'team', () => fox.team(address, wallet ?? undefined)),
     attempt(warnings, 'egld price', () => chain.egldUsd()),
@@ -730,7 +733,8 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   if (wallet && teamRead?.hidden) warnings.push('team: FoxLeague answered without the lineup (the session was not recognised)')
   const team = wallet && teamRead?.hidden ? null : teamRead
   const bal = (id: string) => esdts?.find(e => e.tokenIdentifier === id && e.nonce === 0)?.balance ?? 0n
-  const nftCount = esdts?.filter(e => e.tokenIdentifier.startsWith(`${MAINNET.playerCollection}-`)).length ?? 0
+  // Cards that could not be read are an unknown count, never zero.
+  const nftCount = cards ? cards.filter(e => e.tokenIdentifier.startsWith(`${MAINNET.playerCollection}-`)).length : null
   const registered = Boolean(profile?.team_name)
   // fox.user() answers null for "not found" and the attempt wrapper answers null for a failure: only the latter leaves a warning.
   const profileUnreadable = warnings.some(w => w.startsWith('profile: '))

@@ -1784,7 +1784,7 @@ export function applyEffect(a: Action, v: Verdict, s: AgentSnapshot, built: { eg
       break
     case 'fuse':
       s.players = s.players.filter(p => !a.player_nonces.includes(p.nonce))
-      if (s.chain) s.chain.nftCount -= 3
+      if (s.chain && s.chain.nftCount !== null) s.chain.nftCount -= 3
       break
     case 'list_card':
     case 'cancel_listing': {
