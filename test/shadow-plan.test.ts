@@ -462,7 +462,7 @@ test('SHADOWS-2 the setting: one id as before, several separated by commas; an u
     store.setKv('shadow_model', setting)
     return shadow.shadowChoices!(store, playing)
   }
-  const LIST = '(claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)'
+  const LIST = '(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)'
   const prev = [process.env.AGENT_SHADOW_MODEL, process.env.AGENT_SHADOW_EFFORT]
   delete process.env.AGENT_SHADOW_MODEL
   delete process.env.AGENT_SHADOW_EFFORT
@@ -543,7 +543,7 @@ test('SHADOWS-3 in the service: an unknown id in the list is left out and said o
   const logged: string[] = []
   t.mock.method(console, 'log', (...a: unknown[]) => void logged.push(a.join(' ')))
   const cases: [string, string[], RegExp | null][] = [
-    [`gpt-oss, ${SHADOW}`, [SHADOW], /shadow plans run by claude-haiku-5-5 only: gpt-oss is not a model on the list \(claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\)$/],
+    [`gpt-oss, ${SHADOW}`, [SHADOW], /shadow plans run by claude-haiku-5-5 only: gpt-oss is not a model on the list \(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\)$/],
     [`${PLAYING}, ${THIRD}`, [THIRD], /shadow plans run by claude-opus-5-5 only: claude-sonnet-5-5 is the model that plays; a shadow plan needs another one$/],
     [`${SHADOW}, ${SHADOW},${SHADOW}`, [SHADOW], null],
     [`${SHADOW}, nope, ${THIRD}, ${PLAYING}`, [SHADOW, THIRD], /shadow plans run by claude-haiku-5-5, claude-opus-5-5 only: nope is not a model on the list \([^)]*\); claude-sonnet-5-5 is the model that plays; a shadow plan needs another one$/],

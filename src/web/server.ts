@@ -13,7 +13,7 @@ import { ChatBusyError } from '../strategist/proposals.ts'
 import { BoundedQueue, COOKIE_NAME, LoginThrottle, SESSION_TTL_S, Sessions, clientKey, verifyPassword, verifyPasswordAsync, type Credentials } from './auth.ts'
 import { LEVEL_SETTINGS, STRATEGY_PRESETS, checkTiming, validateSettingsPatch, type AgentSettings, LEVEL_AI } from '../store/settings.ts'
 import { budgetView } from '../executor/budget.ts'
-import { EFFORTS, MODELS, agentChoice, currentModel, isKnownModel, ownAi, priceRange, type Effort } from '../strategist/strategist.ts'
+import { EFFORTS, MODELS, agentChoice, currentModel, isKnownModel, ownAi, priceRange, runEffort, type Effort } from '../strategist/strategist.ts'
 import { SAME, entryOf, hasOwnShadowList, repeatRuns, rests, shadowModelsSet } from '../strategist/shadow.ts'
 import { isKeyName, type KeyValues } from '../store/secrets.ts'
 import { formatAtomic } from '../util/encoding.ts'
@@ -251,7 +251,8 @@ export function raisesLimit(current: AgentSettings, patch: Partial<AgentSettings
  * over its rate cards against the lowest of the current model's (Haiku 5.5 has two cards, and two models do not count
  * one prompt as the same number of tokens, so no card is assumed to stay in force). The same model keeps its prices:
  * only the effort decides. A current model that left the list counts as its successor, the one that really runs; one
- * without a known price counts as dearer.
+ * without a known price counts as dearer. DeepSeek's peak and off-peak prices are two cards like Haiku's. Efforts are
+ * compared as each model runs them (runEffort): medium on DeepSeek is its high.
  */
 export function raisesAiSpend(current: { model: string; effort: string }, next: { model: string; effort: Effort }): boolean {
   const running = currentModel(current.model)
@@ -260,7 +261,7 @@ export function raisesAiSpend(current: { model: string; effort: string }, next: 
     const will = priceRange(next.model)
     if (!was || !will || will.dearest.some((p, i) => p > was.cheapest[i]!)) return true
   }
-  return EFFORTS.indexOf(next.effort) > (EFFORTS as readonly string[]).indexOf(current.effort)
+  return EFFORTS.indexOf(runEffort(next.model, next.effort)) > (EFFORTS as readonly string[]).indexOf(runEffort(running, current.effort as Effort))
 }
 
 const REVOKED_SESSIONS_KEY = 'revoked_sessions'
@@ -359,11 +360,14 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
 
   /**
    * The AI an agent plays with, for the page: the pair (its own where it has one, else the all-agents one), its own
-   * values in use, why an own value is not used, and the shadow entries set for it (its own list or the all-agents one).
+   * values in use (the effort as its model runs it), why an own value is not used, the shadow entries set for it (its
+   * own list or the all-agents one) and, while the provider of its model has no key here, why it does not plan (`off`).
    */
   const aiView = (b: { index: number; settings: AgentSettings }) => {
     const ai = service.aiOf(b)
-    return { model: ai.model, effort: ai.effort, own: ownAi(b.settings), ignored: ai.ignored, shadows: shadowModelsSet(service.store, b.index), ownShadows: hasOwnShadowList(service.store, b.index) }
+    const own = ownAi(b.settings)
+    const off = service.strategistGap(ai.model)
+    return { model: ai.model, effort: ai.effort, ...(off ? { off } : {}), own: { ...own, effort: own.effort && runEffort(ai.model, own.effort) }, ignored: ai.ignored, shadows: shadowModelsSet(service.store, b.index), ownShadows: hasOwnShadowList(service.store, b.index) }
   }
 
   // `seen`: the conversation revision the page already holds; the conversation is sent only when it changed.
@@ -382,8 +386,16 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         // The all-agents pair an agent's "Same as all agents" lands on, also while the strategist is off (model and
         // effort above are null then, which the page reads as off): the page resolves an agent's AI against it.
         aiAll: service.allAi(),
+        // Why there is none while model and effort above are null ("no DEEPSEEK_API_KEY").
+        off: service.strategistOff(),
         // Each with the lowest and the highest of its prices over its rate cards: the page asks for the password by the same rule as raisesAiSpend.
-        models: Object.entries(MODELS).map(([id, m]) => ({ id, label: m.label, price: m.price, ...(m.long ? { long: m.long } : {}), ...priceRange(id)! })),
+        // `runsAt`: the efforts it runs as another one. `off`: why it cannot be asked now; `needsKey`: the sentence that
+        // refuses it while its provider has no key (none on an install without any AI key, for a Claude model).
+        models: Object.entries(MODELS).map(([id, m]) => {
+          const off = service.strategistGap(id)
+          const needsKey = service.modelRefusal(id)
+          return { id, label: m.label, price: m.price, ...(m.long ? { long: m.long } : {}), ...(m.peak ? { peak: m.peak } : {}), ...(m.runsAt ? { runsAt: m.runsAt } : {}), ...(off ? { off } : {}), ...(needsKey ? { needsKey } : {}), ...priceRange(id)! }
+        }),
         efforts: EFFORTS,
         // The models of the all-agents shadow list, each once, none when it is off: what a page of the version before
         // reads. The page of this version reads each agent's own entries (`ai.shadows` below). `same` names no model. A
@@ -408,7 +420,7 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         manualHold: { on: service.manualWatch.holdOn(), held: heldActions(service.manualWatch.held()) },
         // The welcome guide's checklist: which keys are set (never their values) and whether it was hidden.
         setup: {
-          ai: Boolean(cfg.anthropicApiKey),
+          ai: service.strategistOff() === null,
           telegramToken: Boolean(cfg.telegramToken),
           telegramChat: Boolean(cfg.telegramChatId),
           binance: Boolean(process.env.BINANCE_API_KEY?.trim() && process.env.BINANCE_API_SECRET?.trim()),
@@ -645,8 +657,18 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
               if (patch.aiModel && !isKnownModel(patch.aiModel)) throw new HttpFail(400, `unknown model ${patch.aiModel}`)
               const cur = service.store.agent(index)!.settings
               // Lowering a limit is one click; raising one (or shrinking the gas reserve) needs the password again. So does
-              // an own model or effort that costs more or starts one of this agent's shadow plans.
-              const aiMore = (patch.aiModel !== undefined || patch.aiEffort !== undefined) && agentAiNeedsPassword(service.aiOf({ settings: cur }), service.aiOf({ settings: { ...cur, ...patch } }), shadowModelsSet(service.store, index))
+              // an own model or effort that costs more or starts one of this agent's shadow plans, or a model with a key for
+              // an agent that could not plan without one.
+              let aiMore = false
+              if (patch.aiModel !== undefined || patch.aiEffort !== undefined) {
+                const was = service.aiOf({ settings: cur })
+                const will = service.aiOf({ settings: { ...cur, ...patch } })
+                // A model whose provider has no key here is refused before the password is asked for.
+                const refusal = will.model !== was.model ? service.modelRefusal(will.model) : null
+                if (refusal) throw new HttpFail(409, refusal)
+                const starts = service.strategistGap(was.model) !== null && service.strategistGap(will.model) === null
+                aiMore = starts || agentAiNeedsPassword(was, will, shadowModelsSet(service.store, index))
+              }
               if (raisesLimit(cur, patch) || aiMore) recheckPassword(req, password)
               const next = service.store.updateSettings(index, patch)
               service.settingsSaved(index)
@@ -772,6 +794,9 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
         const effort = String(body.effort ?? '') as Effort
         if (!isKnownModel(model)) throw new HttpFail(400, `unknown model ${model}`)
         if (!EFFORTS.includes(effort)) throw new HttpFail(400, `unknown effort ${effort}`)
+        // A model whose provider has no key here is refused before the password is asked for.
+        const refusal = service.modelRefusal(model)
+        if (refusal) throw new HttpFail(409, refusal)
         // A cheaper model or less effort is one click; a dearer one needs the password again. So does a switch that
         // starts shadow plans for an agent that follows the all-agents pair: a cheaper model that wakes a resting one.
         // The retired agents count too: Restore and Resume bring one back with one click each. So does an agent added
@@ -782,7 +807,7 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
           const agents: { settings: { aiModel: string; aiEffort: string }; shadows: string[] }[] = [...service.store.agents(), ...service.store.retiredAgents()].map(b => ({ settings: b.settings, shadows: shadowModelsSet(service.store, b.index) }))
           agents.push({ settings: { aiModel: '', aiEffort: '' }, shadows: shadowModelsSet(service.store) })
           if (allAgentsAiNeedsPassword(all, { model, effort }, agents)) recheckPassword(req, body.password)
-        }
+        } else if (service.strategistGap(model) === null) recheckPassword(req, body.password) // it was off: this starts the plans
         try {
           return json(res, 200, { ok: true, message: service.setStrategist(model, effort, `web UI, ${user}`) })
         } catch (err) {

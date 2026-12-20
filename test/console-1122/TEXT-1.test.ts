@@ -93,7 +93,7 @@ test('BIDTEXT-1 the bid limit bubbles explain the rule, with no default backstor
 
 test('HOURS-1 a new agent plays from 06:00 to 22:00 UTC, and the pages and bubbles say so', async () => {
   // The owner, 2026-11-22: 16 hours, 08:00 to midnight in Romania in winter (UTC+2), the window the owner's own agents
-  // play since 2026-10-27; it was 08:00 to 20:00 UTC. At the 2-hour tick that is 8 plans a day, about $0.80 at $0.10.
+  // play since 2026-10-27; it was 08:00 to 20:00 UTC. At the 2-hour tick that is 8 plans a day.
   const { DEFAULT_SETTINGS } = await import('../../src/store/settings.ts')
   assert.deepEqual(DEFAULT_SETTINGS.activeHoursUtc, [6, 22])
   const tip = html.match(/hours: \['[^']*', `([^`]*)`/)?.[1] ?? ''

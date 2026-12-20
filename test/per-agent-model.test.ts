@@ -67,7 +67,7 @@ test('PAM-2 the effective pair: its own model and effort where it has them, else
     const c = choose({ aiModel: odd, aiEffort: 'low' })
     assert.deepEqual([c.model, c.effort], [OPUS, 'low'], `${odd}: the all-agents model, the own effort still holds`)
     assert.equal(c.ignored.length, 1)
-    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\\): it plays the all-agents model ${OPUS}$`))
+    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\\): it plays the all-agents model ${OPUS}$`))
   }
   const turbo = choose({ aiModel: HAIKU, aiEffort: 'turbo' })
   assert.deepEqual([turbo.model, turbo.effort], [HAIKU, 'high'], 'Haiku 5.5 at the all-agents effort: never the all-agents model because of the effort')
@@ -109,7 +109,7 @@ type Inner = {
   shadowStrategistFor(model: string, effort: string): Strategist
   strategistFor(model: string): Strategist
   nextAt: Map<number, number>
-  callExpectedWithinHour(now?: number, pair?: { model: string; effort: string }): boolean
+  callExpectedWithin(within: number, now?: number, pair?: { model: string; effort: string }): boolean
   wallet(i: number): { address: string }
 }
 
@@ -121,6 +121,7 @@ async function service(o: { agents?: number; all?: string; own?: Record<number, 
   const { Service } = await import('../src/service.ts')
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-pam-')), o.all))
   svc.ensureAgents()
+  ;(svc as unknown as { started: boolean }).started = true // as start() sets it: the cache rule reads the schedule (R128A-4)
   const inner = svc as unknown as Inner
   for (let i = 1; i < (o.agents ?? 1); i++) svc.store.addAgent(i, inner.wallet(i).address)
   for (const [i, own] of Object.entries(o.own ?? {})) svc.store.updateSettings(Number(i), own as Partial<AgentSettings>)
@@ -205,22 +206,27 @@ test('PAM-4 an own value the list does not know, written by hand on the server: 
   assert.equal(said(/its own/), 0)
 })
 
-test('PAM-5 the game manual\'s cache belongs to one model and effort: warmth and "another call due within the hour" are counted for that pair only', async t => {
-  // The strategist: the effort of each request, and the cache decision asked for that model and effort.
+test('PAM-5 the game manual\'s cache belongs to one model and effort: a living cache and "more calls due" are counted for that pair only; so is the keep-alive', async t => {
+  // The strategist: the effort of each request and the cache decision asked for that model and effort (R128A-3 asks it
+  // at the request again, as before KEEP-1), then the keep-alive's.
   const asks: string[][] = []
   let soon = true
   const s = new strategist.Strategist('test-key', OPUS, 'high', ((model: string, effort: string) => (asks.push([model, effort]), soon)) as () => boolean)
   const sent: Request[] = []
   ;(s as unknown as { client: unknown }).client = { beta: { messages: { stream: (p: Request) => ({ finalMessage: async () => (sent.push(p), { ...planned(p), usage: { input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 60_000 } }) }) } } }
   const plan = (s as unknown as { planFromRequest(r: string, c?: AbortSignal, effort?: string): Promise<unknown> }).planFromRequest.bind(s)
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   await plan('one', undefined, 'high')
   soon = false
   await plan('two', undefined, 'low')
   await plan('three', undefined, 'high')
   assert.deepEqual(sent.map(p => [p.output_config.effort, p.max_tokens, p.system[0]!.cache_control !== undefined]), [['high', 32_000, true], ['low', 16_000, false], ['high', 32_000, true]], 'warm at high, cold at low: another effort may not read that cache')
-  assert.deepEqual(asks, [[OPUS, 'high'], [OPUS, 'low']], 'the schedule is asked for the pair of the request (a warm cache asks nothing)')
+  assert.deepEqual(asks, [[OPUS, 'high'], [OPUS, 'low']], 'the schedule is asked for the pair of the request (a living cache asks nothing)')
+  t.mock.timers.tick(50 * 60_000)
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r))
+  assert.deepEqual(asks.slice(2), [[OPUS, 'high']], 'the keep-alive asks for its own pair, the only one cached')
   assert.equal(s.effort, 'high', 'the strategist\'s own effort is untouched by a request at another one')
+  t.mock.timers.reset()
 
   // The service: from its schedule, for one pair at a time.
   const m = await service({ agents: 3, own: { 0: { aiModel: HAIKU, aiEffort: 'high' }, 1: { aiModel: HAIKU, aiEffort: 'low' } } })
@@ -229,7 +235,7 @@ test('PAM-5 the game manual\'s cache belongs to one model and effort: warmth and
   m.inner.nextAt.set(0, now + 30 * 60_000)
   m.inner.nextAt.set(1, now + 120 * 60_000)
   m.inner.nextAt.set(2, now + 120 * 60_000)
-  const due = (model?: string, effort?: string) => m.inner.callExpectedWithinHour(now, model ? { model, effort: effort! } : undefined)
+  const due = (model?: string, effort?: string) => m.inner.callExpectedWithin(55 * 60_000, now, model ? { model, effort: effort! } : undefined)
   assert.equal(due(), true, 'without a pair: any call, as before')
   assert.equal(due(HAIKU, 'high'), true, 'agent 1 plans on Haiku 5.5 at high in 30 minutes')
   assert.equal(due(HAIKU, 'low'), false, 'agent 2 plans on Haiku 5.5 at low only in 2 hours')
@@ -237,13 +243,14 @@ test('PAM-5 the game manual\'s cache belongs to one model and effort: warmth and
   m.inner.nextAt.set(2, now + 20 * 60_000)
   assert.equal(due(SONNET, 'medium'), true)
   assert.equal(due(SONNET, 'high'), false)
-  // Each strategist of the service asks for its own model and the effort of the request.
-  const ask = (x: Strategist, model: string, effort: string) => (x as unknown as { expectsCallSoon(m: string, e: string): boolean }).expectsCallSoon(model, effort)
+  // Each strategist of the service keeps a cache alive for its own model and effort, within its model's horizon (R128A-3).
+  const ask = (x: Strategist, model: string, effort: string) => (x as unknown as { keepWarm(m: string, e: string, within: number): boolean }).keepWarm(model, effort, strategist.keepHorizonMs(model))
   assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'high'), true)
-  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), false)
+  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), true, 'agent 2 plans in 2 hours: within Haiku 5.5\'s 450 minutes')
+  m.inner.nextAt.set(1, now + 10 * 60 * 60_000)
+  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'low'), false, 'in 10 hours: left to expire')
   assert.equal(ask(m.svc.strategist!, SONNET, 'medium'), true)
-  m.inner.nextAt.set(0, now + 120 * 60_000)
-  assert.equal(ask(m.inner.strategistFor(HAIKU), HAIKU, 'high'), false)
+  assert.equal(ask(m.svc.strategist!, SONNET, 'max'), false, 'nobody plans at that effort')
 })
 
 // ---- shadow plans per agent, each entry with its own effort ----
@@ -301,7 +308,7 @@ test('PAM-6 the setting: an entry may carry its effort (model:effort); each agen
       `${OPUS}:turbo has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}:HIGH has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}: has an effort that is not one of low, medium, high, xhigh, max`,
-      'gpt-oss:low is not a model on the list (claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)',
+      'gpt-oss:low is not a model on the list (deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)',
     ])
     assert.deepEqual(shadow.shadowModelsSet(store, 2), [`${HAIKU}:low`], 'the web rule reads the entries that can run')
     // A repeated pair counts once, said nowhere: written twice, or once with and once without the effort shadow_effort gives.
@@ -381,9 +388,9 @@ test('PAM-7 in the service: an agent with its own list asks the same model at th
     m.inner.nextAt.set(0, now + 30 * 60_000)
     m.inner.nextAt.set(1, now + 120 * 60_000)
     m.inner.nextAt.set(2, now + 120 * 60_000)
-    for (const effort of ['high', 'low', 'medium', 'xhigh']) assert.equal(m.inner.callExpectedWithinHour(now, { model: OPUS, effort }), true, effort)
-    assert.equal(m.inner.callExpectedWithinHour(now, { model: OPUS, effort: 'max' }), false)
-    assert.equal(m.inner.callExpectedWithinHour(now, { model: SONNET, effort: 'medium' }), false)
+    for (const effort of ['high', 'low', 'medium', 'xhigh']) assert.equal(m.inner.callExpectedWithin(55 * 60_000, now, { model: OPUS, effort }), true, effort)
+    assert.equal(m.inner.callExpectedWithin(55 * 60_000, now, { model: OPUS, effort: 'max' }), false)
+    assert.equal(m.inner.callExpectedWithin(55 * 60_000, now, { model: SONNET, effort: 'medium' }), false)
   } finally {
     await m.svc.stop()
   }
@@ -768,13 +775,14 @@ test('PAM-16 the dashboard: an agent\'s own AI model and effort with "Same as al
     assert.doesNotMatch(text, /—|, and |, or |\bbot\b/i, tip)
   }
 
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   const efforts = [...strategist.EFFORTS]
   const ids = Object.keys(strategist.MODELS)
-  // The choices: "Same as all agents (<the all-agents one>)" first, then the four models with their price, or the five efforts.
+  // The choices: "Same as all agents (<the all-agents one>)" first, then the models with their price, or the five efforts.
   const instance = { model: OPUS, effort: 'high', models, efforts, shadowModels: [] as string[], ownAi: 0 }
   assert.deepEqual(pageFunctions<() => string[][]>(['aiModelOptions'], { instance })(), [
-    ['', 'Same as all agents (Opus 5.5)'], [HAIKU, 'Haiku 5.5 · $0.1 / $0.5 per M tokens'], [SONNET, 'Sonnet 5.5 · $2 / $10 per M tokens'], [OPUS, 'Opus 5.5 · $4 / $20 per M tokens'], [FABLE, 'Fable 5.2 · $8 / $40 per M tokens'],
+    ['', 'Same as all agents (Opus 5.5)'], ['deepseek-flash', 'DeepSeek Flash · $0.15 / $0.6 per M tokens'], ['deepseek-v4-pro', 'DeepSeek V4 Pro · $0.66 / $1.98 per M tokens'],
+    [HAIKU, 'Haiku 5.5 · $0.1 / $0.5 per M tokens'], [SONNET, 'Sonnet 5.5 · $2 / $10 per M tokens'], [OPUS, 'Opus 5.5 · $4 / $20 per M tokens'], [FABLE, 'Fable 5.2 · $8 / $40 per M tokens'],
   ])
   assert.deepEqual(pageFunctions<() => string[][]>(['sameEffort', 'aiEffortOptions'], { instance })(), [['', 'Same as all agents (high)'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']])
 
@@ -975,7 +983,7 @@ test('R65A-2 the AI fields show the values the agent plays: an own model that le
   assert.match(fill, /const own = aiFormValues\(agent\(\), st\)/)
   assert.match(fill, /fillOptions\(\$\('sAiModel'\), aiModelOptions\(\), own\.aiModel\); fillOptions\(\$\('sAiEffort'\), aiEffortOptions\(own\.aiModel\), own\.aiEffort\)/)
   const rules = web as unknown as { agentAiNeedsPassword: (current: Pair, next: Pair, shadows: readonly string[]) => boolean }
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   for (const all of [{ model: OPUS, effort: 'high' }, { model: HAIKU, effort: 'low' }]) {
     const S = { instance: { ...all, models, efforts: [...strategist.EFFORTS], shadowModels: [], ownAi: 0 } }
     const values = pageFunctions<(b: unknown, st: unknown) => { aiModel: string; aiEffort: string }>(['aiFormValues'], S)
@@ -1030,7 +1038,7 @@ test('R65A-3 a new Anthropic key from the dashboard reaches the strategist of ev
 test('R65A-4 with the strategist off (no AI key yet) the page resolves "Same as all agents" to the pair the server lands on: an unchanged save and a lowered cap are one click, the line under the fields names a model, the Strategist box still says off', async () => {
   const html = readFileSync(join(REPO, 'src/web/dashboard.html'), 'utf8')
   const rules = web as unknown as { agentAiNeedsPassword: (current: Pair, next: Pair, shadows: readonly string[]) => boolean }
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   const efforts = [...strategist.EFFORTS]
   const ids = Object.keys(strategist.MODELS)
   // What the server sends with no key: model and effort null (the Strategist box says off), and the saved all-agents pair.
@@ -1071,6 +1079,7 @@ test('R65A-4 with the strategist off (no AI key yet) the page resolves "Same as 
     const st = await state()
     // aiAll also carries what an agent with a model of its own inherits (R82A-1): medium here, as the effort was named.
     assert.deepEqual([st.instance.model, st.instance.effort, st.instance.aiAll], [null, null, { model: SONNET, effort: 'medium', ownModelEffort: 'medium' }])
+    assert.equal((st.instance as unknown as { off: string }).off, 'no ANTHROPIC_API_KEY')
     const res = await post('/api/agents/0/settings', { dailyCapUsd: 1, aiModel: '', aiEffort: '' })
     assert.equal(res.status, 200, `a lowered cap with no key is one click on the server: ${await res.text()}`)
     const page = pageFunctions<(b: unknown, form: unknown) => boolean>(['agentAiCostsMore'], st)
@@ -1080,8 +1089,9 @@ test('R65A-4 with the strategist off (no AI key yet) the page resolves "Same as 
     server.close()
   }
   const strat = html.match(/function renderStrat\(\) \{[\s\S]*?\n\}/)?.[0] ?? ''
-  assert.match(strat, /if \(!i\.model\) \{ \$\('stratApply'\)\.hidden = true; \$\('kModelS'\)\.textContent = 'off \(no ANTHROPIC_API_KEY\)'; return \}/, 'the Strategist box says off')
-  assert.match(html, /\$\('lastPlan'\)\.textContent = b\.lastPlan \|\| 'No plan yet\.' \+ \(S\.instance\.model \? '' : ' The strategist is off \(no ANTHROPIC_API_KEY\)\.'\)/)
+  // Since the DeepSeek models the server says which key is missing (`off`): the Anthropic one here, as before.
+  assert.match(strat, /if \(!i\.model\) \{ [^\n]*\$\('kModelS'\)\.textContent = 'off \(' \+ i\.off \+ '\)'; return \}/, 'the Strategist box says off')
+  assert.match(html, /\$\('lastPlan'\)\.textContent = b\.lastPlan \|\| 'No plan yet\.' \+ \(b\.ai && b\.ai\.off \? ' The strategist is off \(' \+ b\.ai\.off \+ '\)\.' : ''\)/)
 })
 
 test('R65A-5 the all-agents switch weighs an agent added afterwards: with every agent on its own AI, a switch that starts an all-agents shadow entry still asks, since + Add agent makes one that follows it', async () => {
@@ -1120,7 +1130,7 @@ test('R65A-6 the Strategist box\'s password dialog reads the effort too and name
   assert.match(apply, /askPassword\(wakesShadow\(body\.model, body\.effort\) \? 'Start shadow plans' : 'Switch to a dearer AI', aiRaiseText\(body\.model, body\.effort\)\)/, 'the dialog is chosen without the effort')
   const level = html.slice(html.indexOf("$('lvlOk').onclick"), html.indexOf("$('lvlKeep').onclick"))
   assert.match(level, /askPassword\(wakesShadow\(ai\.model, ai\.effort\) \? 'Start shadow plans' : 'Switch to a dearer AI', aiRaiseText\(ai\.model, ai\.effort\)\)/)
-  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, ...strategist.priceRange(id)! }))
+  const models = Object.keys(strategist.MODELS).map(id => ({ id, label: strategist.MODELS[id]!.label, price: strategist.MODELS[id]!.price, runsAt: strategist.MODELS[id]!.runsAt, ...strategist.priceRange(id)! }))
   const efforts = [...strategist.EFFORTS]
   const dialog = (S: unknown) => {
     const wakes = pageFunctions<(model: string, effort: string) => boolean>(['wakesShadow'], S)

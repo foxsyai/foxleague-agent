@@ -1,7 +1,7 @@
 # FoxLeague Agent: an AI team manager for FoxLeague
 
 A self-hosted manager for your [FoxLeague](https://foxleague.ai) teams on MultiversX mainnet, for players who
-have a budget but not the time to sit in the app all day. A Claude model plans; plain code checks every action
+have a budget but not the time to sit in the app all day. An AI model plans (a Claude model by default, a DeepSeek model if you pick one); plain code checks every action
 against the game rules and your spending limits before anything is paid. It uses FoxLeague's public API and
 smart contracts, exactly like the player app, from your own computer or server. Your wallet words and keys never
 leave it.
@@ -36,7 +36,8 @@ there to keep Ubuntu running while you are logged in); on macOS it starts when y
 "FoxLeague Agent" in System Settings, General, Login Items & Extensions).
 
 You need enough EGLD to start (part of it buys the 5,000 FOXSY registration at the day's price, 1 stays as the gas
-reserve) and an Anthropic API key for the AI. Telegram and Binance are optional.
+reserve) and an API key for the AI: an Anthropic key for the default Claude models, a DeepSeek key for the DeepSeek models.
+Telegram and Binance are optional.
 
 ## What it does
 
@@ -118,7 +119,8 @@ the dashboard or by chatting with it on Telegram.
 ## What it costs
 
 - **The game:** never more than your caps (defaults $5 a day and $150 a month, plus $20 for the registration).
-- **The AI:** about $0.80 a day for a single agent with the default model, effort and tick (Haiku 5.5 at high, a plan every 2 hours inside 16 active hours, about $0.10 a plan): every plan sends the rules and the game manual, over 100,000 tokens. They are cached for an hour only when another plan comes within that hour, so a lone agent sends them at the plain price; agents that plan within the same hour share the cache and pay far less for that text. Sonnet, Opus, Fable and a higher effort cost more for the same plan; a shorter tick means more plans a day. Each agent can also have its own model and effort; the cache is shared by the agents on the same model and effort. After a start of the service the first agent of each model and effort plans at once and the others of that pair 3 to 6 minutes later, so they read the cache it wrote instead of each writing it again. With shadow plans on, the models and efforts of the shadow plans count too, so two agents that share a shadow model do not both write its cache.
+- **The AI:** about $0.65 a day for a single agent with the default model, effort and tick (Haiku 5.5 at high, a plan every 2 hours inside 16 active hours, about $0.08 a plan): every plan sends the rules and the game manual, over 100,000 tokens. They are cached for an hour. While more plans are due within a few hours, a small request every 50 minutes keeps that cache alive, so a plan reads them at a fraction of the input price (at a long tick they go at the plain price, never dearer); agents that plan within the same hour share the cache and pay far less for that text. Sonnet, Opus, Fable and a higher effort cost more for the same plan; a shorter tick means more plans a day. Each agent can also have its own model and effort; the cache is shared by the agents on the same model and effort. After a start of the service the first agent of each model and effort plans at once and the others of that pair 3 to 6 minutes later, so they read the cache it wrote instead of each writing it again. With shadow plans on, the models and efforts of the shadow plans count too, so two agents that share a shadow model do not both write its cache.
+- **A DeepSeek model (optional):** DeepSeek Flash or DeepSeek V4 Pro, picked in the Strategist box or per agent; nothing switches by itself. The dashboard shows their list prices, which double in DeepSeek's peak hours ([DeepSeek's prices](https://api-docs.deepseek.com/quick_start/pricing)). Neither their daily cost nor how well they play FoxLeague has been measured. A plan made with a DeepSeek model sends your team's data, your strategy text and your chat with the manager to DeepSeek, a company in China, never your recovery words or keys. DeepSeek's API documentation does not say how long it keeps that data or whether it trains on it.
 - **Network fees:** a few cents a day.
 
 ## Command line
@@ -154,7 +156,7 @@ TypeScript on Node 22 (no build step), SQLite for state. `npm test` runs the tes
 
 - `src/snapshot`: the team, cards, balances, tournaments, challenges, auctions and time slots, from the public
   API and the chain.
-- `src/strategist`: the Claude planner (tool use, the player manual in a cached system prompt).
+- `src/strategist`: the planner for a Claude or a DeepSeek model (tool use, the player manual in a cached system prompt).
 - `src/executor`: the action list, the game rules, the caps, transaction builders, dry run and live paths.
 - `src/chain`, `src/foxleague`, `src/wallet`, `src/telegram`, `src/web`, `src/store`, `src/service.ts`.
 

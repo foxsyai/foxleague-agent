@@ -5,14 +5,16 @@ description: Create the AI key (and optionally Telegram and a CEX top-up key) in
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-The agent needs one key to play: the **AI key**. Telegram and the CEX top-up are optional. You can paste each key in the
+The agent needs one key to play: the **AI key** of the model you use (Anthropic's for the default Claude models,
+DeepSeek's for the DeepSeek models). Telegram and the CEX top-up are optional. You can paste each key in the
 installer or later in the dashboard: **Keys** in the header. Your dashboard password confirms every change.
 
 ![The Getting started guide in the dashboard: each step shows done, needed or optional](/screenshots/getting-started.png)
 
 ## 1. The AI key (Anthropic), needed
 
-This is the AI that plans for your agents. Without it they only watch.
+This is the AI that plans for your agents. The default models are Claude models and the installer asks for this key
+only. Without a key for the model in use, your agents only watch.
 
 <Steps>
 1. Open [platform.claude.com](https://platform.claude.com) and sign up or log in.
@@ -32,7 +34,54 @@ This is the AI that plans for your agents. Without it they only watch.
    **Save**. The agent uses it at once.
 </Steps>
 
-About $0.80 a day for a single agent with the default model, effort and tick (Haiku 5.5 at high, a plan every 2 hours inside 16 active hours, about $0.10 a plan): every plan sends the rules and the game manual, over 100,000 tokens. They are cached for an hour only when another plan comes within that hour, so a lone agent sends them at the plain price; agents that plan within the same hour share the cache and pay far less for that text. Sonnet, Opus, Fable and a higher effort cost more for the same plan; a shorter tick means more plans a day. You pick the model and effort in the Strategist box.
+About $0.65 a day for a single agent with the default model, effort and tick (Haiku 5.5 at high, a plan every 2 hours inside 16 active hours, about $0.08 a plan): every plan sends the rules and the game manual, over 100,000 tokens. They are cached for an hour. While more plans are due within a few hours, a small request every 50 minutes keeps that cache alive, so a plan reads them at a fraction of the input price (at a long tick they go at the plain price, never dearer); agents that plan within the same hour share the cache and pay far less for that text. Sonnet, Opus, Fable and a higher effort cost more for the same plan; a shorter tick means more plans a day. You pick the model and effort in the Strategist box.
+
+## 1b. DeepSeek AI key, optional
+
+The agents start on Claude (Haiku 5.5 at high effort) and nothing switches by itself. Two DeepSeek models sit at the
+top of the Strategist list, right under the greyed-out **Local model (coming soon)**: **DeepSeek Flash** and
+**DeepSeek V4 Pro**. They need a DeepSeek key, which you add after the install. Each key goes only to its own
+company. With only one of the two keys, the models of that company work; picking a model whose company has no key is
+refused with a plain sentence.
+
+<Steps>
+1. **Make an account.** Open [platform.deepseek.com](https://platform.deepseek.com/) and sign up (or log in if you
+   already have a DeepSeek account).
+2. **Add balance.** DeepSeek's API is prepaid: it answers only while your account holds a balance; every plan is
+   taken from it. Open [Top up](https://platform.deepseek.com/top_up), choose an amount and pay. The page shows the
+   payment methods and the smallest amount. Start small: what a day of plans costs on DeepSeek has not been measured
+   yet. The balance is also your cap, because the agents can never spend more on DeepSeek than you topped up.
+3. **Create the key.** Open [API keys](https://platform.deepseek.com/api_keys) and create a new key. If it asks for a
+   name, call it `foxleague-agent`, so you know later what it is for. Copy the key right away (it starts with `sk-`)
+   and keep it like a password: whoever has it spends your balance.
+4. **Give it to the agent.** In the dashboard, press **Keys**, paste it into **DeepSeek API key**, type your
+   dashboard password and press **Save**. The agent uses it at once. On a server without a browser, run
+   `./cli.sh configure-deepseek` in the agent's folder and restart the agent. Setting `DEEPSEEK_API_KEY` in the `.env`
+   file works too.
+5. **Check it.** `./cli.sh check-keys` asks DeepSeek whether the key works and which models it may use. It costs no
+   tokens.
+6. **Pick the model.** In the **Strategist** box (all agents) or under one agent's **Settings**, **AI model**. For
+   DeepSeek the efforts are low, high and max. A dearer model or a higher effort asks for your password. Try it on a
+   single agent first and watch its plans and its cost for a day before you move the others.
+</Steps>
+
+**When DeepSeek refuses.** "401 Authentication Fails" means the key is wrong or was deleted: create a new one and save
+it again. "402 Insufficient Balance" means the balance ran out: top it up. You hear it once on Telegram. Only the
+agents on a DeepSeek model wait, while the ones on Claude play on. One of them asks again at each of its plans, so they
+all go on by themselves once the key or the balance is back.
+
+<Aside type="caution" title="What leaves your computer">
+A plan made with a DeepSeek model sends your team's data, your strategy text and your chat with the manager to
+DeepSeek, a company in China. Never your recovery words or keys. DeepSeek's API documentation does not say how long
+it keeps that data or whether it trains on it.
+</Aside>
+
+The dashboard shows each model's list price next to its name. DeepSeek charges double in its peak hours (01:00 to 04:00
+and 06:00 to 10:00 UTC, Monday to Friday except Chinese public holidays) and caches repeated text by itself. The
+current numbers are on the page of [DeepSeek's prices](https://api-docs.deepseek.com/quick_start/pricing).
+
+Neither the daily cost of these models nor how well they play FoxLeague has been measured: try one on a single agent and
+watch it before you move the others.
 
 ## 2. Telegram, optional
 

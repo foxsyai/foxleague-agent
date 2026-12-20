@@ -1,4 +1,5 @@
-// The strategist: Claude reads the snapshot and proposes a plan through one tool, submit_plan.
+// The strategist: a model (Claude, or DeepSeek where the owner picked one) reads the snapshot and proposes a plan
+// through one tool, submit_plan.
 // It never sees keys and cannot build a transaction; every proposed action goes through
 // parseAction and the executor's checks.
 
@@ -18,6 +19,7 @@ import { auctionCeiling } from '../executor/rules.ts'
 import { named as namedList } from '../foxleague/config-watch.ts'
 import { SUBMIT_PLAN_TOOL_DESCRIPTION, SYSTEM_PROMPT } from './prompt.ts'
 import { changedPagesBlock, shapePages, type PageText } from './page-text.ts'
+import { PROVIDERS, aiClient, keyGap, redactKeys, type AiKeys, type Provider } from './providers.ts'
 
 export interface Plan {
   summary: string
@@ -36,11 +38,12 @@ export type Price = [number, number, number]
 
 /**
  * What a model costs. `long` is a second rate card for a request whose prompt is longer than `over` tokens: every
- * price of that request then comes from it.
+ * price of that request then comes from it. `peak`: the prices inside the provider's peak hours (inPeakHours).
  */
 export interface Rates {
   price: Price
   long?: { over: number; price: Price }
+  peak?: Price
 }
 
 /**
@@ -54,6 +57,9 @@ export interface Rates {
  * card in force. "The prompt" is taken here as every input token of the request: the uncached input, the cache reads
  * and the cache writes. That reading comes from Anthropic's wording ("when the prompt is 100K tokens or fewer"), not
  * from an invoice: compare the first days on Haiku with the Anthropic console.
+ *
+ * DeepSeek (api-docs.deepseek.com, "Models & Pricing", read 2026-12-20) charges by the hour: `price` outside its peak
+ * hours and `peak`, twice as much, inside them. Its cache works by itself and has no price for a write.
  */
 export const PRICES: Record<string, Rates> = {
   'claude-haiku-5-5': { price: [0.1, 0.5, 0.01], long: { over: 100_000, price: [0.5, 2.5, 0.05] } },
@@ -64,6 +70,21 @@ export const PRICES: Record<string, Rates> = {
   'claude-opus-5-5': { price: [4, 20, 0.2] },
   'claude-fable-5-1': { price: [10, 50, 0.25] },
   'claude-fable-5-2': { price: [8, 40, 0.2] },
+  'deepseek-flash': { price: [0.15, 0.6, 0.003], peak: [0.3, 1.2, 0.006] },
+  'deepseek-v4-pro': { price: [0.66, 1.98, 0.022], peak: [1.32, 3.96, 0.044] },
+}
+
+/**
+ * DeepSeek's peak hours: 01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday. It leaves out China's public
+ * holidays, which the agent cannot know: those are booked at the peak price, so the spend is never understated. A time
+ * that cannot be read counts as peak for the same reason.
+ */
+export function inPeakHours(ms: number): boolean {
+  const at = new Date(ms)
+  const hour = at.getUTCHours()
+  if (Number.isNaN(hour)) return true
+  const day = at.getUTCDay()
+  return day >= 1 && day <= 5 && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10))
 }
 
 /**
@@ -72,8 +93,16 @@ export const PRICES: Record<string, Rates> = {
  * out: how well it plays this game has not been measured. `maxOutput`: the most tokens one answer of the model may
  * write (max_tokens), from Anthropic's model table ("Max output"): 128,000 for each of the four. roomFor never asks a
  * model for more, so a model added later with a lower limit gets a smaller room instead of a refused request.
+ *
+ * The two DeepSeek models come first, right under the greyed-out "Local model (coming soon)" of the dashboard: the
+ * owner's order (DS-10, 20 Dec 2026). The order picks nothing: the default is DEFAULT_AI and the password follows the
+ * prices. They need a key of their own (`provider`; every other model is Anthropic's) and nobody has measured how they
+ * play. `runsAt`: the efforts DeepSeek accepts but runs as another one (its docs: medium and xhigh run as high), so the
+ * owner is only offered the ones that differ.
  */
-export const MODELS: Record<string, { label: string; maxOutput: number } & Rates> = {
+export const MODELS: Record<string, { label: string; maxOutput: number; provider?: Provider; runsAt?: Partial<Record<Effort, Effort>> } & Rates> = {
+  'deepseek-flash': { label: 'DeepSeek Flash', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-flash']! },
+  'deepseek-v4-pro': { label: 'DeepSeek V4 Pro', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-v4-pro']! },
   'claude-haiku-5-5': { label: 'Haiku 5.5', maxOutput: 128_000, ...PRICES['claude-haiku-5-5']! },
   'claude-sonnet-5-5': { label: 'Sonnet 5.5', maxOutput: 128_000, ...PRICES['claude-sonnet-5-5']! },
   'claude-opus-5-5': { label: 'Opus 5.5', maxOutput: 128_000, ...PRICES['claude-opus-5-5']! },
@@ -81,6 +110,34 @@ export const MODELS: Record<string, { label: string; maxOutput: number } & Rates
 }
 /** MODELS is a plain object: "constructor" or "toString" would pass a bare lookup, so ask for an own key. */
 export const isKnownModel = (id: string): boolean => Object.hasOwn(MODELS, id)
+
+/**
+ * Whose model this is, so whose key it needs. AGENT_MODEL may name a model the list does not have: one that calls
+ * itself DeepSeek's is never sent to Anthropic, anything else goes there as it always did.
+ */
+export function providerOf(model: string): Provider {
+  if (isKnownModel(model)) return MODELS[model]!.provider ?? 'anthropic'
+  return /^deepseek/i.test(model) ? 'deepseek' : 'anthropic'
+}
+
+/** Why this model cannot be asked with these keys ("no DEEPSEEK_API_KEY"), or null when it can. */
+export const modelKeyGap = (model: string, keys: AiKeys): string | null => keyGap(providerOf(model), keys)
+
+/** The effort this model really runs when it is asked for `effort`. */
+export const runEffort = (model: string, effort: Effort): Effort => (isKnownModel(model) ? MODELS[model]!.runsAt?.[effort] : undefined) ?? effort
+
+/**
+ * Why the owner cannot choose this model now, as a sentence for the owner; null when its provider has a key. An install with
+ * no AI key at all may still save a Claude model, as always: the strategist is off until that key comes.
+ */
+export function keyRefusal(model: string, keys: AiKeys): string | null {
+  const provider = providerOf(model)
+  const gap = modelKeyGap(model, keys)
+  if (!gap || (provider === 'anthropic' && !keys.anthropic && !keys.deepseek)) return null
+  const p = PROVIDERS[provider]
+  const why = keys[provider] ? gap : `${p.env} is not set`
+  return `${isKnownModel(model) ? MODELS[model]!.label : model} needs the ${p.name} API key: ${why}. Save that key first (Keys on the dashboard). Nothing was changed.`
+}
 
 /**
  * The models that left the list on 2026-11-11, each with its successor: the newer model of the same tier, which costs
@@ -100,7 +157,7 @@ export const currentModel = (id: string): string => (Object.hasOwn(SUCCESSORS, i
 export function rateCards(id: string): Price[] {
   if (!Object.hasOwn(PRICES, id)) return []
   const r = PRICES[id]!
-  return r.long ? [r.price, r.long.price] : [r.price]
+  return [r.price, ...(r.long ? [r.long.price] : []), ...(r.peak ? [r.peak] : [])]
 }
 
 /** The lowest and the highest of each price over a model's rate cards (the password rule compares them); null without a price. */
@@ -133,7 +190,8 @@ const movedSaid = new Set<string>()
  * The effort nobody chose (neither saved nor AGENT_MODEL_EFFORT) is high only with the model nobody chose. A model that
  * was named (saved in the dashboard, AGENT_MODEL, or a cfg.model other than the default) without an effort plays at
  * medium, what every version before 2026-11-20 played it at: an update raises no one's effort, which needs the
- * password (AGENTS.md rule 7). An effort that is not one of the five is medium, never a guess upward.
+ * password (AGENTS.md rule 7). An effort that is not one of the five is medium, never a guess upward. The effort
+ * returned is the one the model runs (runEffort).
  */
 export function strategistChoice(store: Store, cfg: Config, say?: (text: string) => void): { model: string; effort: Effort } {
   const tell = say ?? ((text: string) => console.log(`[${new Date().toISOString()}] ${text}`))
@@ -155,7 +213,7 @@ export function strategistChoice(store: Store, cfg: Config, say?: (text: string)
   }
   const modelNamed = (picked !== undefined && isKnownModel(picked)) || Boolean(process.env.AGENT_MODEL?.trim()) || cfg.model !== DEFAULT_AI.model
   const effort = store.getKv('strategist_effort') ?? process.env.AGENT_MODEL_EFFORT ?? (modelNamed ? 'medium' : DEFAULT_AI.effort)
-  return { model, effort: (EFFORTS as readonly string[]).includes(effort) ? (effort as Effort) : 'medium' }
+  return { model, effort: runEffort(model, (EFFORTS as readonly string[]).includes(effort) ? (effort as Effort) : 'medium') }
 }
 
 /**
@@ -184,7 +242,7 @@ const named = (v: unknown): string => String(v).slice(0, 60).replace(/[^\w.:-]/g
  * An agent whose model is its own (one of the list, or the successor of one that left it) and that has no effort of
  * its own plays `all.ownModelEffort` where it is given (inheritedEffort: the effort picked for all agents, else medium;
  * R82A-1), not the high of the default pair. Without it, as for a pair being applied (which saves its effort for all
- * agents), the all-agents effort.
+ * agents), the all-agents effort. The effort returned is the one the model runs (runEffort).
  */
 export function agentChoice(own: { aiModel?: unknown; aiEffort?: unknown }, all: { model: string; effort: string; ownModelEffort?: string }): { model: string; effort: Effort; ignored: string[] } {
   const ignored: string[] = []
@@ -209,7 +267,7 @@ export function agentChoice(own: { aiModel?: unknown; aiEffort?: unknown }, all:
     if (typeof ownEffort === 'string' && (EFFORTS as readonly string[]).includes(ownEffort)) effort = ownEffort as Effort
     else ignored.push(`its own effort ${named(ownEffort)} is not one of ${EFFORTS.join(', ')}: it plays ${inherited === all.effort ? `the all-agents effort ${all.effort}` : `${inherited}, the effort of a model of its own while no effort is picked for all agents`}`)
   }
-  return { model, effort, ignored }
+  return { model, effort: runEffort(model, effort), ignored }
 }
 
 /**
@@ -270,22 +328,26 @@ function ratesFor(model: string, asked: string, say: Say): Rates {
   return { price: dearest.price }
 }
 
-/** One attempt at its model's price; with two rate cards, on the one for the length of this attempt's prompt. */
-function cost(model: string, asked: string, u: Counted, say: Say): number {
+/** One attempt at its model's price; with two rate cards, on the one for the length of this attempt's prompt or for its hour. */
+function cost(model: string, asked: string, u: Counted, say: Say, at: readonly number[]): number {
   const rates = ratesFor(model, asked, say)
   const read = u.cache_read_input_tokens ?? 0
   const written = u.cache_creation_input_tokens ?? 0
   // The prompt: every input token of the request (PRICES says where this reading comes from).
   const prompt = u.input_tokens + read + written
-  const [inP, outP, readP] = rates.long && prompt > rates.long.over ? rates.long.price : rates.price
+  const [inP, outP, readP] = rates.peak && at.some(inPeakHours) ? rates.peak : rates.long && prompt > rates.long.over ? rates.long.price : rates.price
   return (u.input_tokens * inP + read * readP + written * inP * 2 + u.output_tokens * outP) / 1e6
 }
 
-/** USD of a response: per attempt when a fallback ran (each at its own model's price), else the top-level usage. */
-export function usd(model: string, u: Anthropic.Beta.BetaUsage, say: Say = toLog): number {
+/**
+ * USD of a response: per attempt when a fallback ran (each at its own model's price), else the top-level usage. `at`:
+ * when the request left and when its answer ended. Which of the two DeepSeek bills by is not documented, so the request
+ * is booked at the peak price when either is inside the peak hours.
+ */
+export function usd(model: string, u: Anthropic.Beta.BetaUsage, say: Say = toLog, at: readonly number[] = [Date.now()]): number {
   const attempts = (u.iterations ?? []).filter(i => i.type === 'message' || i.type === 'fallback_message')
-  if (!attempts.length) return cost(model, model, u, say)
-  return attempts.reduce((s, i) => s + cost(('model' in i && i.model) || model, model, i, say), 0)
+  if (!attempts.length) return cost(model, model, u, say, at)
+  return attempts.reduce((s, i) => s + cost(('model' in i && i.model) || model, model, i, say, at), 0)
 }
 
 const PROPOSE_STRATEGY: Anthropic.Beta.BetaTool = {
@@ -345,6 +407,8 @@ export function renderChatRequest(c: ChatInput): string {
 
 /** One tool list for every call (plan, chat, /ask): tools lead the cached prefix, so they never vary. */
 const TOOLS = [SUBMIT_PLAN, PROPOSE_STRATEGY]
+/** The same tools in the fields DeepSeek documents: it has no `strict`. */
+const DEEPSEEK_TOOLS = TOOLS.map(({ name, description, input_schema }) => ({ name, description, input_schema }) as Anthropic.Tool)
 
 /** The player manual (manual.md, rebuilt by `sync-manual`), appended to the cached system prompt; empty if absent. */
 const MANUAL = (() => {
@@ -558,7 +622,7 @@ const ASK_TOKENS = 4_000
  * here: none is guessed, the room stays as it is, and a request Anthropic cannot take is refused, so nothing of it runs.
  */
 export function roomFor(effort: Effort, base: number, model?: string): number {
-  const room = base * ROOM_TIMES[effort]
+  const room = base * ROOM_TIMES[model !== undefined ? runEffort(model, effort) : effort]
   const limit = model !== undefined && isKnownModel(model) ? MODELS[model]!.maxOutput : undefined
   return limit !== undefined && Number.isSafeInteger(limit) && limit > 0 ? Math.min(room, limit) : room
 }
@@ -568,45 +632,151 @@ export function deadlineMs(maxTokens: number): number {
   return 60_000 + maxTokens * 20
 }
 
-/** A cache read or write within this long counts as still in the one-hour cache (each read renews the hour). */
-const CACHE_WARM_MS = 55 * 60_000
+/**
+ * How long after the last read or write of the manual's cache a keep-alive is sent, start to start: under the one-hour
+ * cache's life with a margin, so the cache never expires while more calls are due (each read renews the hour).
+ */
+const KEEP_ALIVE_MS = 50 * 60_000
+/** The one-hour cache's life with a margin: a cache last used longer ago than this is taken as expired. */
+const CACHE_LIFE_MS = 55 * 60_000
+
+/**
+ * How far ahead calls of this model must be due for its manual's cache to be kept for them (R128A-3), from its prices.
+ * A cache read costs r times the plain input price (the larger share over the model's rate cards); a keep-alive reads
+ * once every 50 minutes and a plan once, so any stretch of 50 minutes x (floor(1/r) - 1) carries at most floor(1/r)
+ * reads: never more than sending the manual once at the plain price, which is what the rule before KEEP-1 (CR1) paid
+ * for each plan of a lone agent. Haiku 5.5: 450 minutes; Sonnet 5.5 and Opus 5.5: 950; Fable 5.2: 1,950. A model with
+ * no price: the cache's own life, CR1's rule.
+ */
+export function keepHorizonMs(model: string): number {
+  const cards = rateCards(model)
+  if (!cards.length) return CACHE_LIFE_MS
+  const share = Math.max(...cards.map(([input, , read]) => read / input))
+  return KEEP_ALIVE_MS * Math.max(0, Math.floor(1 / share + 1e-9) - 1)
+}
+
+/** What the schedule answers (the service's cacheRule): whether `calls` more calls of the pair are due within `within` ms. */
+export type KeepWarm = (model: string, effort: Effort, within: number, calls?: number) => boolean
+
+/**
+ * The pending keep-alive of each model and effort, for the whole process: one cache entry belongs to its model and
+ * effort, whichever strategist (all-agents, an agent's own model, a shadow) last read or wrote it, so one chain keeps it.
+ * `at` is the latest use of that cache by any of them: while one is pending, the cache lives for every strategist.
+ */
+const keepAlives = new Map<string, { timer: ReturnType<typeof setTimeout>; owner: Strategist; at: number }>()
+/**
+ * The pairs whose keep-alive the API refused or that wrote the cache instead of reading it, until the process restarts:
+ * the owner was told, no more keep-alives are sent, and the manual is cached only when another call is due in the
+ * cache's life (the rule before KEEP-1), so no plan pays a write that nobody reads (KEEP-8).
+ */
+const keepAliveFailed = new Set<string>()
+
+/**
+ * One request to DeepSeek: the same prompt, manual, tools and question, in the fields its documentation names and
+ * nothing else (no beta, no fallback, no cache breakpoint: its cache works by itself). Only a model of the list is
+ * asked for, because the price of any other is not known. A connection that closes before the end of the answer is an
+ * error of the SDK. Here an answer counts only with a known end: a call that ended as a call, a text that ended as a
+ * text or one of the two ends the planner itself turns into "nothing runs" (max_tokens, refusal). Any other end can
+ * leave a call cut short, and a shortened number or list still reads as valid. An answer without its token counts is
+ * an error too, because its cost is not known.
+ */
+async function askDeepSeek(client: Anthropic, model: string, params: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model'>, signal: AbortSignal): Promise<Anthropic.Beta.BetaMessage> {
+  if (!isKnownModel(model)) throw new Error(`the DeepSeek model ${named(model)} is not on the list: nothing was sent to DeepSeek`)
+  const effort = params.output_config?.effort
+  const response = await client.messages.stream({
+    model,
+    max_tokens: params.max_tokens,
+    thinking: { type: 'adaptive' },
+    ...(effort ? { output_config: { effort: runEffort(model, effort) } } : {}),
+    system: typeof params.system === 'string' ? params.system : (params.system ?? []).map(b => ({ type: 'text' as const, text: b.text })),
+    tools: DEEPSEEK_TOOLS,
+    tool_choice: { type: 'auto' },
+    messages: params.messages as Anthropic.MessageParam[],
+  }, { signal }).finalMessage()
+  const stop = response.stop_reason
+  if (!stop) throw new Error('DeepSeek ended its answer without a stop reason, so it may be incomplete: nothing of it runs')
+  const whole = response.content.some(b => b.type === 'tool_use') ? stop === 'tool_use' : stop === 'end_turn'
+  if (!whole && stop !== 'max_tokens' && stop !== 'refusal') throw new Error(`DeepSeek ended its answer with "${cut(String(stop), 60)}", so it may be incomplete: nothing of it runs`)
+  const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = response.usage
+  if (![input_tokens, output_tokens, cache_read_input_tokens ?? 0, cache_creation_input_tokens ?? 0].every(n => Number.isFinite(n) && n >= 0)) throw new Error('DeepSeek did not say how many tokens its answer used, so its cost is not known: nothing of it runs')
+  return response as unknown as Anthropic.Beta.BetaMessage
+}
 
 export class Strategist {
-  private client: Anthropic
+  /** The connection to `provider`, always the one `model` belongs to; null while there is no key to use for it. */
+  private client: Anthropic | null
+  private provider: Provider
+  private readonly keys: AiKeys
+  /**
+   * Counts the Anthropic keys setApiKey was given: an answer to a request sent under an earlier key arms no keep-alive and
+   * gives nothing up (R128A-5). A DeepSeek key does not count (DS-11).
+   */
+  private keyEpoch = 0
   model: string
   effort: Effort
   /** Models whose API refused the fallbacks parameter: asked without it from then on. */
   private readonly noFallback = new Set<string>()
   /**
-   * Whether another call of this model at this effort is due within the hour (the service reads its schedule);
-   * without one, always yes. A cache belongs to one model, and Anthropic's docs leave open, per model, whether a
-   * request at another effort can read it (an effort change is rendered with the thinking settings, which on some
-   * models come before the tools and the system prompt), so the pair is what counts.
+   * Whether more calls of this model at this effort are due within a horizon (the service reads its schedule), so that
+   * the manual's cache is worth writing or keeping alive; without a schedule (the CLI), every call is cached and no
+   * keep-alive is sent. A cache belongs to one model and Anthropic's docs leave open, per model, whether a request at
+   * another effort can read it (an effort change is rendered with the thinking settings, which on some models come
+   * before the tools and the system prompt), so the pair is what counts.
    */
-  private readonly expectsCallSoon: (model: string, effort: Effort) => boolean
-  /** When the cache last served or stored the manual, per model and effort (the cache holds per model, tools and effort). */
+  private readonly keepWarm: KeepWarm | null
+  /** Books the cost of a keep-alive in the AI spend (the service's total and day); a plan's cost is booked by its caller. */
+  private readonly book: (usd: number) => void
+  /** Tells the owner (the log and Telegram) when keeping a cache alive does not work, once per model and effort. */
+  private readonly say: (text: string) => void
+  /** When the cache last served or stored the manual (request start), per model and effort: the keep-alive counts from it. */
   private readonly cachedAt = new Map<string, number>()
   /** How often the connection sends a failed request again by itself (rate limit, server error, lost connection). */
   private readonly retries: number
 
-  /** `retries: 0` for a request that is sent once and never again (a shadow plan). */
-  constructor(apiKey: string, model: string, effort: Effort = 'medium', expectsCallSoon: (model: string, effort: Effort) => boolean = () => true, o: { retries?: number } = {}) {
+  /**
+   * `key`: the keys by provider, or one key, which is then the key of this model's provider. `retries: 0` for a request
+   * that is sent once and never again (a shadow plan). `keepWarm`: without a schedule (the CLI), every call is cached
+   * and no keep-alive is sent. `book`: where a keep-alive's cost goes; `say`: the owner's channel.
+   */
+  constructor(key: string | AiKeys, model: string, effort: Effort = 'medium', keepWarm?: KeepWarm, o: { retries?: number; book?: (usd: number) => void; say?: (text: string) => void } = {}) {
     this.retries = o.retries ?? 2
-    this.client = new Anthropic({ apiKey, maxRetries: this.retries, timeout: 180_000 })
+    this.provider = providerOf(model)
+    this.keys = typeof key === 'string' ? { [this.provider]: key } : { ...key }
+    this.client = this.connect()
     this.model = model
-    this.effort = effort
-    this.expectsCallSoon = expectsCallSoon
+    this.effort = runEffort(model, effort)
+    this.keepWarm = keepWarm ?? null
+    this.book = o.book ?? (() => undefined)
+    this.say = o.say ?? (text => console.error(`[${new Date().toISOString()}] ${text}`))
   }
 
-  /** A new key from the admin panel, used from the next call. */
-  setApiKey(apiKey: string): void {
-    this.client = new Anthropic({ apiKey, maxRetries: this.retries, timeout: 180_000 })
+  private connect(): Anthropic | null {
+    return keyGap(this.provider, this.keys) ? null : aiClient(this.provider, this.keys, { maxRetries: this.retries, timeout: 180_000 })
   }
 
-  /** Takes effect from the next call (the web UI's model and effort picker). */
+  /**
+   * A new key from the admin panel, used from the next call: the key of `provider`, by default this model's. Its pending
+   * keep-alives are dropped: the key can belong to another workspace, which holds no cache of the manual, so a
+   * keep-alive would write it there and give the pair up; the next real call starts the chain under the new key
+   * (R128A-2). An answer to a request sent before it arms none either (R128A-5). Only a new Anthropic key does that:
+   * the cache kept alive is Anthropic's and a DeepSeek key has no say over it (DS-11).
+   */
+  setApiKey(apiKey: string, provider: Provider = this.provider): void {
+    this.keys[provider] = apiKey
+    if (provider === this.provider) this.client = this.connect()
+    if (provider !== 'anthropic') return
+    this.keyEpoch++
+    this.stopKeepAlive()
+  }
+
+  /** Takes effect from the next call (the web UI's model and effort picker). Another provider's model gets its own connection. */
   configure(model: string, effort: Effort): void {
     this.model = model
-    this.effort = effort
+    this.effort = runEffort(model, effort)
+    const provider = providerOf(model)
+    if (provider === this.provider) return
+    this.provider = provider
+    this.client = this.connect()
   }
 
   /**
@@ -614,42 +784,164 @@ export class Strategist {
    * effort can take minutes, longer than one plain request may wait. The deadline covers the whole answer; `cancel`
    * ends the request earlier (the service's stop, for a shadow plan).
    */
-  private async create(asked: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model'>, cancel?: AbortSignal): Promise<Anthropic.Beta.BetaMessage> {
-    const model = this.model
+  private async create(asked: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model'>, cancel?: AbortSignal, o: { stream?: boolean } = {}): Promise<Anthropic.Beta.BetaMessage> {
+    // Read together, once: what is asked again below goes where the first try went, whatever the owner changes meanwhile.
+    const { model, client, provider } = this
+    if (!client || providerOf(model) !== provider) throw new Error(`${keyGap(provider, this.keys) ?? `${model} is not a ${PROVIDERS[provider].name} model`}: nothing was sent to ${PROVIDERS[provider].name}`)
     // Well-formed Unicode, whatever text reached the request: half of an emoji left by a cut anywhere makes the API
     // refuse the whole body as invalid JSON, and every plan of every agent with it (audit 2026-11-16, ATK-4).
     const params = { ...asked, messages: asked.messages.map(m => (typeof m.content === 'string' ? { ...m, content: m.content.toWellFormed() } : m)) }
     const until = (maxTokens: number): AbortSignal => (cancel ? AbortSignal.any([AbortSignal.timeout(deadlineMs(maxTokens)), cancel]) : AbortSignal.timeout(deadlineMs(maxTokens)))
+    if (provider === 'deepseek') return askDeepSeek(client, model, params, until(params.max_tokens))
+    // A keep-alive (max_tokens 0) is sent unstreamed: the API refuses max_tokens 0 on a streamed request.
     const send = (body: Anthropic.Beta.MessageCreateParamsNonStreaming): Promise<Anthropic.Beta.BetaMessage> =>
-      this.client.beta.messages.stream(body, { signal: until(body.max_tokens) }).finalMessage()
+      o.stream === false
+        ? client.beta.messages.create(body, { signal: until(body.max_tokens) })
+        : client.beta.messages.stream(body, { signal: until(body.max_tokens) }).finalMessage()
     if (!WITH_FALLBACK.has(model) || this.noFallback.has(model)) return send({ ...params, model })
     try {
       return await send({ ...params, model, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
     } catch (err) {
       if (!(err instanceof Anthropic.BadRequestError) || !/fallback/i.test(err.message)) throw err
+      // Only a real request decides that the model takes no fallbacks: a keep-alive's refusal may be its max_tokens 0.
+      if (o.stream === false) throw err
       this.noFallback.add(model)
       return send({ ...params, model })
     }
   }
 
+  /** The static system prompt plus the player manual, the same bytes on every call, with the one-hour cache breakpoint. */
+  private manualSystem(cached = true): Anthropic.Beta.BetaTextBlockParam[] {
+    const text = MANUAL ? `${SYSTEM_PROMPT}\n\n${MANUAL}` : SYSTEM_PROMPT
+    return [{ type: 'text', text, ...(cached ? { cache_control: { type: 'ephemeral' as const, ttl: '1h' as const } } : {}) }]
+  }
+
   /**
    * One request with the static system prompt plus the player manual: identical bytes on every call (with the same
-   * tools and effort), shared by all agents, ticks, chat and /ask. A one-hour cache write costs twice the input and a
-   * read a tenth, so the manual carries the cache breakpoint only when the cache is still warm (served or stored in
-   * the last 55 minutes) or another call is due within the hour; otherwise, a single agent at the 2-hour tick for
-   * one, it goes uncached at the plain input price (owner, 2026-10-24).
+   * tools and effort), shared by all agents, ticks, chat and /ask. The manual is cached for an hour where that costs no
+   * more than sending it at the plain price (cacheManual); a cache that served or stored it is read again 50 minutes
+   * after its last use while more calls of its model and effort are due (KEEP-1): a read costs a fraction of the input
+   * price and renews the hour, so the cache is written once and every plan of a cycle longer than the hour reads it.
+   * Both are Claude's only: a DeepSeek request carries no breakpoint and starts no keep-alive (cacheManual, DS-11).
    */
   private async createWithManual(params: Omit<Anthropic.Beta.MessageCreateParamsNonStreaming, 'model' | 'system'>, cancel?: AbortSignal, effort: Effort = this.effort): Promise<Anthropic.Beta.BetaMessage> {
-    const key = `${this.model}:${effort}`
-    const text = MANUAL ? `${SYSTEM_PROMPT}\n\n${MANUAL}` : SYSTEM_PROMPT
-    const warm = Date.now() - (this.cachedAt.get(key) ?? Number.NEGATIVE_INFINITY) < CACHE_WARM_MS
-    const cached = warm || this.expectsCallSoon(this.model, effort)
+    const model = this.model
     // The cache is written or renewed when the request is processed, at its start: a long answer must not move it on.
     const sent = Date.now()
-    const response = await this.create({ ...params, system: [{ type: 'text', text, ...(cached ? { cache_control: { type: 'ephemeral' as const, ttl: '1h' as const } } : {}) }] }, cancel)
-    // Warm only when the cache really served or stored it (a request below the cache minimum does neither).
-    if (cached && ((response.usage?.cache_read_input_tokens ?? 0) > 0 || (response.usage?.cache_creation_input_tokens ?? 0) > 0)) this.cachedAt.set(key, sent)
+    const cached = this.cacheManual(model, effort, sent)
+    const epoch = this.keyEpoch
+    const response = await this.create({ ...params, system: this.manualSystem(cached) }, cancel)
+    // Warm only when the cache really served or stored it (a request below the cache minimum does neither), under the
+    // key it was sent with: a key saved meanwhile starts its chain at its own next call (R128A-5).
+    if (cached && epoch === this.keyEpoch && ((response.usage?.cache_read_input_tokens ?? 0) > 0 || (response.usage?.cache_creation_input_tokens ?? 0) > 0)) this.armKeepAlive(model, effort, sent)
     return response
+  }
+
+  /**
+   * Whether a request sent now carries the manual's cache breakpoint (R128A-3). Without a schedule (the CLI), always.
+   * Otherwise when the cache still lives (last used under 55 minutes ago, by this strategist or by the pending chain of
+   * any strategist of the pair), else only when the write pays for itself against the plain price: two more calls of
+   * the pair due within the model's horizon (keepHorizonMs), whose reads cost at most one plain price, so the write
+   * and those two cost at most what three plain sends do. One later call or none (the end of the active hours, a single
+   * plan in the day, a chat while every agent is paused) never pays it back: the plain price, as before KEEP-1. A pair
+   * whose keep-alive failed asks that rule instead, one call within the cache's life (KEEP-8). A schedule that cannot
+   * be read says no: the plain price. A DeepSeek model never: DeepSeek caches by itself, so its request asks nothing of
+   * the schedule and the keep-alive, which only follows a cached request, never starts for it (DS-11).
+   */
+  private cacheManual(model: string, effort: Effort, now: number): boolean {
+    if (providerOf(model) !== 'anthropic') return false
+    if (!this.keepWarm) return true
+    const key = `${model}:${effort}`
+    const last = Math.max(this.cachedAt.get(key) ?? Number.NEGATIVE_INFINITY, keepAlives.get(key)?.at ?? Number.NEGATIVE_INFINITY)
+    if (now - last < CACHE_LIFE_MS) return true
+    try {
+      return keepAliveFailed.has(key) ? this.keepWarm(model, effort, CACHE_LIFE_MS) : this.keepWarm(model, effort, keepHorizonMs(model), 2)
+    } catch (err) {
+      console.error(`[${new Date().toISOString()}] the manual's cache of ${model} at ${effort}: the schedule could not be read (${err instanceof Error ? err.message : String(err)}), sent at the plain price`)
+      return false
+    }
+  }
+
+  /**
+   * Schedules the keep-alive of this model and effort 50 minutes after the latest use of its cache, replacing the pending
+   * one of any strategist: a slow answer that ends after a later call, of this strategist or another, never moves the
+   * keep-alive earlier.
+   */
+  private armKeepAlive(model: string, effort: Effort, sent: number): void {
+    const key = `${model}:${effort}`
+    const pending = keepAlives.get(key)
+    const at = Math.max(sent, this.cachedAt.get(key) ?? 0, pending?.at ?? 0)
+    this.cachedAt.set(key, at)
+    if (pending) clearTimeout(pending.timer)
+    const timer = setTimeout(() => {
+      if (keepAlives.get(key)?.timer === timer) keepAlives.delete(key)
+      // Fired late (the computer slept): the cache is gone, and a keep-alive would write it again for nobody (KEEP-9).
+      if (Date.now() - at < CACHE_LIFE_MS) void this.keepAlive(model, effort)
+    }, Math.max(0, at + KEEP_ALIVE_MS - Date.now()))
+    // A pending keep-alive never holds the process open (the service's stop, a CLI run).
+    timer.unref?.()
+    keepAlives.set(key, { timer, owner: this, at })
+  }
+
+  /** Drops the pending keep-alives this strategist owns (the service stops, a new key). */
+  stopKeepAlive(): void {
+    for (const [key, k] of keepAlives) {
+      if (k.owner !== this) continue
+      clearTimeout(k.timer)
+      keepAlives.delete(key)
+    }
+  }
+
+  /**
+   * Renews the manual's cache with a request that only reads it (max_tokens 0: no answer, no output tokens), with the
+   * same tools, thinking and effort as a plan, so it reads the very entry the plans read. Sent only while this
+   * strategist still serves the model and another call of the pair is due within the model's horizon (keepHorizonMs:
+   * the reads up to that call cost at most the plain price it would pay); otherwise the cache is left to expire.
+   * Its cost is booked in the AI spend. Any failure ends the chain (the next real call starts it again); a refused
+   * keep-alive (not the account's own stop, a usage limit or no credit) or one that wrote the cache instead of reading
+   * it (its prefix is not the plans') is told to the owner once and is the pair's last: its plans go back to the rule
+   * before KEEP-1 (keepAliveFailed).
+   */
+  private async keepAlive(model: string, effort: Effort): Promise<void> {
+    const key = `${model}:${effort}`
+    let epoch = this.keyEpoch
+    const giveUp = (why: string): void => {
+      keepAliveFailed.add(key)
+      this.say(`AI cost: the game manual's cache for ${MODELS[model]?.label ?? model} at ${effort} effort cannot be kept alive (${why}). Until the service restarts the manual is cached only when another call is due within the hour; other plans pay the plain input price for it.`)
+    }
+    try {
+      if (model !== this.model || keepAliveFailed.has(key) || !this.keepWarm?.(model, effort, keepHorizonMs(model))) return
+      const sent = Date.now()
+      epoch = this.keyEpoch
+      const response = await this.create({
+        max_tokens: 0,
+        thinking: { type: 'adaptive' },
+        output_config: { effort },
+        tools: TOOLS,
+        tool_choice: { type: 'auto' },
+        system: this.manualSystem(),
+        messages: [{ role: 'user', content: 'keep-alive' }],
+      }, undefined, { stream: false })
+      const cost = usd(model, response.usage)
+      try {
+        this.book(cost)
+      } catch (err) {
+        console.error(`[${new Date().toISOString()}] cache keep-alive: its cost $${cost.toFixed(4)} could not be booked in the AI spend (${err instanceof Error ? err.message : String(err)})`)
+      }
+      const read = response.usage?.cache_read_input_tokens ?? 0
+      const written = response.usage?.cache_creation_input_tokens ?? 0
+      console.log(`[${new Date().toISOString()}] cache keep-alive ${model} at ${effort}: read ${read}, written ${written}, $${cost.toFixed(4)}`)
+      // A key saved while it was on its way: the next real call starts the chain under that key (R128A-5).
+      if (epoch !== this.keyEpoch) return
+      if (read > 0) this.armKeepAlive(model, effort, sent)
+      else if (written > 0) giveUp(`a keep-alive wrote ${written} tokens instead of reading them`)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.error(`[${new Date().toISOString()}] cache keep-alive ${model} at ${effort} failed (${message}): the cache is left to expire`)
+      // A reached usage limit or an empty credit balance is a 400 too: the account stops every request, not the keep-alive
+      // for what it is. The next plan that works starts the chain again (R128A-1).
+      if (err instanceof Anthropic.BadRequestError && !isModelAccountError(err) && epoch === this.keyEpoch) giveUp(`the API refused the keep-alive: ${cut(message, 300)}`)
+    }
   }
 
   /**
@@ -670,6 +962,7 @@ export class Strategist {
    */
   async planFromRequest(request: string, cancel?: AbortSignal, effort: Effort = this.effort): Promise<{ plan: Plan; outcome: PlanOutcome }> {
     const model = this.model
+    const asked = Date.now()
     const response = await this.createWithManual({
       max_tokens: roomFor(effort, PLAN_TOKENS, model),
       thinking: { type: 'adaptive' },
@@ -683,7 +976,7 @@ export class Strategist {
       outputTokens: response.usage.output_tokens,
       cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
       cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
-      usd: usd(model, response.usage),
+      usd: usd(model, response.usage, toLog, [asked, Date.now()]),
       servedBy: response.model,
     }
     const empty = (outcome: PlanOutcome, summary: string): { plan: Plan; outcome: PlanOutcome } => ({ plan: { summary, actions: [], rejected: [], usage, stopReason: response.stop_reason }, outcome })
@@ -715,6 +1008,7 @@ export class Strategist {
   /** The owner's advice or question: a reply, and a strategy proposal when the message gives direction. */
   async discuss(input: ChatInput): Promise<ChatAnswer> {
     const model = this.model
+    const asked = Date.now()
     const response = await this.createWithManual({
       max_tokens: roomFor(this.effort, CHAT_TOKENS, model),
       thinking: { type: 'adaptive' },
@@ -723,7 +1017,7 @@ export class Strategist {
       tool_choice: { type: 'auto' },
       messages: [{ role: 'user', content: renderChatRequest(input) }],
     })
-    const cost = usd(model, response.usage)
+    const cost = usd(model, response.usage, toLog, [asked, Date.now()])
     if (response.stop_reason === 'refusal') return { reply: 'The model declined to answer that.', proposal: null, usd: cost }
     const reply = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim()
     const call = response.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use' && b.name === 'propose_strategy')
@@ -740,6 +1034,7 @@ export class Strategist {
   /** Owner's question about the team (Telegram /ask): text only, no tools. */
   async ask(snapshot: AgentSnapshot, question: string): Promise<{ answer: string; usd: number }> {
     const model = this.model
+    const asked = Date.now()
     const response = await this.createWithManual({
       max_tokens: roomFor(this.effort, ASK_TOKENS, model),
       thinking: { type: 'adaptive' },
@@ -754,13 +1049,13 @@ export class Strategist {
         },
       ],
     })
-    if (response.stop_reason === 'refusal') return { answer: 'The model declined to answer that.', usd: usd(model, response.usage) }
+    const cost = usd(model, response.usage, toLog, [asked, Date.now()])
+    if (response.stop_reason === 'refusal') return { answer: 'The model declined to answer that.', usd: cost }
     const answer = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim()
-    return { answer: answer || '(no answer)', usd: usd(model, response.usage) }
+    return { answer: answer || '(no answer)', usd: cost }
   }
 }
 
-/** Human-readable error for a failed model call (typed SDK errors, most specific first). */
 /**
  * A problem with the AI account itself (the key, its permissions, its credit or spend limit): every agent's plans
  * fail until the owner fixes it, so it is said at once, not in the next summary.
@@ -776,11 +1071,17 @@ export function isModelPermissionError(err: unknown): boolean {
   return err instanceof Anthropic.PermissionDeniedError
 }
 
-export function describeModelError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return 'Anthropic API key rejected'
-  if (err instanceof Anthropic.PermissionDeniedError) return 'Anthropic API: permission denied (spend limit or model access)'
-  if (err instanceof Anthropic.RateLimitError) return 'Anthropic API rate limited; skipped this tick'
-  if (err instanceof Anthropic.BadRequestError) return `Anthropic API bad request: ${err.message}`
-  if (err instanceof Anthropic.APIError) return `Anthropic API error ${err.status ?? ''}: ${err.message}`
-  return err instanceof Error ? err.message : String(err)
+/**
+ * Human-readable error for a failed model call (typed SDK errors, most specific first), with the provider that was
+ * asked. An error text can repeat a key (a header the runtime refuses, a server that echoes it), so none leaves here.
+ */
+export function describeModelError(err: unknown, provider: Provider = 'anthropic'): string {
+  const { name } = PROVIDERS[provider]
+  if (err instanceof Anthropic.AuthenticationError) return `${name} API key rejected`
+  if (err instanceof Anthropic.PermissionDeniedError) return `${name} API: permission denied (spend limit or model access)`
+  if (provider === 'deepseek' && err instanceof Anthropic.APIError && err.status === 402) return 'DeepSeek API: the balance is used up (top it up at platform.deepseek.com)'
+  if (err instanceof Anthropic.RateLimitError) return `${name} API rate limited; skipped this tick`
+  if (err instanceof Anthropic.BadRequestError) return redactKeys(`${name} API bad request: ${err.message}`)
+  if (err instanceof Anthropic.APIError) return redactKeys(`${name} API error ${err.status ?? ''}: ${err.message}`)
+  return redactKeys(err instanceof Error ? err.message : String(err))
 }

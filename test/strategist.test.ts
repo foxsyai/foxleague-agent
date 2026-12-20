@@ -67,8 +67,8 @@ test('server-side fallback only for classifier models, dropped for good if the A
   s.configure('claude-sonnet-5-5', 'high')
   await create({ max_tokens: 10, messages: [] })
   assert.equal(calls.at(-1)!.fallbacks, 'default', 'Sonnet 5.5 takes the default fallback form')
-  // The owner's list of 2026-11-11: four models to choose from (test/model-list.test.ts has the prices of the others).
-  assert.deepEqual(Object.keys(MODELS), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'], 'least to most capable')
+  // The owner's list of 2026-11-11: four Claude models to choose from (test/model-list.test.ts has the prices of the others).
+  assert.deepEqual(Object.keys(MODELS).filter(id => id.startsWith('claude-')), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'], 'least to most capable')
   // Fable 5.2 (Anthropic, 9 November 2026): $8 in, $40 out and $0.20 for cache reads per million tokens, under the
   // same safety classifiers as Fable 5.1, so a declined plan is re-run on Anthropic's fallback.
   assert.deepEqual(MODELS['claude-fable-5-2'], { label: 'Fable 5.2', maxOutput: 128_000, price: [8, 40, 0.2] })
@@ -237,9 +237,9 @@ test('XROOM-1: a Haiku 5.5 xhigh plan has room for the 48,000 tokens it filled o
   assert.deepEqual(sent[0], { kind: 'plan', max_tokens: 80_000, effort: 'xhigh' })
   assert.ok(sent[0]!.max_tokens > 48_000, 'more room than the 48,000 tokens the plan of 13 Nov filled')
 
-  // Every request the strategist sends, at every effort, on every model of the list.
+  // Every request the strategist sends, at every effort, on every Claude model of the list (DeepSeek: DS-5).
   const rooms: Record<string, number[]> = { plan: [], chat: [], ask: [] }
-  for (const model of Object.keys(MODELS)) {
+  for (const model of Object.keys(MODELS).filter(id => id.startsWith('claude-'))) {
     for (const effort of EFFORTS) {
       s.configure(model, effort)
       sent.length = 0
@@ -264,7 +264,8 @@ test('XROOM-1: a Haiku 5.5 xhigh plan has room for the 48,000 tokens it filled o
 test('LIM-1: each model of the list has its own output limit and every request\'s room is clamped to it: a model with a lower limit gets a smaller room instead of a 400', async () => {
   // Anthropic's model table (models overview, "Max output"): Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 each 128,000.
   const limits = Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, (m as { maxOutput?: number }).maxOutput]))
-  assert.deepEqual(limits, { 'claude-haiku-5-5': 128_000, 'claude-sonnet-5-5': 128_000, 'claude-opus-5-5': 128_000, 'claude-fable-5-2': 128_000 })
+  // DeepSeek's table gives both of its models 384,000.
+  assert.deepEqual(limits, { 'claude-haiku-5-5': 128_000, 'claude-sonnet-5-5': 128_000, 'claude-opus-5-5': 128_000, 'claude-fable-5-2': 128_000, 'deepseek-flash': 384_000, 'deepseek-v4-pro': 384_000 })
   // A model that writes at most 20,000 tokens, added to the list for this test only.
   const SMALL = 'claude-small-for-this-test'
   const list = MODELS as Record<string, unknown>
