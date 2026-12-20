@@ -14,8 +14,9 @@ export function promptHidden(question: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const stdin = process.stdin
     if (!stdin.isTTY) return reject(new Error('needs an interactive terminal'))
-    process.stdout.write(question)
+    // The echo goes off before the question shows: a key typed as soon as it shows never stands on the screen (DS-12).
     stdin.setRawMode(true)
+    process.stdout.write(question)
     stdin.resume()
     stdin.setEncoding('utf8')
     let value = ''
