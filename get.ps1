@@ -28,6 +28,8 @@
 #   FOXAGENT_RELEASES            another place that publishes the releases (a mirror, a test)
 #   FOXAGENT_ALLOW_DOWNGRADE=1   put an older version over a newer install
 #   FOXAGENT_GET_URL             another address for get.sh itself (a test before a release is public)
+# The two addresses are https. Plain http is taken only from this computer itself (127.0.0.1, localhost or [::1],
+# which is Ubuntu's own side: get.sh is fetched there).
 #
 # FOR THE NEXT PERSON WHO CHANGES THIS FILE. You will probably not have a Windows PC at hand either, so:
 # - Plain ASCII only. Windows PowerShell 5.1 reads a file without a byte order mark as the PC's own code page.
@@ -425,7 +427,11 @@ function Install-FoxLeagueAgent {
     function Get-FoxPassedEnv([hashtable]$Values) {
         $pairs = @()
         $url = $FoxGetUrl
-        $webSafe = '^https?://[A-Za-z0-9._~:/%+=@,-]+$'
+        # What comes from these two addresses is run inside Ubuntu, so plain http is taken only from this computer
+        # itself, the rule of the updater (src/update/release.ts): anyone on the network in between could change it
+        # (SEC-57).
+        $webSafe = '^https://' + '[A-Za-z0-9._~:/%+=@,-]+$'
+        $webHere = '^http://' + '(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?(/[A-Za-z0-9._~:/%+=@,-]*)?$'
         foreach ($name in @('FOXAGENT_VERSION', 'FOXAGENT_RELEASES', 'FOXAGENT_DIR', 'FOXAGENT_ALLOW_DOWNGRADE', 'FOXAGENT_GET_URL')) {
             $v = ''
             if ($Values.ContainsKey($name) -and $null -ne $Values[$name]) { $v = ([string]$Values[$name]).Trim() }
@@ -436,7 +442,7 @@ function Install-FoxLeagueAgent {
             } elseif ($name -eq 'FOXAGENT_ALLOW_DOWNGRADE') {
                 if ($v -notmatch '^[01]$') { $bad = 'FOXAGENT_ALLOW_DOWNGRADE must be 1 or 0' }
             } elseif ($name -eq 'FOXAGENT_RELEASES' -or $name -eq 'FOXAGENT_GET_URL') {
-                if ($v -notmatch $webSafe) { $bad = $name + ' must be a web address that starts with https:// or http:// and holds no spaces or quotes' }
+                if ($v -notmatch $webSafe -and $v -notmatch $webHere) { $bad = $name + ' must be a web address that starts with https:// and holds no spaces or quotes (plain http only from this computer itself: 127.0.0.1, localhost or [::1])' }
             } else {
                 # A folder inside Ubuntu. A Windows folder would put the file with the recovery words where
                 # every program of the Windows user reads it and where Linux file permissions do not hold.

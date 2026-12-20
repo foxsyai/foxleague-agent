@@ -13,9 +13,11 @@
 #   FOXAGENT_SOURCE          an archive (file or URL) to install as it is, with no checksum (tests)
 #   FOXAGENT_ALLOW_DOWNGRADE=1  put an older version over a newer install (its newer settings and limits are not applied)
 #   FOXAGENT_ALLOW_ROOT=1    run as root (not advised: see docs/SERVER.md for a server)
+#   FOXAGENT_ALLOW_UNKNOWN_KEY=1  over an install: take a release that the installed key does not confirm (a new key)
 #
-# What is trusted here: GitHub over https, as for this script itself. The updates that an installed agent takes
-# later are checked against the maintainers' signature, with the key that came with the installed code.
+# What is trusted here: GitHub over https, as for this script itself. Over an install, the release must also be signed
+# with a key that came with the installed code, as the updates that an installed agent takes (SEC-58). A first install
+# has no such key.
 #
 # The whole script is one function, called on the last line. A download of this file that was cut short is then
 # a script that does not parse, and nothing of it runs: never a half of it.
@@ -63,6 +65,53 @@ main() {
   # One "key": "value" (or number) of the manifest, which is written one key per line.
   field() { sed -n "s/^ *\"$1\": *\"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\} *\$/\1/p" "$2" | head -1; }
   named_foxleague() { [ -f "$1" ] && grep -q '"name": "foxleague-agent"' "$1"; }
+  # What the release keys in the file $1 of the installed code say of the downloaded manifest and its signature: "signed",
+  # "unsigned", "no-key" (the list is empty), or nothing when they could not be asked. With the Node.js the launcher
+  # would start: the paths of .node-path, the private copy, then one of the system. Only an answer in words counts, not
+  # an exit status.
+  ask_installed_keys() {
+    local n said
+    while IFS= read -r n; do
+      [ -n "$n" ] && [ -x "$n" ] || continue
+      said=$("$n" --input-type=module -e '
+        import { createPublicKey, verify } from "node:crypto"
+        import { readFileSync } from "node:fs"
+        import { pathToFileURL } from "node:url"
+        const [keysFile, manifest, signature] = process.argv.slice(1)
+        const { RELEASE_KEYS: keys } = await import(pathToFileURL(keysFile).href)
+        const bytes = readFileSync(manifest)
+        const sig = Buffer.from(readFileSync(signature, "utf8").trim(), "base64")
+        const good = (pem) => { try { const key = createPublicKey(pem); return key.asymmetricKeyType === "ed25519" && verify(null, bytes, key, sig) } catch { return false } }
+        console.log(keys.length === 0 ? "no-key" : keys.some(good) ? "signed" : "unsigned")' \
+        "$1" "$tmp/release.json" "$tmp/release.json.sig" 2>/dev/null </dev/null) || continue
+      case "$said" in signed | unsigned | no-key) printf '%s' "$said"; return 0 ;; esac
+    done <<< "$(cat "$DIR/.node-path" 2>/dev/null || true; printf '%s\n' "$DIR/.node/bin/node"; command -v node || true)"
+  }
+  # Over an install whose code pins a release key, only a release that key confirms is taken, as by the agent's own
+  # update: the checksum stands in the manifest itself, so it says nothing of who made the release (SEC-58). Asked
+  # before anything is written. The keys are those of the release versions/active names; with that file damaged (the line
+  # repairs it), of any release that is there. Code from before the keys has none to ask: then as for a first install.
+  check_signature() {
+    local f cur keys='' word="To take it all the same, only when the README of github.com/$REPO announces a new release key, put FOXAGENT_ALLOW_UNKNOWN_KEY=1 in front of bash."
+    cur=$(head -n 1 "$DIR/versions/active" 2>/dev/null || true)
+    case "$cur" in '' | .* | *[!A-Za-z0-9._-]*) cur=none ;; esac
+    for f in "$DIR/versions/$cur" "$DIR"/versions/v* "$DIR"; do
+      if [ -e "$f/src/update/keys.ts" ]; then keys="$f/src/update/keys.ts"; break; fi
+    done
+    [ -n "$keys" ] || return 0
+    if [ "${FOXAGENT_ALLOW_UNKNOWN_KEY:-0}" = 1 ]; then
+      echo "  The signature of the release was not checked because FOXAGENT_ALLOW_UNKNOWN_KEY=1 says so."
+      return 0
+    fi
+    # One that is not published confirms nothing: the empty file is not a signature.
+    fetch "$manifest_url.sig" "$tmp/release.json.sig" 2>/dev/null || : > "$tmp/release.json.sig"
+    case "$(ask_installed_keys "$keys")" in
+      signed) echo "  The release is signed with a key that the installed version knows." ;;
+      no-key) ;;
+      unsigned) die "release $ver is not signed with a release key that the version installed in $DIR knows: nothing was changed and the agent runs as before. Paste the line again in a few minutes; if it says the same, tell the maintainers. $word" ;;
+      *) die "the signature of release $ver could not be checked, because the Node.js or the release key of the install in $DIR could not be read: nothing was changed. Run the installer that is there first, which puts its Node.js back (cd $DIR && ./install.sh), then paste the line again. $word" ;;
+    esac
+  }
   # True when version $1 is older than version $2 (both plain x.y.z, each part compared as a number).
   older_than() {
     local a b i
@@ -122,6 +171,7 @@ main() {
     grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$ver" || die "the release manifest names no version"
     grep -Eq '^[0-9a-f]{64}$' <<<"$sum" || die "the release manifest names no checksum"
     [ "$VERSION" = latest ] || [ "$VERSION" = "v$ver" ] || die "asked for $VERSION, the server answered with v$ver"
+    [ "$kind" = empty ] || check_signature
     say "Downloading foxleague-agent $ver into $DIR"
     fetch "$RELEASES/download/v$ver/foxleague-agent-v$ver.tar.gz" "$archive" || die "could not download release $ver"
     [ "$(sha256_of "$archive")" = "$sum" ] || die "the download does not match the checksum of release $ver: nothing was installed. Try again; if it happens again, tell the maintainers."

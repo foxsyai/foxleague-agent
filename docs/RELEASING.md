@@ -19,7 +19,8 @@ The tool is `scripts/release/release.ts`. It runs on a maintainer's own computer
    string that holds the printed block as it is), through a pull request like any other change. An agent built without a key there refuses every update and says so.
 
 Without the private key no installed agent can be updated from its dashboard: owners would have to paste the
-install line again, which brings the code that pins a new key. Keep the backup.
+install line again with `FOXAGENT_ALLOW_UNKNOWN_KEY=1` in front of `bash`, which brings the code that pins a new key.
+Keep the backup.
 
 ## A release, step by step
 
@@ -68,10 +69,12 @@ Over two releases, never in one:
 2. Release N+1 is signed with the **new** key. The tool allows it because release N pins it.
 3. A later release drops the old key from `src/update/keys.ts`.
 
-An agent that never ran release N does not know the new key and refuses N+1 and everything after it: its owner
-pastes the install line again once. So leave release N as the newest for long enough that owners take it (weeks,
-not hours), and say in the notes of N that it should not be skipped. If the private key may have been read by
-someone else, rotate at once and tell the owners.
+An agent that never ran release N does not know the new key and refuses N+1 and everything after it. The install line
+pasted over it refuses them too, because it checks with the key that is installed (SEC-58): its owner pastes the
+line once with `FOXAGENT_ALLOW_UNKNOWN_KEY=1` in front of `bash`. The refusal sends owners to the README for the
+announcement of a new key, so write it there when release N+1 comes out. And leave release N as the newest for long
+enough that owners take it (weeks, not hours), and say in the notes of N that it should not be skipped. If the private
+key may have been read by someone else, rotate at once and tell the owners.
 
 ## A release that has to be withdrawn
 
@@ -95,6 +98,9 @@ until a higher version is out: one more reason to publish that version soon.
 - **`install.sh --prepare` touches only the new release's own folder and Node.js.** It is run by the old release
   before the switch, without the agent's keys in its environment: it never writes to the running release, the
   database or the service, and it has 15 minutes.
+- **A fix in Node.js itself reaches installed agents with a release that raises `NODE_VERSION`** in `install.sh`
+  (with its four SHA-256 values) and in `deploy/bootstrap.sh`. The install's private copy is replaced when it is older
+  than that and kept when it is the same or newer (SEC-56). A Node.js of the owner's own system is theirs to update.
 - **The service definition is not rewritten by an update.** The systemd unit and the macOS launch agent are written
   by the guided installer only. A release that needs a changed one says so in its notes (run `./install.sh` again).
   One exception, in a terminal only: `./install.sh --update` takes the line `RestrictSUIDSGID=true`, which the
@@ -114,5 +120,5 @@ until a higher version is out: one more reason to publish that version soon.
 ## One-time setting on GitHub
 
 Ask GitHub for a tag ruleset on `v*`: only maintainers may create such a tag, and nobody may move or delete one.
-The signature already protects installed agents; the ruleset protects the first install, which trusts GitHub over
-https and the release's checksum.
+The signature already protects installed agents, also when the install line is pasted over one; the ruleset protects
+the first install, which trusts GitHub over https and the release's checksum.

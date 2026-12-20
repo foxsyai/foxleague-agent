@@ -12,9 +12,19 @@ Get-PSDrive C | Select-Object Used, Free
 
 == Steps 1 to 8: the install (PowerShell, a normal window, in the folder that holds get.ps1) ==
 cd ([Environment]::GetFolderPath('Desktop'))
-$env:FOXAGENT_GET_URL = 'http://LAPTOP:8765/get.sh'
-$env:FOXAGENT_RELEASES = 'http://LAPTOP:8765'
+$env:FOXAGENT_GET_URL = 'http://127.0.0.1:8765/get.sh'
+$env:FOXAGENT_RELEASES = 'http://127.0.0.1:8765'
 Get-Content -Raw .\get.ps1 | iex
+# The installer takes plain http only from this computer itself, so a relay inside Ubuntu passes 127.0.0.1:8765 on to
+# the laptop. A PC without Ubuntu stops at "Windows 5/6" (curl could not connect): start the relay then and paste the
+# four lines above again. Where Ubuntu is there already, start the relay first.
+# The relay runs in a second PowerShell window that stays open until the install is done (again for step 11):
+wsl -d Ubuntu --cd ~
+# >>> INSIDE UBUNTU, one line at a time:
+python3 -c "import http.server as h,urllib.request as u;f=lambda s:(lambda b:(s.send_response(200),s.end_headers(),s.wfile.write(b)))(u.urlopen('http://LAPTOP:8765'+s.path).read());h.HTTPServer(('127.0.0.1',8765),type('R',(h.BaseHTTPRequestHandler,),{'do_GET':f})).serve_forever()"
+# When the install is done: Ctrl+C ends the relay.
+exit
+# <<< BACK IN POWERSHELL
 # If the Ubuntu download stays at 0%: press Enter once in that window. Close a "Welcome to WSL" window.
 # At Ubuntu's own prompt (a line that ends with $) after the username and password: type exit and press Enter.
 # After a restart of Windows: open PowerShell again and paste the four lines above again.
