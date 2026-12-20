@@ -342,7 +342,7 @@ test('R128A-2 a new API key drops the pending keep-alive: the next real call sta
   await settle()
   assert.equal(r.plain.length, 0, 'no keep-alive is the first request with the new key')
   assert.deepEqual(r.told, [], 'nothing given up')
-  // The next real call writes the cache under the new key, and its keep-alive reads it.
+  // The next real call writes the cache under the new key; its keep-alive reads it.
   usage.keepAlive = { read: 60_000 }
   t.mock.timers.tick(10 * 60_000)
   await r.s.ask(snapshot(), 'two')
