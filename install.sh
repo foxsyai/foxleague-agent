@@ -598,7 +598,7 @@ agent_pid() {
 }
 # Whose programs listen on port $1 of this machine: "own" (only this user's), "other" (one of another user does) or
 # nothing when that cannot be seen. An answer on /healthz does not say whose it is: another user can take the port
-# before the agent does, and the agent only tries it again every minute (SEC-55). The addresses localhost reaches
+# before the agent does; the agent only tries it again every minute (SEC-55). The addresses localhost reaches
 # count (the owner opens localhost: 127.0.0.1 or ::1) and so do the wildcard ones that take it too (0.0.0.0 and ::).
 # A program on another address of the machine (a LAN one) never meets the owner's browser (R1220D-4).
 port_owner() {

@@ -1,5 +1,5 @@
 // SEC-37 (audit 2026-12-20): a title another player wrote reached the owner's chat with its links, @names and
-// /commands as Telegram makes them tappable: a lure in a message of the agent's Telegram account, and one tap on "/pause" in a
+// /commands as Telegram makes them tappable: a lure in a message of the agent's Telegram account. One tap on "/pause" in a
 // title pauses every agent. The agent's own commands and its explorer links stay tappable.
 
 import assert from 'node:assert/strict'

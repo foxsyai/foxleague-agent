@@ -32,7 +32,7 @@ export function writeNewDurably(path: string, data: Buffer): void {
  * fails before anything is copied. A rewrite in place can be cut short (a full disk, a power cut), so the current
  * content is then copied to <backupDir>/env.backup (mode 600) and synced; the new content is written over the old,
  * cut to its length and synced. A failure names the backup. The backup is removed as soon as the new content is on
- * disk (a mode change that fails afterwards does not keep it), so the recovery words stay in one place, and one left
+ * disk (a mode change that fails afterwards does not keep it), so the recovery words stay in one place; one left
  * by an earlier failure stops the next try: a damaged env file never overwrites the good copy.
  */
 export function rewriteInPlace(file: string, data: Buffer, backupDir: string, io: EnvWriteIo = {}): void {
