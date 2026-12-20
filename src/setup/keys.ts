@@ -229,13 +229,22 @@ export async function telegramRecentChats(token: string, sinceMs: number, seen: 
   throw new Error('too many messages wait at your agent\'s Telegram account to read them in one go: what was read is kept, so only press I sent it again')
 }
 
+/** A chat may send this many different wrong codes in one link: more than a person mistypes, nothing for a guesser (900,000 codes). */
+const WRONG_CODES = 5
+
 /**
  * The owner's chat: the private chat that sent the one-time setup code. Anyone can find and message a
  * new Telegram bot, so "the only chat that wrote" could be a stranger's; a code only the owner saw cannot.
- * Null when no chat, or more than one, sent it.
+ * Null when no chat, or more than one, sent it. A chat that sent more than WRONG_CODES other six-digit codes was
+ * guessing: it is left out, so its hit neither links it nor stands in the owner's way (SEC-46).
  */
 export function pickOwnerChat(chats: { id: string; text: string; who?: string }[], code: string): string | null {
-  const ids = new Set(chats.filter(c => c.text.trim() === code).map(c => c.id))
+  const wrong = new Map<string, Set<string>>()
+  for (const { id, text } of chats) {
+    const tried = text.trim()
+    if (tried !== code && /^\d{6}$/.test(tried)) wrong.set(id, (wrong.get(id) ?? new Set()).add(tried))
+  }
+  const ids = new Set(chats.filter(c => c.text.trim() === code && (wrong.get(c.id)?.size ?? 0) <= WRONG_CODES).map(c => c.id))
   return ids.size === 1 ? [...ids][0]! : null
 }
 

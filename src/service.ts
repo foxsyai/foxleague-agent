@@ -1208,7 +1208,9 @@ export class Service {
     const link = this.telegramLink
     const token = this.cfg.telegramToken
     if (!link || link.until < Date.now() || !token) throw new Error('the code expired: press Link my Telegram again')
-    const id = pickOwnerChat(await telegramRecentChats(token, link.since, link.seen), link.code)
+    const chats = await telegramRecentChats(token, link.since, link.seen)
+    const id = pickOwnerChat(chats, link.code)
+    if (!id && chats.some(c => c.text === link.code)) throw new Error('no chat was linked: the code came from more than one Telegram account or from one that also sent more than 5 wrong codes. Press Link my Telegram for a new code')
     if (!id) throw new Error('the code was not found yet: from your own Telegram account, send exactly those 6 digits to your agent\'s Telegram account, then press I sent it again')
     this.telegramLink = null
     return this.updateKeys({ TELEGRAM_CHAT_ID: id }, by)
