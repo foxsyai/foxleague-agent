@@ -871,6 +871,31 @@ export class Executor {
     for (const r of this.d.store.openSpend(agentIndex, `join:${tournamentId}`, dryRun)) if (r.action === `join:${tournamentId}`) this.d.store.creditSpend(r.id)
   }
 
+  /**
+   * A seat FoxLeague says was left: its FOXSY stops counting once the tournaments contract holds nothing for this wallet
+   * any more (getEntryAmount), never on FoxLeague's word alone (audit 2026-12-20, SEC-16). Read up to three times: the
+   * refund may land a moment later. Still held or unread, it keeps counting (said in the returned note) until the refund
+   * checks find it gone (refunds.ts, once the tournament is over).
+   */
+  private async creditLeft(agent: AgentRow, tournamentId: number, scId: number): Promise<string> {
+    if (!this.d.store.openSpend(agent.index, `join:${tournamentId}`, false).some(r => r.action === `join:${tournamentId}`)) return ''
+    let why = ''
+    for (let read = 1; read <= 3; read++) {
+      if (read > 1) await this.haltPause(HALT_REREAD_MS)
+      try {
+        const [amount] = await this.d.chain.query(MAINNET.tournamentsContract, 'getEntryAmount', [u64Hex(scId), Address.newFromBech32(agent.address).toHex()])
+        if (amount !== undefined && b64ToBigInt(amount) === 0n) {
+          this.creditEntry(agent.index, tournamentId, false)
+          return ''
+        }
+        why = amount === undefined ? 'the contract\'s entry could not be read' : 'the contract still holds the entry'
+      } catch {
+        why = 'the contract\'s entry could not be read'
+      }
+    }
+    return `; ${why}: it keeps counting against the caps until the refund shows on chain`
+  }
+
   private unbook(booking: Booking): void {
     for (const id of booking.ids) {
       try {
@@ -942,7 +967,7 @@ export class Executor {
     if (why) throw new ChainHalted(why.text)
   }
 
-  /** The pause before the chain's status is read once more (a method, so a test can take it without the wait). */
+  /** The pause before the chain is read once more, its status or a left seat (a method, so a test can take it without the wait). */
   private haltPause(ms: number): Promise<void> {
     return sleep(ms)
   }
@@ -1282,7 +1307,6 @@ export class Executor {
       }
       case 'leave_tournament': {
         const r = await fox.leaveTournament(wallet, a.tournament_id)
-        this.creditEntry(agent.index, a.tournament_id, false)
         let closed = ''
         if (v.facts.cancel) {
           try {
@@ -1292,7 +1316,8 @@ export class Executor {
             closed = `; the challenge stays listed until its deadline (${err instanceof Error ? err.message : err})`
           }
         }
-        return finish('confirmed', `${desc}: ${r.message}${r.refund_tx_hash ? ` refund ${r.refund_tx_hash}` : ''}${closed}`)
+        const counting = await this.creditLeft(agent, a.tournament_id, v.facts.scId as number)
+        return finish('confirmed', `${desc}: ${r.message}${r.refund_tx_hash ? ` refund ${r.refund_tx_hash}` : ''}${closed}${counting}`)
       }
       case 'widen_range': {
         // Only the sides the plan named: a side left out keeps its bound at FoxLeague.

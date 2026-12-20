@@ -1549,7 +1549,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (d.tournament.format === 'league_knockout' && !ctx.byOwner) return refuse('the owner keeps every Champions FoxLeague seat (LK-ALL): only the owner leaves one')
       // Our own 1v1 nobody accepted: leaving refunds the stake, cancelling closes it and frees the 1v1 slot.
       const ownChallenge = d.tournament.max_teams === 2 && d.tournament.creator_user_id === s.profile.id && d.participants.length === 1
-      return allow(0, { cancel: ownChallenge }, 'play', ownChallenge ? ['your own 1v1: the stake comes back and the challenge is closed'] : [])
+      return allow(0, { cancel: ownChallenge, scId: d.tournament.sc_tournament_id ?? d.tournament.id }, 'play', ownChallenge ? ['your own 1v1: the stake comes back and the challenge is closed'] : [])
     }
 
     case 'widen_range': {
