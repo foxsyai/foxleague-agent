@@ -139,10 +139,10 @@ test('MS-B the settings, dashboard and Telegram pages and the info bubbles say w
 // ---- the start and help pages, INSTALL.md and README ----
 
 test('MS-C install, keys, costs, server, FAQ, troubleshooting, update, INSTALL.md and README say what the code does', () => {
-  // Since 2026-10-24 the manual is cached only when another call is due within the hour (test/cache-when-reused.test.ts).
+  // Since KEEP-1 (2026-12-20) the manual is always cached and kept alive while a plan is due (test/cache-when-reused.test.ts).
   // The numbers of this sentence are tied to the code and to the manual's size in test/audit-1111/docs-4.test.ts (DOCS-4,
   // measured again on 2026-11-11): here only that the five places carry the same sentence.
-  const COST = /About \$0\.80 a day for a single agent with the default model, effort and tick \(Haiku 5\.5 at high, a plan every 2 hours inside 16 active hours, about \$0\.10 a plan\): every plan sends the rules and the game manual, over 100,000 tokens\. They are cached for an hour only when another plan comes within that hour, so a lone agent sends them at the plain price; agents that plan within the same hour share the cache and pay far less for that text\./i
+  const COST = /About \$0\.65 a day for a single agent with the default model, effort and tick \(Haiku 5\.5 at high, a plan every 2 hours inside 16 active hours, about \$0\.08 a plan\): every plan sends the rules and the game manual, over 100,000 tokens\. They are cached for an hour\. While another plan is due, a small request every 50 minutes keeps that cache alive, so a plan reads them at a fraction of the input price; agents that plan within the same hour share the cache and pay far less for that text\./i
   for (const f of [`${DOCS}/help/costs.md`, `${DOCS}/start/keys.mdx`, 'INSTALL.md', 'README.md']) {
     assert.doesNotMatch(read(f), /\$0\.20 to \$0\.50/, `C1 ${f} keeps the old AI cost`)
     assert.match(read(f), COST, `C1 ${f}`)

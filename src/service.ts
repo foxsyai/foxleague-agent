@@ -104,8 +104,13 @@ const DEADLINE_MARGIN_MS = 5 * 60_000
  * and its confirmation. Spaced only by the gap, a run of them would push the deadline action late by their run time.
  */
 const ACTION_RUN_MS = 90_000
-/** How far ahead a planned call makes the one-hour cache of the game manual worth writing (a margin under the hour). */
-const CACHE_HORIZON_MS = 55 * 60_000
+/**
+ * How far ahead a planned call of its model and effort keeps the manual's cache alive (KEEP-1): a keep-alive reads the
+ * cache at a fraction of the input price (about 1.2 reads an hour) and a new write costs twice the input, so a chain
+ * pays for itself over many hours. The cache is kept while the next call is due within 9 hours (the longest permitted
+ * cycle, a 240-minute tick and its plan window, with a margin) and left to expire otherwise.
+ */
+const KEEP_WARM_HORIZON_MS = 9 * 60 * 60_000
 
 /**
  * What an alert about a failed plan is remembered by: the error's text without the request ids Anthropic puts in it
@@ -542,7 +547,7 @@ export class Service {
     this.fox = new FoxLeague(cfg.foxleagueUrl, cfg.foxleagueRps)
     this.telegram = this.makeTelegram()
     const choice = strategistChoice(this.store, cfg)
-    this.strategist = cfg.anthropicApiKey ? new Strategist(cfg.anthropicApiKey, choice.model, choice.effort, this.cacheRule()) : null
+    this.strategist = cfg.anthropicApiKey ? new Strategist(cfg.anthropicApiKey, choice.model, choice.effort, this.cacheRule(), this.strategistOptions) : null
     this.executor = new Executor({
       cfg, chain: this.chain, fox: this.fox, store: this.store,
       notify: (i, text, result) => (this.loud.has(i) || urgentResult(result) ? this.notify(text) : this.report(text)),
@@ -1166,7 +1171,7 @@ export class Service {
       if (this.strategist) this.strategist.setApiKey(values.ANTHROPIC_API_KEY!)
       else {
         const choice = strategistChoice(this.store, this.cfg)
-        this.strategist = new Strategist(values.ANTHROPIC_API_KEY!, choice.model, choice.effort, this.cacheRule())
+        this.strategist = new Strategist(values.ANTHROPIC_API_KEY!, choice.model, choice.effort, this.cacheRule(), this.strategistOptions)
       }
     }
     const labels = changed.map(([k]) => KEY_FIELDS.find(f => f.key === k)!.label).join(', ')
@@ -1717,6 +1722,8 @@ export class Service {
       }
     }
     this.stopSignal.abort()
+    // No cache keep-alive is sent once the service stops.
+    for (const st of [this.strategist, ...this.agentStrategists.values(), ...this.shadowStrategists.values()]) st?.stopKeepAlive()
     for (const t of this.timers.values()) clearTimeout(t)
     clearTimeout(this.summaryTimer)
     clearTimeout(this.manualTimer)
@@ -1803,18 +1810,17 @@ export class Service {
   }
 
   /**
-   * Whether another model call is due within the hour, from the schedule: the next planning tick of an active agent
-   * (not paused, not waiting for funds) within 55 minutes and inside its active hours. An agent planning now has its
-   * entry at the moment it fired: its next is set only after its plan's actions ran (up to 0.8 of its tick, runPlan),
-   * so it comes that window plus one shortest cycle on (agent review of PR #29). Only then is the game manual worth a one-hour
-   * cache write (twice the input price); erring towards no costs at most the plain price twice (owner, 2026-10-24).
+   * Whether another model call is due within this many milliseconds, from the schedule: the next planning tick of an
+   * active agent (not paused, not waiting for funds) inside its active hours. An agent planning now has its entry at the
+   * moment it fired: its next is set only after its plan's actions ran (up to 0.8 of its tick, runPlan), so it comes
+   * that window plus one shortest cycle on (agent review of PR #29).
    */
-  private callExpectedWithinHour(now = Date.now(), pair?: { model: string; effort: string }): boolean {
+  private callExpectedWithin(within: number, now = Date.now(), pair?: { model: string; effort: string }): boolean {
     if (this.store.killSwitch) return false
-    const horizon = now + CACHE_HORIZON_MS
+    const horizon = now + within
     for (const a of this.store.agents()) {
       if (a.paused || this.store.getKv(`waiting_funds:${a.index}`) === '1') continue
-      // A cache belongs to one model and effort (Strategist.expectsCallSoon): only the calls of that pair count.
+      // A cache belongs to one model and effort (Strategist.keepWarm): only the calls of that pair count.
       if (pair && !this.callsOf(a).some(c => c.model === pair.model && c.effort === pair.effort)) continue
       const at = this.nextAt.get(a.index)
       const next = at !== undefined && at > now ? at : now + (Math.max(MIN_TICK_MINUTES, a.settings.tickMinutes - a.settings.tickJitterMinutes) + a.settings.tickMinutes * PLAN_WINDOW_SHARE) * 60_000
@@ -1834,9 +1840,17 @@ export class Service {
     return Boolean(this.strategist) && !this.store.killSwitch && !agent.paused && this.inActiveHours(agent) && this.store.getKv(`waiting_funds:${agent.index}`) !== '1'
   }
 
-  /** The cache rule every strategist of the service is made with: another call of its model at that effort within the hour. */
-  private cacheRule(): (model: string, effort: Effort) => boolean {
-    return (model, effort) => this.callExpectedWithinHour(Date.now(), { model, effort })
+  /** The cache rule every strategist of the service is made with: another call of its model at that effort due within 9 hours (or `within`) keeps its cache alive. */
+  private cacheRule(): (model: string, effort: Effort, within?: number) => boolean {
+    return (model, effort, within = KEEP_WARM_HORIZON_MS) => !this.stopping && this.callExpectedWithin(within, Date.now(), { model, effort })
+  }
+
+  /** What every strategist of the service is made with: a keep-alive's cost goes to the AI spend, its trouble to the owner. */
+  private readonly strategistOptions = {
+    book: (usd: number): void => {
+      if (usd > 0) this.addModelUsd(usd)
+    },
+    say: (text: string): void => this.notify(text),
   }
 
   /** The model and effort of each call one plan of this agent makes: its real plan, then each of its shadow plans. */
@@ -1886,7 +1900,7 @@ export class Service {
     if (!isKnownModel(model) || !this.cfg.anthropicApiKey) throw new Error(`no strategist for the model ${model}`)
     let own = this.agentStrategists.get(model)
     if (!own) {
-      own = new Strategist(this.cfg.anthropicApiKey, model, 'medium', this.cacheRule())
+      own = new Strategist(this.cfg.anthropicApiKey, model, 'medium', this.cacheRule(), this.strategistOptions)
       this.agentStrategists.set(model, own)
     }
     return own
@@ -2120,7 +2134,7 @@ export class Service {
     if (!isKnownModel(model)) throw new Error('not a model on the list')
     let strategist = this.shadowStrategists.get(model)
     if (!strategist) {
-      strategist = new Strategist(this.cfg.anthropicApiKey, model, effort, this.cacheRule(), { retries: 0 })
+      strategist = new Strategist(this.cfg.anthropicApiKey, model, effort, this.cacheRule(), { ...this.strategistOptions, retries: 0 })
       this.shadowStrategists.set(model, strategist)
     }
     return strategist

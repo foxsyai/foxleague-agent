@@ -3383,6 +3383,43 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The game manual's cache kept alive between plans (2026-12-20)
+
+Since 2026-10-24 (CR1) the manual was cached only when another call was due within 55 minutes. A lone agent at a tick of
+an hour or more is never in that case: its next plan comes a tick plus the window of its actions later, about 100
+minutes on at a 60-minute tick.
+On one such agent (Opus 5.5 at high effort, a contributor's own server) 137 plans in a row read nothing from the cache.
+With KEEP-1 to KEEP-7 running there since 2026-11-20, 5 of its 397 gaps between plans were 55 minutes or shorter. From
+7 to 19 December it made 175 plans: all 132 whose log entry still shows the cache figure read the manual from it (the
+other entries are cut before it), and no day's AI spend leaves room for a second cache write. KEEP-2 to KEEP-7 come
+from a review of the first version by Claude Fable, KEEP-8 and KEEP-9 from the review before this pull request; those
+two have not run on a live server yet. The tests are in `test/cache-when-reused.test.ts`, with PAM-5 in
+`test/per-agent-model.test.ts`.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| KEEP-1 | design (cost) | Every plan of a lone agent at a tick of an hour or more sent the rules and the manual (over 100,000 tokens) at the plain input price | Every call carries the one-hour breakpoint. 50 minutes after the last use of a cache that served or stored the manual, a `max_tokens: 0` request with the same tools, thinking, effort and system text reads it, which renews the hour; Anthropic documents this request ("Pre-warming the cache") and bills no output. It is sent only while another call of that model and effort is due within 9 hours (the longest permitted cycle), from the schedule CR1 already read. Its cost goes to the AI spend. At the list prices a default day on Haiku 5.5 goes from about $0.86 (the pages said $0.80) to about $0.63 (they say $0.65) |
+| KEEP-2 | medium (cost) | A keep-alive the API refuses, or one that writes the cache instead of reading it, would leave every plan paying the cache write with nobody told | The chain ends and the owner is told once per model and effort, with what happens from then on (KEEP-8) |
+| KEEP-3 | medium | The schedule was read outside the keep-alive's `try`: an error there would be an unhandled rejection, which turns the kill switch on | It is read inside it; the cache is left to expire |
+| KEEP-4 | low (cost) | Each strategist (all agents, an agent's own model, a shadow) kept the same cache alive by itself | One chain per model and effort for the process |
+| KEEP-5 | low | A refused keep-alive could turn the server-side fallbacks off for the plans | Only a real request decides that |
+| KEEP-6 | low | A slow answer that ended after a later call moved the keep-alive earlier | It counts from the latest request sent |
+| KEEP-7 | low | The CLI has no schedule and would have kept a cache alive for nobody | Without a schedule no keep-alive is sent; a stopping service sends none |
+| KEEP-8 | medium (cost) | After a refused or useless keep-alive every plan of a lone agent would go on paying the cache write, twice the input price, which is the cost CR1 removed | Until the process restarts that model and effort go back to CR1's rule: cached only when the cache still lives or another call is due in its life |
+| KEEP-9 | low (cost) | On a computer that slept the timer fires after the hour: the keep-alive would write the cache again and the owner would be told, wrongly, that it cannot be kept alive | A keep-alive that fires over 55 minutes after the cache's last use is not sent |
+
+The rules prompt and the manual are unchanged byte for byte, no plan, cap or game rule changed and no key is read
+anywhere new. The stated cost of a default agent follows in its five places (DOCS-4 and MS-C derive it from the prices).
+
+Stays open:
+- A call with nothing due after it (a chat while every agent is paused, for example) pays the cache write, twice the
+  input price, where CR1 sent it at the plain price. A second message within the hour reads it.
+- Outside the active hours no plan is due, so the cache expires and the first plan of the day writes it again. While a
+  plan's actions still run, the time of the next one is CR1's estimate, so near the end of the active hours the cache
+  can also expire before the last plan of the day.
+- Only Opus 5.5 at high effort was watched on the live API. Anthropic lists every model the dashboard offers as
+  supported; KEEP-2 and KEEP-8 cover one that refuses.
+
 ## FoxLeague's manual of 17 Dec and the XP booster at 1,000 FOXSY (2026-12-17)
 
 FoxLeague's mainnet is rc.119 (`origin/main` 157c5e2af, promotion #916). Its #914 (owner 2026-12-16) drops the XP
