@@ -664,7 +664,8 @@ function renderHeader() {
   for (const o of sm.options) { const m = i.models.find(x => x.id === o.value); if (m) o.textContent = m.label + (m.needsKey ? ' (needs a key)' : '') }
   if (!stratDirty) {
     const shown = stratShown(i)
-    sm.value = shown.model; fillStratEfforts(); se.value = shown.effort
+    fillStratEfforts(shown.model)
+    sm.value = shown.model; se.value = shown.effort
     // A model the list does not have: nothing is shown as picked, never the greyed-out entry. Nor an effort.
     if (!i.models.some(m => m.id === shown.model)) sm.selectedIndex = -1
     if (!i.efforts.includes(shown.effort)) se.selectedIndex = -1
@@ -674,8 +675,8 @@ function renderHeader() {
   renderStrat()
 }
 // The efforts of the picked model: only those that differ. One it would run as another (runsAt) is shown as that one.
-function fillStratEfforts() {
-  const i = S.instance, se = $('sEffort'), runsAt = (i.models.find(m => m.id === $('sModel').value) || {}).runsAt || {}, was = se.value
+function fillStratEfforts(model = $('sModel').value) {
+  const i = S.instance, se = $('sEffort'), runsAt = (i.models.find(m => m.id === model) || {}).runsAt || {}, was = se.value
   const list = i.efforts.filter(e => !runsAt[e])
   if ([...se.options].map(o => o.value).join() !== list.join()) se.replaceChildren(...list.map(e => el('option', { value: e, text: 'effort ' + e })))
   se.value = runsAt[was] || was

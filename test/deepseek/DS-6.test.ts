@@ -3,7 +3,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CLAUDE_KEY, DEEP_KEY, FLASH, HAIKU, OPUS, PRO, SONNET, config, dashboard, service, streamed, wire } from './helpers.ts'
+import { CLAUDE_KEY, DEEP_KEY, FLASH, HAIKU, OPUS, PRO, SONNET, config, dashboard, pageFunctions, service, streamed, wire } from './helpers.ts'
 
 const hosts = (sent: { host: string }[]): string[] => sent.map(r => r.host)
 
@@ -101,11 +101,15 @@ test('DS-6 a model with a key starts a strategist that was off, and that asks fo
 
 test('DS-6 an agent off for the lack of a key starts planning with another model only with the password', async () => {
   await wire(() => streamed(), async () => {
-    const { svc } = await service(config({ anthropicApiKey: CLAUDE_KEY, model: PRO }))
-    const { server, post, password } = await dashboard(svc)
+    // Flash at low costs less than Opus at high on every price: only that the plans start asks for the password.
+    const { svc } = await service(config({ deepseekApiKey: DEEP_KEY, model: OPUS }))
+    const { server, post, get, password } = await dashboard(svc)
     try {
-      assert.equal((await post('/api/agents/0/settings', { aiModel: HAIKU, aiEffort: 'low' })).status, 403)
-      const r = await post('/api/agents/0/settings', { aiModel: HAIKU, aiEffort: 'low', password })
+      const S = await get<{ agents: unknown[] }>('/api/state')
+      const page = pageFunctions<(b: unknown, form: unknown) => boolean>(['agentAiCostsMore'], { S })
+      assert.equal(page(S.agents[0], { aiModel: FLASH, aiEffort: 'low' }), true, 'the page asks too')
+      assert.equal((await post('/api/agents/0/settings', { aiModel: FLASH, aiEffort: 'low' })).status, 403)
+      const r = await post('/api/agents/0/settings', { aiModel: FLASH, aiEffort: 'low', password })
       assert.equal(r.status, 200, r.text)
     } finally {
       server.close()

@@ -67,4 +67,6 @@ test('DS-9 the security review has its section, with what stays open', () => {
   const section = review.split(/\n(?=## )/).find(s => /^## DeepSeek/.test(s)) ?? ''
   assert.match(section, /\| Id \| Severity \| Finding \| Fix \|/)
   assert.match(section, /no live call to DeepSeek was made/i)
+  for (let n = 1; n <= 9; n++) assert.match(section, new RegExp(`\\n\\| DS-${n} \\| `))
+  assert.doesNotMatch(section.replace(/\s+/g, ' '), /\u2014|, (?:and|or) /, 'plain words: no em dash, no comma before and or or')
 })
