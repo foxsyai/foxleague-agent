@@ -1642,8 +1642,8 @@ export class Service {
     this.store.log({ agentIndex: index, kind: 'control', status: 'info', summary: `restored by ${who}; paused until resumed` })
     this.notify(`${agentName(index)} restored by ${who} (${agent.address}). It is paused: check its limits and strategy, then resume it.`)
     // Its first plan counts as one started by hand: Retire, Restore and Resume in a loop are no way round Plan now's limit.
-    this.schedule(index, Math.max(20_000, this.handPlans(index).waitMs()))
-    this.handPlans(index).take()
+    // It is booked, so Plan now waits for the call after it; a Restore again before it runs replaces it (R1220C-2).
+    this.schedule(index, Math.max(20_000, this.handPlans(index).book()))
     void this.snapshot(index).catch(() => undefined)
     return `${agentName(index)} restored, paused: press Resume when it should play again`
   }
