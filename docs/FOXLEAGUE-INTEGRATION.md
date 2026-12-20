@@ -215,6 +215,8 @@ while one of them has no block for more than 60 s (100 rounds), while one cannot
 60 s ahead of the computer's clock, and says so ("the MultiversX network has produced no block since ... : nothing is
 signed, the next plan tries again"). The check runs in the executor before anything is booked or prepared (a dry run
 too) and once more right before each signature (`send`, the registration relay), where a refusal releases the booking.
+The kill switch, a pause, the agent's removal, Back to dry run and a stop of the service are read there too, right before
+each signature (`stopReason`, SEC-10).
 Right before a signature a status that could not be read is asked once more after 5 s (`HALT_REREAD_MS`, R80A-1): the
 seat of a created tournament is signed up to a minute after its organizer payment; one gateway blip there left the
 tournament without its seat. Never more than once and never for a block that is too old (a halt). An action that signs nothing (lineups, training, a casual game, a free seat) does not wait on the chain. FoxLeague's
@@ -787,6 +789,8 @@ Response (`sync.rs:80-102`, `:697-706`):
 - `gas_limit` = 15,000,000 + 3,000,000 per card, capped at 600,000,000 (`sync.rs:36-38`, `:655`).
 - `wait_seconds` (0 to 8): sleep this long before signing, so a card received moments ago has
   propagated across shards (`sync.rs:40-56`, `:658-693`).
+- The agent asks twice: once for its checks (the rules, the caps, the EGLD for the fee, the booking) and once right before
+  it signs. The second payload is signed only when it pays no more FOXSY and no higher network fee than the first (SEC-17).
 
 Refusals: `Wallet address mismatch`, `Chain is temporarily unavailable. Please retry shortly.`,
 `Stat sync is temporarily disabled: the chain and the contract disagree about time. Your stats are safe and nothing was charged. Please try again later.`,
@@ -1216,6 +1220,11 @@ same request when you sent a hash and are not seated (`tournaments.rs:314-445`):
 | 1v1: not busy with a tournament (R). Busy: from 1 h before one of your own unrevealed matches until its broadcast ends (no other end); in `groups_knockout` every team of a group from 1 h before the group's last kickoff until every group match has ended; in `swiss` every team of a round from 1 h before its own match in it until every match of the round has ended. The play gate's rows (`matches.rs` `tournament_busy_rows_sql`, `tournament_busy_now`) since #512 (2026-10-15); before, the tournament's whole `blocking_window`. A failed read answers "retry" here (fail closed) and is treated as free at create (fail open, nothing paid there). `GET /api/tournaments/{id}?wallet_address=` answers the same rows for a 1v1 in `viewer_blocked_tournament_window` (false on its own failed read) | `You have a tournament match within the hour. Finish it first.` |
 | One seat, capacity | `You are already in this tournament`; `Tournament is full` (refund if paid) |
 
+A join refusal can quote a title another player wrote ("still in <title>", section 21), so the agent reads the seat only
+in an answer that starts with `You are already in this tournament` (`JOIN_SEATED`, SEC-11). The retry of a paid seat
+reads a final answer the same way, only in one that starts as FoxLeague's own answers above and below do (`JOIN_FINAL`,
+SEC-12); any other refusal keeps the hash, asked again for an hour and then said to the owner.
+
 Payment verification (10 s budget; `backend/src/chain_verify.rs:316-347`, `tournaments.rs:4057-4495`):
 `Transaction {status} on chain {EM} cannot confirm tournament entry`,
 `Your payment isn't confirmed on chain yet {EM} it may still settle. Please retry the tournament entry in a moment.`,
@@ -1252,6 +1261,11 @@ even when it empties (`tournaments.rs:5464-5468`). Errors:
 `Cannot leave {EM} tournament is no longer open`, `Cannot leave {EM} registration deadline has passed`,
 `You are not in this tournament`, `Failed to refund entry on chain: {e}. Please retry shortly.`,
 `Refunds are unavailable right now: your seat and entry fee are untouched. Please retry shortly.`
+
+The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
+alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
+contract holds nothing (SEC-16). No view of a single shop refund is documented here, so one
+is credited on FoxLeague's word (12.1).
 
 ### 10.6 Cancel and delete (creator)
 

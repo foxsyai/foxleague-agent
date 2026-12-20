@@ -69,6 +69,8 @@ export interface RulesContext {
   field?: { userId: number; strength: number | null; elo: number | null }[]
   /** 1v1s this agent already played or entered against that opponent in the last 7 days. */
   oneVOneWithOpponentThisWeek?: number
+  /** Open 1v1s this agent created in the last 7 days whose taker could not be read (rivals.ts readOpenTakers, SEC-13). */
+  openTakersUnread?: number
   /** For a targeted challenge: how many of this agent's targeted 1v1s the rival let expire in the last 7 days, and when that frees (rivals.ts targetedRecord). */
   opponentUnanswered?: { count: number; freeAt: Date | null }
   /** XP boosters and Common packs this agent bought in the last 7 days (its own log), for the level's counts. */
@@ -78,6 +80,10 @@ export interface RulesContext {
   medicineDaysThisWeek?: number
   /** An open challenge this agent created in the last 4 hours (its longest deadline) may still wait (R54A-3). */
   openChallengeRecent?: boolean
+  /** The same for a targeted challenge (SEC-14). */
+  targetedChallengeRecent?: boolean
+  /** For a change that may weaken the eleven: the rival of each targeted 1v1 of ours that waits, by tournament, read now; null when unread (SEC-14). */
+  waitingRivals?: Map<number, { elo: number | null; strength: number | null }>
   /**
    * The action is one piece of a larger one (see src/extensions.ts). A match waiver piece may buy part of what is
    * missing; the first piece checks the whole group (exactly the missing matches, within the max shop payment).
@@ -831,10 +837,10 @@ export function scheduleRefusal(
  * Lineup strength as the match engine sees it: synced stats scaled by condition, stat x (50 +
  * condition/2) / 100, summed over the starting eleven. A rival's squad is taken at full condition
  * (it can rest or buy recovery before the match). Ours at today's condition, or at the one `condition`
- * gives (a tournament's start, conditionAtStart).
+ * gives (a tournament's start, conditionAtStart); `lineup` gives another eleven.
  */
-export function lineupStrength(s: AgentSnapshot, condition: (p: PlayerView) => number = p => p.condition): number {
-  return (s.team?.lineup ?? []).reduce((sum, n) => {
+export function lineupStrength(s: AgentSnapshot, condition: (p: PlayerView) => number = p => p.condition, lineup: number[] = s.team?.lineup ?? []): number {
+  return lineup.reduce((sum, n) => {
     const p = card(s, n)
     return sum + (p ? (p.syncedTotal * (50 + condition(p) / 2)) / 100 : 0)
   }, 0)
@@ -922,18 +928,35 @@ export function matchDayRefusal(al: { today_count: number; daily_limit: number }
 /** The condition a training session costs a card (FoxLeague's `training_condition_loss`, not public), before age. */
 export const TRAINING_CONDITION_LOSS = 5
 
+/** Our own 1v1s still waiting for their opponent, as our tournaments show them. */
+export function ownWaiting1v1s(s: AgentSnapshot): Tournament[] {
+  return (s.auth?.myTournaments?.active ?? []).filter(t => t.max_teams === 2 && NOT_STARTED_STATUSES.has(t.status) && t.creator_user_id === s.profile?.id)
+}
+
+/** A 1v1 only one named team can take. A target the answer leaves out is no target: checked as open (R54A-6). */
+export function isTargeted(t: Pick<Tournament, 'targeted' | 'target_user_id'>): boolean {
+  return Boolean(t.targeted) || typeof t.target_user_id === 'number'
+}
+
 /**
  * An open 1v1 of ours waiting for an opponent was created while a team at the top of its range was at most 10 percent
  * stronger than our eleven (R54A-1); a change while it waits keeps it so (agent review of PR #54, R54A-3): a ranked
  * start, training a starter, another eleven. `lineup` and `condition` describe the eleven after the change. Our
- * tournaments unread: refused only while an open challenge of ours may still wait (`ctx.openChallengeRecent`).
+ * tournaments unread: refused only while a challenge of ours may still wait (`ctx.openChallengeRecent`,
+ * `ctx.targetedChallengeRecent`). A targeted one is held to its rival instead (waitingTargetRefusal).
  */
 function waitingOpenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, lineup: number[] | undefined, condition: (p: PlayerView) => number = p => p.condition): string | null {
   const mine = s.auth?.myTournaments
-  if (!mine) return ctx.openChallengeRecent ? `your current tournaments could not be read and an open challenge of yours may still wait: no ${what} blind` : null
-  // A target the answer leaves out is no target: checked as open (R54A-6).
-  const waiting = mine.active.filter(t => t.max_teams === 2 && NOT_STARTED_STATUSES.has(t.status) && t.creator_user_id === s.profile?.id && !t.targeted && typeof t.target_user_id !== 'number')
-  for (const t of waiting) {
+  if (!mine) {
+    const kind = ctx.openChallengeRecent ? 'an open' : ctx.targetedChallengeRecent ? 'a targeted' : null
+    return kind ? `your current tournaments could not be read and ${kind} challenge of yours may still wait: no ${what} blind` : null
+  }
+  for (const t of ownWaiting1v1s(s)) {
+    if (isTargeted(t)) {
+      const why = waitingTargetRefusal(t, s, ctx, what, lineup, condition)
+      if (why) return why
+      continue
+    }
     // An eleven already below the bar (a tournament match during the wait) may still be made stronger (R54A-4), whatever
     // the range says (R54A-7).
     const after = elevenOvrToday(s, lineup, condition)
@@ -956,6 +979,26 @@ export const STRONGER_SQUAD = 1.05
 export const STRONGER_ELO = 50
 /** What "clearly stronger" counts, for a refusal: the same margins judgeField uses. */
 const STRONGER_WORDS = `a lineup more than ${Math.round((MAX_1V1_STRENGTH_RATIO - 1) * 100)} percent above yours or more than ${Math.round((STRONGER_SQUAD - 1) * 100)} percent above yours with an ELO more than ${STRONGER_ELO} above yours`
+/**
+ * A targeted 1v1 of ours that waits was created against a rival at most 10 percent stronger and from a win chance of
+ * MIN_1V1_CHANCE; its rival may accept at any moment until the deadline, so a change that weakens our eleven keeps both
+ * (audit 2026-12-20, SEC-14). The rival is read now (`ctx.waitingRivals`), never taken as at the create; it or our
+ * eleven after the change unread refuses. A change that makes the eleven no weaker always passes, as for an open one.
+ */
+function waitingTargetRefusal(t: Tournament, s: AgentSnapshot, ctx: RulesContext, what: string, lineup: number[] | undefined, condition: (p: PlayerView) => number): string | null {
+  const rival = typeof t.target_user_id === 'number' ? `user ${t.target_user_id}` : 'its rival'
+  // lineupStrength sums what it can read, so whether both elevens were read is asked of elevenOvrToday.
+  const after = elevenOvrToday(s, lineup, condition) === null ? null : lineupStrength(s, condition, lineup)
+  if (after === null) return `your 1v1 T${t.id} waits for ${rival} and your eleven after this ${what} could not be read: no ${what} blind`
+  if (elevenOvrToday(s) !== null && after >= lineupStrength(s)) return null
+  const opp = ctx.waitingRivals?.get(t.id)
+  const mine = s.profile?.elo_rating
+  if (!opp || opp.elo === null || opp.strength === null || typeof mine !== 'number' || !Number.isFinite(mine)) return `your 1v1 T${t.id} waits for ${rival}, whose strength or ELO (or your own ELO) could not be read: no ${what} while it waits`
+  const p = winChance({ myElo: mine, oppElo: opp.elo, myStrength: after || null, oppStrength: opp.strength })
+  if (opp.strength <= after * MAX_1V1_STRENGTH_RATIO && p !== null && p >= MIN_1V1_CHANCE) return null
+  return `your 1v1 T${t.id} waits for ${rival}: after this ${what} your eleven would play at lineup strength ${Math.round(after)} against ${Math.round(opp.strength)} (a win chance of about ${percent(p)}, at least ${percent(MIN_1V1_CHANCE)} needed); leave it first or wait until it is played or expires`
+}
+
 /** No entry into a field with this many clearly stronger teams, or this many unread (every level since 2026-11-06). */
 export const FIELD_LIMIT = 3
 
@@ -1016,6 +1059,8 @@ function oneVOneOpponentRefusal(s: AgentSnapshot, ctx: RulesContext): string | n
   const ours = lineupStrength(s)
   if (opp.strength > ours * MAX_1V1_STRENGTH_RATIO) return `the opponent's squad is stronger (lineup strength ${Math.round(opp.strength)} vs ours ${Math.round(ours)} at today's condition)`
   if ((ctx.oneVOneWithOpponentThisWeek ?? 0) >= MAX_1V1_PER_OPPONENT_WEEK) return `already ${MAX_1V1_PER_OPPONENT_WEEK} 1v1s against user ${opp.userId} in the last 7 days`
+  const unread = ctx.openTakersUnread ?? 0
+  if ((ctx.oneVOneWithOpponentThisWeek ?? 0) + unread >= MAX_1V1_PER_OPPONENT_WEEK) return `who took ${unread} of your open 1v1s this week could not be read, so user ${opp.userId} may already be at ${MAX_1V1_PER_OPPONENT_WEEK} in the last 7 days: no 1v1 blind`
   const ignored = ctx.opponentUnanswered
   if (ignored && ignored.count >= MAX_UNANSWERED_PER_OPPONENT_WEEK) return `user ${opp.userId} let ${ignored.count} of your targeted 1v1s expire unanswered in the last 7 days: no third targeted 1v1 to it${ignored.freeAt ? ` before ${ignored.freeAt.toISOString().slice(0, 16)} UTC` : ''}`
   const p = winChance({ myElo: mine, oppElo: opp.elo, myStrength: ours || null, oppStrength: opp.strength })
@@ -1549,7 +1594,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (d.tournament.format === 'league_knockout' && !ctx.byOwner) return refuse('the owner keeps every Champions FoxLeague seat (LK-ALL): only the owner leaves one')
       // Our own 1v1 nobody accepted: leaving refunds the stake, cancelling closes it and frees the 1v1 slot.
       const ownChallenge = d.tournament.max_teams === 2 && d.tournament.creator_user_id === s.profile.id && d.participants.length === 1
-      return allow(0, { cancel: ownChallenge }, 'play', ownChallenge ? ['your own 1v1: the stake comes back and the challenge is closed'] : [])
+      return allow(0, { cancel: ownChallenge, scId: d.tournament.sc_tournament_id ?? d.tournament.id }, 'play', ownChallenge ? ['your own 1v1: the stake comes back and the challenge is closed'] : [])
     }
 
     case 'widen_range': {

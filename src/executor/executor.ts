@@ -23,9 +23,9 @@ import { agentName } from '../names.ts'
 import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
-import { CREATE_STILL_PENDING, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
-import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, type RulesContext, type Verdict } from './rules.ts'
-import { oneVOnesThisWeek, ownCreations, targetedRecord, weeklyFreeAt } from './rivals.ts'
+import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
+import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
+import { oneVOnesThisWeek, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
 import { holdRefusal } from './hold.ts'
 import {
@@ -512,20 +512,26 @@ export class Executor {
       opponentWallet = creator?.wallet_address
     }
     if (a.type === 'create_challenge' && a.target_user_id !== null) opponentId = a.target_user_id
-    if (opponentId !== null) {
+    /** A rival's ELO and strongest eleven, read now; null where it could not be read. */
+    const readRival = async (id: number, known?: string): Promise<{ elo: number | null; strength: number | null }> => {
+      let address = known
       let elo: number | null = null
-      if (opponentWallet) elo = (await soft(() => fox.user(opponentWallet!)))?.elo_rating ?? null
-      const neighbour = snap.leaderboardNeighbours.find(u => u.id === opponentId)
+      if (address) elo = (await soft(() => fox.user(address!)))?.elo_rating ?? null
+      const neighbour = snap.leaderboardNeighbours.find(u => u.id === id)
       if (elo === null) elo = neighbour?.elo_rating ?? null
-      opponentWallet ??= neighbour?.wallet_address
-      if (elo === null || !opponentWallet) {
-        const listed = (await soft(() => fox.leaderboard(200)))?.users.find(u => u.id === opponentId)
+      address ??= neighbour?.wallet_address
+      if (elo === null || !address) {
+        const listed = (await soft(() => fox.leaderboard(200)))?.users.find(u => u.id === id)
         elo ??= listed?.elo_rating ?? null
-        opponentWallet ??= listed?.wallet_address
+        address ??= listed?.wallet_address
       }
-      const strength = opponentWallet ? await soft(() => rivalStrength(fox, opponentWallet!)) : null
-      market.opponent = { userId: opponentId, elo, strength }
-      // The count the plan request shows too (src/executor/rivals.ts): this agent's 1v1s against the rival this week.
+      return { elo, strength: address ? await soft(() => rivalStrength(fox, address!)) : null }
+    }
+    if (opponentId !== null) {
+      market.opponent = { userId: opponentId, ...(await readRival(opponentId, opponentWallet)) }
+      // The count the plan request shows too (src/executor/rivals.ts): this agent's 1v1s against the rival this week, the
+      // open challenges of ours it took among them (SEC-13; a dry run creates none on FoxLeague).
+      if (!dry) market.openTakersUnread = await readOpenTakers(store, fox, wallet, agent.index, now)
       market.oneVOneWithOpponentThisWeek = oneVOnesThisWeek(store, agent.index, dry, now).get(opponentId)?.length ?? 0
       // A targeted challenge: how many of this agent's own the rival let expire this week (P-V1; its own log only).
       if (a.type === 'create_challenge') {
@@ -535,11 +541,17 @@ export class Executor {
     }
     // While an open challenge may still wait (its longest deadline is 4 hours), a change that tires or weakens the eleven
     // is checked against its range; when our tournaments cannot be read, the log says whether one may wait (R54A-3).
+    // A targeted one is checked against its rival, read now (SEC-14).
     if (a.type === 'play_match' || a.type === 'train' || a.type === 'set_lineup' || a.type === 'set_formation') {
-      market.openChallengeRecent = store
+      const targets = store
         .activityOf(agent.index, ['create_challenge'], since(4 * 3_600_000))
         // On the safe side: a create that failed or errored may still have left a challenge on FoxLeague (an untouched one did not).
-        .some(r => (counted(r.status) || r.status === 'failed' || (r.status === 'error' && !detailOf(r).untouched)) && (detailOf(r).action as { target_user_id?: number | null } | undefined)?.target_user_id === null)
+        .filter(r => counted(r.status) || r.status === 'failed' || (r.status === 'error' && !detailOf(r).untouched))
+        .map(r => detailOf(r).action?.target_user_id)
+      market.openChallengeRecent = targets.includes(null)
+      market.targetedChallengeRecent = targets.some(t => typeof t === 'number')
+      market.waitingRivals = new Map()
+      for (const t of ownWaiting1v1s(snap)) if (typeof t.target_user_id === 'number') market.waitingRivals.set(t.id, await readRival(t.target_user_id))
     }
     if (a.type === 'join_tournament') market.pendingJoin = store.pending(agent.index).some(p => p.kind === 'join' && (p.payload as { tournamentId?: number }).tournamentId === a.tournament_id)
     if (a.type === 'play_match' && a.match_type === 'ranked' && levelsLive(snap.config, now)) {
@@ -889,6 +901,31 @@ export class Executor {
     for (const r of this.d.store.openSpend(agentIndex, `join:${tournamentId}`, dryRun)) if (r.action === `join:${tournamentId}`) this.d.store.creditSpend(r.id)
   }
 
+  /**
+   * A seat FoxLeague says was left: its FOXSY stops counting once the tournaments contract holds nothing for this wallet
+   * any more (getEntryAmount), never on FoxLeague's word alone (audit 2026-12-20, SEC-16). Read up to three times: the
+   * refund may land a moment later. Still held or unread, it keeps counting (said in the returned note) until the refund
+   * checks find it gone (refunds.ts, once the tournament is over).
+   */
+  private async creditLeft(agent: AgentRow, tournamentId: number, scId: number): Promise<string> {
+    if (!this.d.store.openSpend(agent.index, `join:${tournamentId}`, false).some(r => r.action === `join:${tournamentId}`)) return ''
+    let why = ''
+    for (let read = 1; read <= 3; read++) {
+      if (read > 1) await this.haltPause(HALT_REREAD_MS)
+      try {
+        const [amount] = await this.d.chain.query(MAINNET.tournamentsContract, 'getEntryAmount', [u64Hex(scId), Address.newFromBech32(agent.address).toHex()])
+        if (amount !== undefined && b64ToBigInt(amount) === 0n) {
+          this.creditEntry(agent.index, tournamentId, false)
+          return ''
+        }
+        why = amount === undefined ? 'the contract\'s entry could not be read' : 'the contract still holds the entry'
+      } catch {
+        why = 'the contract\'s entry could not be read'
+      }
+    }
+    return `; ${why}: it keeps counting against the caps until the refund shows on chain`
+  }
+
   private unbook(booking: Booking): void {
     for (const id of booking.ids) {
       try {
@@ -915,11 +952,17 @@ export class Executor {
 
   // ---- live ----
 
-  /** The kill switch, a pause or a graceful stop while an action was being prepared stops it before the signature. */
-  /** Why nothing more may be signed or asked for this agent now (the kill switch, a pause, a stop), or null. */
+  /**
+   * Why nothing more may be signed or asked for this agent now (the kill switch, its removal, a pause, Back to dry run, a
+   * stop), or null. Only the live path asks: its action began live, so a row in dry run now means the owner took the
+   * right to sign back since (audit 2026-12-20, SEC-10). A row that is gone is no "not paused".
+   */
   private stopReason(agentIndex: number): string | null {
     if (this.d.store.killSwitch) return 'the kill switch was turned on'
-    if (this.d.store.agent(agentIndex)?.paused) return 'the agent was paused'
+    const row = this.d.store.agent(agentIndex)
+    if (!row) return 'the agent was removed'
+    if (row.paused) return 'the agent was paused'
+    if (row.dryRun) return 'the platform went back to dry run'
     if (this.d.stopping?.()) return 'the service is stopping (a restart or a deploy)'
     return null
   }
@@ -954,7 +997,7 @@ export class Executor {
     if (why) throw new ChainHalted(why.text)
   }
 
-  /** The pause before the chain's status is read once more (a method, so a test can take it without the wait). */
+  /** The pause before the chain is read once more, its status or a left seat (a method, so a test can take it without the wait). */
   private haltPause(ms: number): Promise<void> {
     return sleep(ms)
   }
@@ -1122,6 +1165,9 @@ export class Executor {
       case 'sync': {
         const prep = await fox.syncPrepare(wallet, a.nonce)
         const { spec } = this.checkedSync(wallet, prep, snap, v)
+        // This is a second answer: the caps, the EGLD check and the booking saw the first one's fee. A dearer one is not
+        // signed, and the booking goes with the throw (audit 2026-12-20, SEC-17).
+        if (maxFeeAtomic(spec) > fees) throw new Error(`the sync to sign has a higher network fee than the one checked (up to ${formatAtomic(maxFeeAtomic(spec), 6)} EGLD, checked ${formatAtomic(fees, 6)}): nothing signed, retry next tick`)
         if (prep.wait_seconds > 0) {
           await sleep(Math.min(prep.wait_seconds, 30) * 1000)
           if (store.killSwitch || store.agent(agent.index)?.paused) throw new Error('stopped (kill switch or pause) while waiting to sync')
@@ -1291,7 +1337,6 @@ export class Executor {
       }
       case 'leave_tournament': {
         const r = await fox.leaveTournament(wallet, a.tournament_id)
-        this.creditEntry(agent.index, a.tournament_id, false)
         let closed = ''
         if (v.facts.cancel) {
           try {
@@ -1301,7 +1346,8 @@ export class Executor {
             closed = `; the challenge stays listed until its deadline (${err instanceof Error ? err.message : err})`
           }
         }
-        return finish('confirmed', `${desc}: ${r.message}${r.refund_tx_hash ? ` refund ${r.refund_tx_hash}` : ''}${closed}`)
+        const counting = await this.creditLeft(agent, a.tournament_id, v.facts.scId as number)
+        return finish('confirmed', `${desc}: ${r.message}${r.refund_tx_hash ? ` refund ${r.refund_tx_hash}` : ''}${closed}${counting}`)
       }
       case 'widen_range': {
         // Only the sides the plan named: a side left out keeps its bound at FoxLeague.
@@ -1455,7 +1501,7 @@ export class Executor {
         }
         let lost = 0
         for (let i = 0; !created; i++) {
-          // After the organizer payment nothing more is asked under the kill switch, a pause or a stop: a payment no create
+          // After the organizer payment nothing more is asked under the kill switch, a pause, dry run or a stop: a payment no create
           // uses is refunded by FoxLeague, a tournament with no seat keeps the deposit when unfilled (audit of PR #51, R52A-M2b).
           const stop = organizerHash ? this.stopReason(agent.index) : null
           if (stop) {
@@ -1575,7 +1621,7 @@ export class Executor {
         const msg = err instanceof Error ? err.message : String(err)
         // FoxLeague answers a wallet that holds the seat this way before any other gate (tournaments.rs
         // join_seated_before_status): after a lost answer the seat is the fact (audit 2026-11-04, INTEG-2).
-        if (/already in this tournament/i.test(msg)) {
+        if (err instanceof ApiRefusal && JOIN_SEATED.test(msg)) {
           this.d.store.resolvePending(hash, 'done')
           return finish('confirmed', `${desc}: seated (FoxLeague answers that the team is already in it, after an answer lost on the way); ${costText}`, usd, hash)
         }
