@@ -432,20 +432,25 @@ export class Executor {
   private valuationPrices(p: AgentSnapshot['prices']): Prices | null {
     if (!p) return null
     const now = Date.now()
-    let seen = this.foxsyUsdSeen(now)
+    const readings = this.foxsyUsdReadings()
+    let seen = readings.filter(o => now - o.t < PRICE_WINDOW_MS)
     // A frozen price (xExchange paused the pair) is no new observation: sampling it would let a price moved just
     // before the pause take over the median within a day (review of PR #3).
     if (!p.frozen && (!seen.length || now - Math.max(...seen.map(o => o.t)) >= 600_000)) {
       seen = [...seen, { t: now, p: p.foxsyUsd }].slice(-288) // two days at one sample per 10 minutes
-      this.d.store.setKv('foxsy_usd_seen', JSON.stringify(seen))
+      // The newest reading older than the two days stays too: after days without a reading it is the last price seen,
+      // the swap's reference (R1220A-2). The caps' median reads the two days alone.
+      const last = newestOf(readings.filter(o => now - o.t >= PRICE_WINDOW_MS))
+      this.d.store.setKv('foxsy_usd_seen', JSON.stringify(last && seen.length < 288 ? [last, ...seen] : seen))
     }
     return { egldUsd: p.egldUsd, foxsyUsd: Math.max(p.foxsyUsd, medianOf(seen.map(o => o.p)) ?? p.foxsyUsd) }
   }
 
-  /** The FOXSY prices in USD seen in the last two days (valuationPrices keeps them). */
-  private foxsyUsdSeen(now: number): { t: number; p: number }[] {
+  /** Every FOXSY price in USD kept (valuationPrices keeps them): the last two days and the newest reading before them. */
+  private foxsyUsdReadings(): { t: number; p: number }[] {
     try {
-      return (JSON.parse(this.d.store.getKv('foxsy_usd_seen') ?? '[]') as { t: number; p: number }[]).filter(o => now - o.t < 2 * 86_400_000 && o.p > 0)
+      const all: unknown = JSON.parse(this.d.store.getKv('foxsy_usd_seen') ?? '[]')
+      return Array.isArray(all) ? all.filter((o): o is { t: number; p: number } => Number.isFinite(o?.t) && Number.isFinite(o?.p) && o.p > 0) : []
     } catch {
       return []
     }
@@ -454,15 +459,20 @@ export class Executor {
   /**
    * Why a swap at this price is not paid, or null. The quote's own check (priceImpactOk) knows only the pool as it is at
    * that moment, so a pool pushed up right before would pass it: the price is also held to the median of the last two
-   * days, without the reading taken for this very action (audit 2026-12-20, SEC-2). An agent that has seen no price yet
-   * has nothing to compare with: its first swap is bounded by the swap allowances alone.
+   * days, without the reading taken for this very action (audit 2026-12-20, SEC-2). After two days without a reading (a
+   * pause, the kill switch, no funds, a paused pool) the last price seen is the reference, however old (R1220A-2). An
+   * agent that has seen no price yet has nothing to compare with: its first swap is bounded by the swap allowances alone.
    */
   private overUsualPrice(usdPerFoxsy: number): string | null {
     const now = Date.now()
+    const before = this.foxsyUsdReadings().filter(o => now - o.t >= 600_000)
+    const window = before.filter(o => now - o.t < PRICE_WINDOW_MS)
+    const last = window.length ? null : newestOf(before)
     // The lower one of two middle prices: the caps value FOXSY at the higher one, a price to pay is held to the lower.
-    const usual = medianOf(this.foxsyUsdSeen(now).filter(o => now - o.t >= 600_000).map(o => o.p), 'lower')
+    const usual = window.length ? medianOf(window.map(o => o.p), 'lower') : (last?.p ?? null)
     if (usual === null || usdPerFoxsy <= usual * SWAP_MAX_OVER_USUAL) return null
-    return `the swap asks $${usdPerFoxsy.toFixed(6)} per FOXSY, ${Math.round((usdPerFoxsy / usual - 1) * 100)} percent over its usual price of the last two days ($${usual.toFixed(6)}): the next plan tries again`
+    const reference = last ? `the last price seen, ${Math.round((now - last.t) / 3_600_000)} hours ago` : 'its usual price of the last two days'
+    return `the swap asks $${usdPerFoxsy.toFixed(6)} per FOXSY, ${Math.round((usdPerFoxsy / usual - 1) * 100)} percent over ${reference} ($${usual.toFixed(6)}): the next plan tries again`
   }
 
   // ---- context and building ----
@@ -1641,6 +1651,14 @@ export class Executor {
  * December 2026 the daily price rose by more than 15 percent from one day to the next on 5 of 956 days.
  */
 const SWAP_MAX_OVER_USUAL = 1.15
+
+/** How long the FOXSY prices seen count toward the usual price: two days. */
+const PRICE_WINDOW_MS = 2 * 86_400_000
+
+/** The newest of these readings, or null for none. */
+function newestOf<T extends { t: number }>(readings: T[]): T | null {
+  return readings.reduce<T | null>((a, o) => (a === null || o.t > a.t ? o : a), null)
+}
 
 /** The median, of two middle values the upper or the lower one, or null for no values. */
 function medianOf(values: number[], middle: 'upper' | 'lower' = 'upper'): number | null {
