@@ -1,7 +1,9 @@
 // The 1v1 counts (and the agent's own creations) the rules read from the activity log, in one place: the executor's
 // checks and the plan request both call these, so the plan is told exactly what the rule will count (audit 2026-10-23, D2).
 
+import type { FoxLeague } from '../foxleague/api.ts'
 import type { ActivityRow, Store } from '../store/db.ts'
+import type { AgentWallet } from '../wallet/wallet.ts'
 import { CREATE_START_MAX_MS } from './actions.ts'
 
 /** The 1v1 kinds whose rows name the opponent (detail.opponentUserId, written by the executor). */
@@ -25,21 +27,76 @@ function detailOf(r: ActivityRow): { opponentUserId?: number; createdTournamentI
   }
 }
 
+/** A 1v1 of the week that counts: entered, or its stake sent with the answer lost (`sent`, MON-2), and not refunded. */
+function entered(r: ActivityRow, sent: boolean | undefined, dry: boolean, refunded: Set<string>): boolean {
+  return (counted(dry, r.status) || (!dry && r.status === 'error' && sent === true)) && !(r.txHash && refunded.has(r.txHash))
+}
+
+/** Who took each open 1v1 the agents created, by tournament id (0: cancelled, nobody played it); FoxLeague's ids are unique. */
+const TAKERS_KEY = 'open_1v1_takers'
+const TAKERS_KEPT = 500
+
+function openTakers(store: Store): Record<string, number> {
+  try {
+    return JSON.parse(store.getKv(TAKERS_KEY) ?? '{}') as Record<string, number>
+  } catch {
+    return {} // read again from FoxLeague
+  }
+}
+
+/**
+ * Reads who took the open 1v1s this agent created in the last 7 days, so oneVOnesThisWeek counts them: an open challenge
+ * names no opponent at its create (audit 2026-12-20, SEC-13). Each is noted once its taker is known. Returns how many may
+ * have been played against a team that could not be read: unknown, never "another team" (the rule counts them against the
+ * rival it judges). One that still waits has no taker yet.
+ */
+export async function readOpenTakers(store: Store, fox: Pick<FoxLeague, 'tournament'>, wallet: AgentWallet, agentIndex: number, now: Date): Promise<number> {
+  const known = openTakers(store)
+  const refunded = store.refundedSeatHashes(agentIndex)
+  const ids = new Set<number>()
+  for (const r of store.activityOf(agentIndex, ['create_challenge'], new Date(now.getTime() - WEEK_MS))) {
+    const d = detailOf(r)
+    if (typeof d.opponentUserId === 'number' || typeof d.createdTournamentId !== 'number' || d.createdTournamentId in known) continue
+    if (entered(r, d.sent, false, refunded)) ids.add(d.createdTournamentId)
+  }
+  const found: Record<string, number> = {}
+  let unread = 0
+  await Promise.all([...ids].map(async id => {
+    try {
+      const { tournament: t, participants } = await fox.tournament(id, wallet)
+      // Without the creator's id the other team cannot be told from ours: no taker read.
+      const taker = typeof t.creator_user_id === 'number' ? participants.find(p => p.user_id !== t.creator_user_id)?.user_id : undefined
+      if (t.status === 'cancelled') found[id] = 0
+      else if (typeof taker === 'number') found[id] = taker
+      else if (t.status !== 'open' && t.status !== 'pending_sc') unread++
+    } catch {
+      unread++
+    }
+  }))
+  if (Object.keys(found).length) {
+    // Merged into what is stored now: another agent may have noted its own meanwhile. The newest ids are kept.
+    const all = Object.entries({ ...openTakers(store), ...found }).sort(([a], [b]) => Number(b) - Number(a))
+    store.setKv(TAKERS_KEY, JSON.stringify(Object.fromEntries(all.slice(0, TAKERS_KEPT))))
+  }
+  return unread
+}
+
 /**
  * Per rival (FoxLeague user id): when this agent played or entered a 1v1 against it in the last 7 days, newest first.
  * The rule refuses a third within 7 days (MAX_1V1_PER_OPPONENT_WEEK) on exactly this count. A 1v1 whose stake came back
  * (FoxLeague cancelled it unaccepted, the agent closed it, or it never seated) was never played and does not count
  * (owner, 2026-10-24, audit D11); one still open, played or unknown counts: an error after its stake was signed and sent
- * (`sent`, FoxLeague's join refused or unanswered) is unknown, never "no 1v1" (audit 2026-11-16, MON-2).
+ * (`sent`, FoxLeague's join refused or unanswered) is unknown, never "no 1v1" (audit 2026-11-16, MON-2). An open
+ * challenge of ours counts against the team that took it, once readOpenTakers has read it (SEC-13).
  */
 export function oneVOnesThisWeek(store: Store, agentIndex: number, dry: boolean, now: Date): Map<number, Date[]> {
   const out = new Map<number, Date[]>()
   const refunded = store.refundedSeatHashes(agentIndex)
+  const takers = openTakers(store)
   for (const r of store.activityOf(agentIndex, ONE_V_ONE_KINDS, new Date(now.getTime() - WEEK_MS))) {
     const d = detailOf(r)
-    const opp = d.opponentUserId
-    const unclear = !dry && r.status === 'error' && d.sent === true
-    if (!(counted(dry, r.status) || unclear) || typeof opp !== 'number' || (r.txHash && refunded.has(r.txHash))) continue
+    const opp = d.opponentUserId ?? (r.kind === 'create_challenge' && d.createdTournamentId !== undefined ? takers[d.createdTournamentId] : undefined)
+    if (!opp || typeof opp !== 'number' || !entered(r, d.sent, dry, refunded)) continue
     out.set(opp, [...(out.get(opp) ?? []), new Date(r.at)])
   }
   return out

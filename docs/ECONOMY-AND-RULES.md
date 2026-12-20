@@ -553,7 +553,9 @@ among the called-up players by contribution. Nothing of it exists in the code on
   caps. A targeted or joined 1v1 keeps the farming guards (ELO gap under 100, an eleven at most 10 percent stronger,
   2 a week per rival, a 55 percent win chance); while a targeted one of its own waits, a ranked start, training a
   starter or a weaker eleven must keep the 10 percent and the 55 percent against its rival, read again at that moment
-  (unread refuses; SEC-14); no third targeted 1v1 to a rival that let 2 of the agent's own
+  (unread refuses; SEC-14); the 2 a week count the agent's own open challenges a rival took, read from the tournament
+  before a join or a targeted create (a taker that cannot be read counts against the rival judged; SEC-13), but who
+  takes the next open challenge is FoxLeague's to let in: only its OVR range bounds that; no third targeted 1v1 to a rival that let 2 of the agent's own
   expire unanswered in the last 7 days (audit 2026-11-16, P-V1: the agent's own log only; the plan reads per rival
   how many it sent, how many were accepted and how many expired), and the 18 strongest cards are never listed. A join reads the tier
   FoxLeague serves: one that is not bronze, silver or gold is refused as unread, and with Gold off (no Gold amounts)

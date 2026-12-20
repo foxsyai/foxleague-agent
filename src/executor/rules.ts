@@ -69,6 +69,8 @@ export interface RulesContext {
   field?: { userId: number; strength: number | null; elo: number | null }[]
   /** 1v1s this agent already played or entered against that opponent in the last 7 days. */
   oneVOneWithOpponentThisWeek?: number
+  /** Open 1v1s this agent created in the last 7 days whose taker could not be read (rivals.ts readOpenTakers, SEC-13). */
+  openTakersUnread?: number
   /** For a targeted challenge: how many of this agent's targeted 1v1s the rival let expire in the last 7 days, and when that frees (rivals.ts targetedRecord). */
   opponentUnanswered?: { count: number; freeAt: Date | null }
   /** XP boosters and Common packs this agent bought in the last 7 days (its own log), for the level's counts. */
@@ -1057,6 +1059,8 @@ function oneVOneOpponentRefusal(s: AgentSnapshot, ctx: RulesContext): string | n
   const ours = lineupStrength(s)
   if (opp.strength > ours * MAX_1V1_STRENGTH_RATIO) return `the opponent's squad is stronger (lineup strength ${Math.round(opp.strength)} vs ours ${Math.round(ours)} at today's condition)`
   if ((ctx.oneVOneWithOpponentThisWeek ?? 0) >= MAX_1V1_PER_OPPONENT_WEEK) return `already ${MAX_1V1_PER_OPPONENT_WEEK} 1v1s against user ${opp.userId} in the last 7 days`
+  const unread = ctx.openTakersUnread ?? 0
+  if ((ctx.oneVOneWithOpponentThisWeek ?? 0) + unread >= MAX_1V1_PER_OPPONENT_WEEK) return `who took ${unread} of your open 1v1s this week could not be read, so user ${opp.userId} may already be at ${MAX_1V1_PER_OPPONENT_WEEK} in the last 7 days: no 1v1 blind`
   const ignored = ctx.opponentUnanswered
   if (ignored && ignored.count >= MAX_UNANSWERED_PER_OPPONENT_WEEK) return `user ${opp.userId} let ${ignored.count} of your targeted 1v1s expire unanswered in the last 7 days: no third targeted 1v1 to it${ignored.freeAt ? ` before ${ignored.freeAt.toISOString().slice(0, 16)} UTC` : ''}`
   const p = winChance({ myElo: mine, oppElo: opp.elo, myStrength: ours || null, oppStrength: opp.strength })

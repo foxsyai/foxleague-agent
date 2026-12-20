@@ -25,7 +25,7 @@ import { createStartMs, describeAction, type Action, type PlannedAction } from '
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
 import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
-import { oneVOnesThisWeek, ownCreations, targetedRecord, weeklyFreeAt } from './rivals.ts'
+import { oneVOnesThisWeek, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
 import { holdRefusal } from './hold.ts'
 import {
@@ -511,7 +511,9 @@ export class Executor {
     }
     if (opponentId !== null) {
       market.opponent = { userId: opponentId, ...(await readRival(opponentId, opponentWallet)) }
-      // The count the plan request shows too (src/executor/rivals.ts): this agent's 1v1s against the rival this week.
+      // The count the plan request shows too (src/executor/rivals.ts): this agent's 1v1s against the rival this week, the
+      // open challenges of ours it took among them (SEC-13; a dry run creates none on FoxLeague).
+      if (!dry) market.openTakersUnread = await readOpenTakers(store, fox, wallet, agent.index, now)
       market.oneVOneWithOpponentThisWeek = oneVOnesThisWeek(store, agent.index, dry, now).get(opponentId)?.length ?? 0
       // A targeted challenge: how many of this agent's own the rival let expire this week (P-V1; its own log only).
       if (a.type === 'create_challenge') {
