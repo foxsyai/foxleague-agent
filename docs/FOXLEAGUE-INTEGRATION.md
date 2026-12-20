@@ -1261,7 +1261,8 @@ even when it empties (`tournaments.rs:5464-5468`). Errors:
 
 The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
 alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
-contract holds nothing (SEC-16). A shop refund has no such view: it is credited on FoxLeague's word (12.1).
+contract holds nothing (SEC-16). No view of a single shop refund is documented here, so one
+is credited on FoxLeague's word (12.1).
 
 ### 10.6 Cancel and delete (creator)
 
