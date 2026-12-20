@@ -6,7 +6,7 @@ import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions
 import { calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
-import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD } from '../executor/rules.ts'
+import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD } from '../executor/rules.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
 import { agentName } from '../names.ts'
@@ -448,6 +448,17 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
       const listed = [...s.market.openStandard, ...s.market.openChallenges].find(x => x.id === t.id)
       const seated = typeof t.participant_count === 'number' ? t.participant_count : listed?.participant_count
       out.push(`Your open T${known(t.id)} (${t.max_teams === 2 ? 'a 1v1' : `a ${word(t.format)} of ${known(t.max_teams)}, min ${known(t.min_teams)}`}):${ovrRange(t).slice(1)}, ${known(seated, '?')} of ${known(t.max_teams)} seated, deadline ${when(t.deadline)}: widen_range lets more teams in (only wider)`)
+    }
+    // A targeted 1v1 of ours that waits holds the eleven to the bar of its create (SEC-14): the plan is told before it
+    // proposes what the rules then refuse (R1220A-1). The bar itself is code (rules.ts, waitingTargetRefusal).
+    for (const t of ownWaiting1v1s(s)) {
+      if (!isTargeted(t)) continue
+      const deadline = `until its deadline ${when(t.deadline)}`
+      out.push(
+        typeof t.target_user_id === 'number'
+          ? `Your targeted 1v1 T${known(t.id)} waits for user ${known(t.target_user_id)} ${deadline}: until it is played or expires, a ranked start, training a starter or a weaker eleven must keep your win chance against that rival at ${Math.round(MIN_1V1_CHANCE * 100)} percent or more (and its lineup at most ${Math.round((MAX_1V1_STRENGTH_RATIO - 1) * 100)} percent above yours) as read again at that moment; anything else is refused`
+          : `Your targeted 1v1 T${known(t.id)} waits ${deadline} for a rival the answer does not name, so its strength could not be read: until it is played or expires, a ranked start, training a starter or a weaker eleven is refused`,
+      )
     }
     // Whether each open tournament it created still fits its squad and schedule (ORG-1: src/snapshot/own-tournaments.ts).
     out.push(...ownTournamentLines(s))
