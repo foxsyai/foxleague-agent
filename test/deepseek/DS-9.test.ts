@@ -1,5 +1,5 @@
-// DS-9: the owner reads, next to the DeepSeek key, where the data goes, and what he reads is true: every request of the
-// service holds the team's data, his strategy and the chat, and nothing of the wallet's secrets.
+// DS-9: the owner reads, next to the DeepSeek key, where the data goes, and what they read is true: every request of the
+// service holds the team's data, their strategy and the chat, and nothing of the wallet's secrets.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

@@ -127,7 +127,7 @@ export const modelKeyGap = (model: string, keys: AiKeys): string | null => keyGa
 export const runEffort = (model: string, effort: Effort): Effort => (isKnownModel(model) ? MODELS[model]!.runsAt?.[effort] : undefined) ?? effort
 
 /**
- * Why the owner cannot choose this model now, as a sentence for him; null when its provider has a key. An install with
+ * Why the owner cannot choose this model now, as a sentence for the owner; null when its provider has a key. An install with
  * no AI key at all may still save a Claude model, as always: the strategist is off until that key comes.
  */
 export function keyRefusal(model: string, keys: AiKeys): string | null {
