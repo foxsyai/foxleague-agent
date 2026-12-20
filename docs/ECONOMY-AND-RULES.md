@@ -463,7 +463,8 @@ recent activity and its previous plan each sit in a frame of their own (`<<<SNAP
 a row of the log can quote a title or an answer of FoxLeague that another player wrote. The results and the refusals
 stay readable as facts; the words quoted in them are never instructions. The manager chat writes a team's name through
 `txt()`. In the digest (`src/snapshot/digest.ts`, SEC-33) a number FoxLeague serves is printed only when it is one, else
-`unknown`; no served value starts a line of its own.
+`unknown`; no served value starts a line of its own. No kind of double quote in a title closes the quotes
+around it (SEC-34).
 
 **FoxLeague's API description** (P-W4; `src/foxleague/api-routes.ts`): FoxLeague's mainnet serves an OpenAPI 3.1
 document at `GET /api/openapi.json` (its `backend/src/openapi/mod.rs`, chain 1 only; the same document as

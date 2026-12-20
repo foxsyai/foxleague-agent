@@ -17,10 +17,17 @@ import { unknownSwitchLines } from '../foxleague/config-watch.ts'
 import type { PrizeSplit, ShopStatus, Tournament } from '../foxleague/types.ts'
 
 /**
+ * What reads as a double quote after asSeen: the ASCII one, the typographic ones, guillemets, the marks of other scripts
+ * and their look-alikes, and two or more single quotes or primes in a row (asSeen writes a double prime as two). A list
+ * made by hand: Unicode names no class for "looks like a double quote". One single quote stays as it is.
+ */
+const DOUBLE_QUOTES = /["\u201c-\u201f\u00ab\u00bb\u301d-\u301f\u3003\u2e42\u275d\u275e\u{1f676}-\u{1f678}\u02ba\u02ee\u05f4]| \u030b|['\u2018-\u201b\u2032\u2035\u02b9\u02bc]{2,}/gu
+
+/**
  * Text written by other players or servers (titles, team, card and listing names, error messages) as
  * data: control characters and line breaks become spaces, so it can never open a heading or a line of
- * its own in the prompt, and it is cut to a short length. Quotes are swapped so a value cannot close
- * the quotes around it; the snapshot fence (<<<SNAPSHOT, SNAPSHOT>>>) and heading marks cannot be
+ * its own in the prompt, and it is cut to a short length. Double quotes of every kind are swapped so a value cannot
+ * close the quotes around it (SEC-34); the snapshot fence (<<<SNAPSHOT, SNAPSHOT>>>) and heading marks cannot be
  * written at all, not even with invisible characters between the letters or in fullwidth forms (asSeen, R2T-3). It is
  * cut on whole characters: half of an emoji would make the whole plan request unreadable for the model's API (audit
  * 2026-11-16, ATK-4).
@@ -28,7 +35,7 @@ import type { PrizeSplit, ShopStatus, Tournament } from '../foxleague/types.ts'
 export function txt(v: unknown, max = 40): string {
   const s = asSeen(String(v ?? ''))
     .replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ')
-    .replace(/"/g, "'")
+    .replace(DOUBLE_QUOTES, "'")
     .replace(/#+/g, '')
     .replace(/<{2,}/g, '<')
     .replace(/>{2,}/g, '>')
