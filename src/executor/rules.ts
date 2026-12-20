@@ -13,7 +13,7 @@ import { RARITY_LEVEL, type Auction } from '../chain/players.ts'
 import type { AgentSettings } from '../store/settings.ts'
 import { wholeToAtomic } from '../util/encoding.ts'
 import { fusionMode, leaveLockLive, levelsLive, organizerFeesLive, paidBronzeEarns, shopDiscountLive, shopDiscountOff } from '../foxleague/levels.ts'
-import { fusionMintTx, fusionPreviewCheck } from './tx.ts'
+import { fusionMintTx, fusionPreviewCheck, fusionSignedCheck } from './tx.ts'
 import { WORN_BEFORE, createJudge, firstJudgedStart, startCalendarVerdict } from '../snapshot/calendar.ts'
 import { STATS } from '../foxleague/types.ts'
 import type { SpendCategory } from '../store/db.ts'
@@ -1167,9 +1167,9 @@ function canFuseReason(c: CanFuse): string {
 /**
  * The fusion that mints its result, from FoxLeague's switch on (the agent's own card checks passed before): FoxLeague's
  * prepare checked the cards on chain, the wallet spacing, the injuries and the bans before it signed the new card. The agent
- * signs its answer only when it is exactly the fusion planned (fusionMintTx) and pays exactly the fee of the rarity,
- * within the max shop payment (the FOXSY in the wallet is checked by the caller). An unanswered prepare is no "yes";
- * FoxLeague's refusal is its word. Not asked yet (FUSION_UNASKED), the fusion is allowed `unprepared`, with nothing to
+ * signs its answer only when it is exactly the fusion planned (fusionMintTx, fusionPreviewCheck, fusionSignedCheck) and
+ * pays exactly the fee of the rarity, within the max shop payment (the FOXSY in the wallet is checked by the caller). An
+ * unanswered prepare is no "yes"; FoxLeague's refusal is its word. Not asked yet (FUSION_UNASKED), the fusion is allowed `unprepared`, with nothing to
  * sign: the executor asks the prepare only then and checks again with its answer.
  */
 function mintFusion(a: Extract<Action, { type: 'fuse' }>, s: AgentSnapshot, ctx: RulesContext, inputs: PlayerView[]): Verdict {
@@ -1186,6 +1186,7 @@ function mintFusion(a: Extract<Action, { type: 'fuse' }>, s: AgentSnapshot, ctx:
   try {
     fusionMintTx(s.agent.address, p, { feeAtomic: wholeToAtomic(fee), nonces: a.player_nonces, positionChoice: a.position_of, now: ctx.now })
     fusionPreviewCheck(p.preview, inputs, a.position_of)
+    fusionSignedCheck(p, inputs)
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err))
   }

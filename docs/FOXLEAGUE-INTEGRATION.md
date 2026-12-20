@@ -1714,6 +1714,18 @@ The FOXSY leg is the fusion cost of the rarity, not signed; `cost_raw` names the
 the new cap (`fusion_mint.rs` `mint_stats`; the contract's `fusion_mint_stats`). Level 1, no XP, condition 100, no
 matches, 0 yellow cards, a new face, name, country and a random shirt; it carries an input's injury and ban as before.
 
+**What the contract checks itself** (read in FoxLeague `develop` at `6f78e4cc8`, `player_nft.rs` `fusion_mint`): the three
+cards sent are the signed ones, in order; their signed rarity and position are the stored ones; the stats are at most
+the cap; the match gate, both cooldowns, the cost, the floors, the expiry and the signature. It computes the new card
+itself. It does **not** compare the 7 signed stats of an input with anything: it takes them on FoxLeague's signature, so
+lower ones mint a card at the floors. Name, country, shirt and picture of the new card are also FoxLeague's word, left
+out of the preview on purpose.
+
+**The signed bytes** (`fusion_mint.rs` `encode`; the contract's nested encoding, integers big-endian). An input: name
+length (4 bytes), name, position, rarity, shirt, level (2), XP (4), the 7 stats (speed, accuracy, defense, power, control,
+vision, stamina), condition, matches (4), goals (4), assists (4), country. The new card: name length (4), name, country,
+shirt, picture length (4), picture, average floor, per-stat floor.
+
 **Confirm:** `POST /api/fusion/confirm {tx_hash, burned_nonces}` as for the old fusion; the indexer learns
 `fusionMint` on its own.
 
@@ -1727,8 +1739,9 @@ transfers and as signed inputs, `fusionMint`, the position asked, an expiry 2 to
 signature, gas inside 24.3M to 48.6M. The card the answer says it mints (`preview`) must be the one planned too
 (`fusionPreviewCheck`, SEC-21): the next rarity, the position chosen and each stat at least what the formula above gives
 from the live stats in the snapshot, before any floor; a better card is signed, an answer without a readable preview is
-not. The signed new card and the inputs' signed attributes are not compared: their encoding is not documented. Its own
-card checks stay (the gate on the live count, no listing, no transfer
+not. The signed bytes must match it (`fusionSignedCheck`, SEC-21): each input's signed stats at least the card's live
+ones (at most the cap), and the preview exactly the card the formula gives from the signed stats and the signed floors.
+Bytes that cannot be read are not signed. Its own card checks stay (the gate on the live count, no listing, no transfer
 lock, no fusion cooldown, no injury or ban, outside the 18, 18 cards left); the sync check, can-fuse and the pool are
 not asked from the switch. The prepare is a write on FoxLeague, so the agent asks it only once every check of its own
 has passed: the cards, the fee within Max shop payment and the FOXSY for it, the caps and the EGLD for gas, these two
