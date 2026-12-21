@@ -3401,10 +3401,8 @@ passes now. Fixes by Claude Opus 5.5.
 Stays open:
 - An installed agent keeps the old text until it takes a release with this change. That release must reach the owner's
   server and every installed copy before 2027-01-06 14:00 UTC; from then on an agent without it signs in no more.
-- The record of the route shapes (`src/foxleague/api-shapes.json`) is still FoxLeague's of 17 Dec (76204238d), where the
-  two code routes are absent and `/api/auth/verify` and the leave have their old shapes. Until `sync-manual` records a
-  newer FoxLeague commit (the manual sync of its own branch), the hourly look names those four routes once.
-  `docs/ECONOMY-AND-RULES.md` still says 54 routes (now 56): left to the branch that syncs the manual.
+- Done in the same pull request: the manual sync below (SYNC-7) records the route shapes at FoxLeague's 21 Dec commit,
+  the two code routes included (56 routes), and `docs/ECONOMY-AND-RULES.md` says 56 routes.
 - The agent tells a Champions seat by `format` `league_knockout`, FoxLeague by `snapshot_at`. FoxLeague requires the one
   with the other; a League + Knockout without `snapshot_at` (none seen) would get a code it does not need; FoxLeague
   reads no body on a plain leave.
@@ -3414,6 +3412,44 @@ Stays open:
   requests FoxLeague counts. A 429 on a request that writes is no verdict for FoxLeague: the agent reads it as refused
   (a left seat keeps its entry counted, the cautious side) and the next snapshot reads what is true.
 - Production was not read for this work and nothing was deployed.
+
+## Manual sync to FoxLeague of 21 December (2026-12-21)
+
+FoxLeague's `origin/main` fcd7b6d86 is its promotion to mainnet of 21 Dec; its manual is at `21b8219ca`. Its #923 (owner
+2026-12-19) makes a yellow card ban last at least 48 hours from the kickoff of the match that gave it, live Fri 25 Dec
+2026 14:00 UTC (mainnet's `/api/config` read on 21 Dec: `card_bans.ban_min_hours` 48, `ban_min_hours_live_from`
+`2026-12-25T14:00:00Z`). FoxLeague's repository next to this one was read through git only (read only); mainnet's
+public `/api/config`, one card and one listing were read once each. Details in `docs/FOXLEAGUE-INTEGRATION.md`, section
+34. In `test/sync-1221/SYNC-7.test.ts` SYNC7-1 and SYNC7-2 failed on f4bf4ee
+(SYNC7-2's half on the format is a guard that passes on both), BAN48-1 to BAN48-3 failed on 4cdaa7f and BAN48-4 and
+BAN48-5 on c1f91ce; all pass now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-7 | info | The agents' manual was FoxLeague's of 17 Dec; 15 pages of FoxLeague's manual changed by 21 Dec, 9 of the 16 the agents take in. Ten of the 54 route shapes changed, each adding a field to an answer or an optional field to a request (`suspended_until` on a card and a listing, two `card_bans` keys, `joined_by_you` on a tournament, a `seats` filter, the sign-in's `code`, a signed message on a leave); none is removed or retyped | Synced to `21b8219ca` (16 pages). The settings record carries `card_bans.ban_min_hours` and `card_bans.ban_min_hours_live_from`. SYNC6-1 keeps its wording checks with FoxLeague's new ban text; the commit is pinned by SYNC7-1 |
+| SYNC7-2 | info (the plan's reading; no money path) | The new page `mechanics/divisions.mdx` sits in a folder the sync takes in whole. It describes a league that is not live (sign-up from 11 Jan 2027, round 1 on 25 Jan) with its sign-up, the entry paid up front "in one signature like any tournament entry" and the offers: a plan reading it could propose an entry the executor refuses | Left out on purpose with its reason, as the World Cup preview: the copy carries no sign-up, payment or offer of a season. The join and create rules refuse the format (`unsupportedFormat`; `parseAction` takes four formats for a create): a guard, unchanged. The other pages still say in short what a season changes for a team outside it |
+| BAN48-1 | low (no money lost: FoxLeague refused first) | From 25 Dec a card whose ban a match has served stays Suspended until 48 hours after the kickoff that gave it (`suspended_until`); FoxLeague's Fusion tab, `can-fuse` and the prepare refuse it. The agent read only `bans_pending`: the fuse rule passed such a card in the old fusion and in the one that mints, so the plan reached FoxLeague's refusal (a planned fusion lost; nothing signed, because both checks of FoxLeague run before the signature) | The card view reads `suspended_until` (`suspendedUntil`, a time still ahead) and the fuse rule refuses "#n is suspended until ...: a card inside the hours of its ban cannot be fused before then", before the prepare is asked |
+| BAN48-2 | low (rule 4) | A card whose `suspended_until` FoxLeague left out or served as no time read as free | Once a ban can carry a time (`ban_min_hours_live_from` passed; a moment that is no time counts as passed) a card without it is unknown (`disciplineUnread`): no match, entry or fusion acts on it blind. A value that is no time is unknown whenever the bans count. The executor's read of a card at auction takes the same view (a bid on it is refused as unread) |
+| BAN48-3 | low (the plan's view; ELO at stake) | The plan read a card inside its time as free: no mark on its squad or auction line, none in "Suspended in your 18"; the check of the agent's own tournaments counted it at the start, so a squad short of 11 there (a forfeit, the full K lost at every match) read "still fits". The "Cards and injuries" line named one match | The squad lines say "SUSPENDED-until <time> (ban served)" or "(and a ban to serve)", the auction lines "suspended until <time>"; "Suspended in your 18" names each time and what it does; the own tournament check counts a card out while its time is ahead at the start; the "Cards and injuries" line gives FoxLeague's hours with the kickoff they count from. The prompt is unchanged (byte-stable): its paragraph points to that line and its "misses its team's next tournament match" still holds |
+| BAN48-4 | low (wording) | "How it plays" said a ban costs the next tournament match only; the README did not say a ban lasts a time | Both give the rule in general words with an example (48 hours) and no date; both say that the agent never fuses a card still inside the time of its ban |
+| BAN48-5 | low (wording) | The maintainers' records named a ban of one match | `docs/ECONOMY-AND-RULES.md` (6a; 18a on the Divisions) and section 34 of `docs/FOXLEAGUE-INTEGRATION.md` name the 48 hours with the moment, FoxLeague's keys and that the agent reads them live |
+
+Stays open:
+- The Divisions: the agents' entry once FoxLeague's final rules are out (the owner's decision of 17 Dec 2026; about
+  4 Jan 2027). With it come the daily window (12:00 to 17:00 UTC while a season runs, when no other tournament match and
+  no 1v1 kicks off: the create rule and the starts the snapshot offers do not know it yet; how FoxLeague refuses a
+  create inside it cannot be read on its main yet), the pool factor (half the XP and half the ELO gain for a team
+  outside them) and a card's first division match of the game day outside both daily caps.
+- An open tournament of a format the agent does not know (a Divisions group, if FoxLeague lists one among the open
+  tournaments) is still listed in the snapshot like any other; the join refuses it before anything is paid.
+- The prompt's Cards and injuries paragraph says a ban costs the team's next tournament match; the 48 hours are in the
+  snapshot's line and the manual. Changing the prompt waits for a change that needs it (byte-stable for the cache).
+- The sign-in with a one-time code (the old text until 6 Jan 2027 14:00 UTC) and the signed message before a Champions
+  FoxLeague leave or Decline: another branch.
+- FoxLeague's chain read budgets (30 requests a wallet and 60 a client address a minute): several agents on one server
+  share one address; whether their reads reach 60 a minute was not measured.
+- Production was not read for this change. It reaches the server with the next deploy; the 48 hours count from Fri
+  25 Dec 2026 14:00 UTC.
 
 ## The release check before v1.1.2 (2026-12-20)
 
@@ -3774,7 +3810,7 @@ Stays open:
 - Reading `viewer_join_refusal` of the tournament detail as one more check before an entry is paid (an executor change;
   today the agent's own rules refuse the same cases first).
 - Climber's Max shop payment (2,000) was sized on the old booster price; it still covers the booster and the waivers up to
-  2,000. Whether to lower it is the owner's call.
+  2,000. Whether to lower it was the owner's call: the owner decided on 17 Dec 2026 that it stays 2,000.
 - The gas of FoxLeague's royalty move in passing (sync and auction listing, #844, behind an owner switch that is off) is
   a separate change.
 - Production was not read for this change. It reaches the server with the next deploy; the public pages say 1,000

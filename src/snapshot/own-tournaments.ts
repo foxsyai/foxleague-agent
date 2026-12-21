@@ -2,7 +2,7 @@
 // be up to 30 days ahead, and its squad and schedule checks ran only at the create. Each planning snapshot runs them
 // again on every open tournament the agent created itself and holds a seat in: the condition the squad has at its start
 // with the agent's other tournaments counted (joined since the create too: scheduleRefusal, the create's own test) and
-// how many of the 18 can play at its start (injured until after it, or suspended). One that no longer fits is said
+// how many of the 18 can play at its start (injured until after it, a ban to serve or a ban's time past its start). One that no longer fits is said
 // plainly, with until when the plan may leave it (FoxLeague: open and before its registration deadline, and not at
 // exactly its minimum once the leave lock is live, release/mainnet-1.0 729164194 tournaments.rs
 // `leave_breaks_the_minimum`) and what comes back (the entry; an organizer's deposit follows the tournament,
@@ -29,15 +29,17 @@ export function ownTournamentFit(s: AgentSnapshot, t: Tournament, now: Date): Ow
   const worn = scheduleRefusal(s, t, now)
   if (worn && /could not be read/.test(worn)) return { unknown: worn }
   if (worn) return { fits: false, why: worn }
-  // FoxLeague forfeits a match with fewer than 11 of the saved 18 available (an injured or a suspended card is out).
+  // FoxLeague forfeits a match with fewer than 11 of the saved 18 available (an injured or a suspended card is out: a ban
+  // to serve or a ban's time still ahead at the kickoff, FoxLeague #923).
   const at = new Date(start)
   const squad = [...s.team.lineup, ...s.team.substitutes].map(n => ({ n, p: s.players.find(p => p.nonce === n) }))
-  const out = squad.filter(({ p }) => !p || outInjured(p, at) || p.suspended)
+  const timeAhead = (p: { suspendedUntil: string | null }) => p.suspendedUntil !== null && Date.parse(p.suspendedUntil) > start
+  const out = squad.filter(({ p }) => !p || outInjured(p, at) || p.suspended || timeAhead(p))
   const available = squad.length - out.length
   if (available >= 11) return { fits: true }
   const unread = out.filter(({ p }) => p?.disciplineUnread)
   if (unread.length) return { unknown: `the injuries of ${unread.map(({ n }) => `#${n}`).join(', ')} could not be read` }
-  const named = out.slice(0, 8).map(({ n, p }) => (!p ? `#${n} not in the wallet` : p.injuredUntil && Date.parse(p.injuredUntil) > start ? `#${n} injured until ${p.injuredUntil.slice(0, 16)}` : `#${n} suspended`))
+  const named = out.slice(0, 8).map(({ n, p }) => (!p ? `#${n} not in the wallet` : p.injuredUntil && Date.parse(p.injuredUntil) > start ? `#${n} injured until ${p.injuredUntil.slice(0, 16)}` : timeAhead(p) ? `#${n} suspended until ${p.suspendedUntil!.slice(0, 16)}` : `#${n} suspended`))
   return { fits: false, why: `only ${available} of your 18 can play at its start (${named.join(', ')}${out.length > named.length ? ' and more' : ''}): FoxLeague forfeits a match with fewer than 11 (the full K lost)` }
 }
 

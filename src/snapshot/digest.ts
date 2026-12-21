@@ -1,6 +1,6 @@
 // Compact text rendering of a snapshot: for the CLI, Telegram and the strategist's prompt.
 
-import { cardBansLive, eloPairCapLive, fusionMode, leaveLockLive, levelsLive, organizerFeesLive, referralLive, shopDiscountLive } from '../foxleague/levels.ts'
+import { banTimeLive, cardBansLive, eloPairCapLive, fusionMode, leaveLockLive, levelsLive, organizerFeesLive, referralLive, shopDiscountLive } from '../foxleague/levels.ts'
 import { SMALLEST_ESTIMATE_MIN, ceilMinute, floorMinute, freeGaps, planLeadMs } from '../executor/slots.ts'
 import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
 import { calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
@@ -101,6 +101,16 @@ function statLine(p: PlayerView): string {
 }
 
 /**
+ * A card's ban as the plan reads it: a ban to serve (`word`: out of the team's next tournament match of more than 2
+ * teams) and, while it is ahead, the ban's time (out of every such match that kicks off before it; FoxLeague #923). A
+ * card with neither gives nothing.
+ */
+function suspension(p: Pick<PlayerView, 'suspended' | 'suspendedUntil'>, word: string): string {
+  if (p.suspendedUntil) return `${word}-until ${p.suspendedUntil.slice(0, 16)} (${p.suspended ? 'and a ban to serve' : 'ban served'})`
+  return p.suspended ? word : ''
+}
+
+/**
  * One card. With its rarity's match gate, the competitive matches read "played+credit of gate" and "at-gate" marks a
  * card that can be fused or listed. `perBan`: the yellow cards of a ban (FoxLeague's config), for the count toward one.
  */
@@ -111,7 +121,7 @@ export function playerLine(p: PlayerView, gate?: MatchGate, perBan?: number): st
     p.listed ? 'LISTED' : '',
     p.transferLockedUntil ? `locked-until ${p.transferLockedUntil.slice(0, 16)}` : '',
     p.injuredUntil ? `INJURED-until ${p.injuredUntil.slice(0, 16)}` : '',
-    p.suspended ? 'SUSPENDED' : '',
+    suspension(p, 'SUSPENDED'),
     p.banYellows > 0 ? `yellow ${p.banYellows}${typeof perBan === 'number' && perBan > 0 ? `/${perBan}` : ''}` : '',
     p.disciplineUnread ? 'injury-and-ban-unknown' : '',
     p.fusionReadyAt === 'unknown' ? 'fusion-cooldown-unknown' : p.fusionReadyAt ? `fusion-cooldown-until ${p.fusionReadyAt.slice(0, 16)}` : '',
@@ -318,14 +328,14 @@ const otherSplit = (s: AgentSnapshot, p: PrizeSplit | null | undefined) => {
  * What a card at auction brings with it (a sale keeps its yellow cards, its ban and its injury), from numbers and a
  * parsed time only. Once the bans are live a listing without them is said to be unknown, never clean.
  */
-function disciplineText(s: AgentSnapshot, l: { injured_until?: string | null; bans_pending?: number; ban_yellow_cards?: number }): string {
+function disciplineText(s: AgentSnapshot, l: { injured_until?: string | null; bans_pending?: number; ban_yellow_cards?: number; suspended_until?: string | null }): string {
   const now = new Date(s.takenAt)
-  const d = disciplineOf(l, now, cardBansLive(s.config, now))
+  const d = disciplineOf(l, now, cardBansLive(s.config, now), banTimeLive(s.config, now))
   if (d.disciplineUnread) return ' | injury and ban unknown'
   const per = s.config?.card_bans?.yellow_cards_per_ban
   const marks = [
     d.injuredUntil ? `INJURED until ${d.injuredUntil.slice(0, 16)}` : '',
-    d.suspended ? 'suspended' : '',
+    suspension(d, 'suspended').replace('suspended-until', 'suspended until'),
     d.banYellows > 0 ? `yellow ${d.banYellows}${typeof per === 'number' && per > 0 ? `/${per}` : ''}` : '',
   ].filter(Boolean)
   return marks.length ? ` | ${marks.join(', ')}` : ''
@@ -355,7 +365,16 @@ function levelLines(s: AgentSnapshot): string[] {
     const chance = full !== null && floor !== null ? `a foul the referee calls injures the player fouled at ${full} percent at condition 100, moving evenly to ${floor} percent at condition 30 and below` : 'the injury chance could not be read'
     const d = b.injury_days_out
     const days = Array.isArray(d) && d.length === 3 && d.every(n => typeof n === 'number' && Number.isFinite(n) && n > 0) ? `one injury in a match keeps a card out ${d[0]} days, two ${d[1]}, three or more ${d[2]}` : 'the days an injury keeps a card out could not be read'
-    out.push(`Cards and injuries: ${whenLive(cardBansLive(s.config, now), b.live_from)}: ${known(b.yellow_cards_per_ban)} yellow cards in tournaments of more than 2 teams = out of the team's next tournament match; an injured card plays no match until its injury ends; ${chance}; ${days}`)
+    // The ban's time (FoxLeague #923): a ban made by a match that kicks off from the moment lasts at least the hours from
+    // that kickoff. No moment and no hours (an older backend) or the rule off: one match, as before.
+    const hours: unknown = b.ban_min_hours
+    const from: unknown = b.ban_min_hours_live_from
+    const timed = (from === undefined && hours === undefined) || from === null || hours === 0
+      ? ''
+      : typeof hours === 'number' && Number.isInteger(hours) && hours > 0 && typeof from === 'string' && Number.isFinite(Date.parse(from))
+        ? `; a ban made by a match that kicks off from ${when(from)} also lasts at least ${hours} hours from that kickoff: the card misses every such match that kicks off before then (one exactly ${hours} hours later is played)`
+        : '; how long a ban lasts at least could not be read'
+    out.push(`Cards and injuries: ${whenLive(cardBansLive(s.config, now), b.live_from)}: ${known(b.yellow_cards_per_ban)} yellow cards in tournaments of more than 2 teams = out of the team's next tournament match${timed}; an injured card plays no match until its injury ends; ${chance}; ${days}`)
   }
   // FoxLeague's fusion switch (fusion_mint): which fusion runs now and when it changes. The executor reads the same.
   if (s.config) {
@@ -493,8 +512,11 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     // FoxLeague sells no Shop item for a card in an auction (#752) and the executor refuses one (SYNC-2).
     const inAuction = s.players.filter(p => p.listed)
     if (inAuction.length) out.push(`In an auction (LISTED): ${inAuction.map(p => `#${known(p.nonce)}`).join(', ')}: FoxLeague sells no Condition Recovery, Reduce Cooldown, Medicine or Fusion Match Waiver for a card in an auction and trains none until the auction ends; leave ${inAuction.length === 1 ? 'it' : 'them'} out of every purchase`)
-    const banned = s.players.filter(p => p.suspended && p.role !== 'reserve')
-    if (banned.length) out.push(`Suspended in your 18: ${banned.map(p => `#${known(p.nonce)}`).join(', ')}: out of your next tournament match of more than 2 teams (a 1v1 or a ranked game never serves a ban and still takes the card)`)
+    const banned = s.players.filter(p => (p.suspended || p.suspendedUntil) && p.role !== 'reserve')
+    const cards = banned.map(p => `#${known(p.nonce)}${p.suspendedUntil ? ` until ${p.suspendedUntil.slice(0, 16)} (${p.suspended ? 'and a ban to serve' : 'ban served'})` : ''}`).join(', ')
+    // A ban's time (FoxLeague #923) keeps the card out of more than one match: said only when a card of the 18 has one.
+    if (banned.some(p => p.suspendedUntil)) out.push(`Suspended in your 18: ${cards}: a ban to serve keeps a card out of your next tournament match of more than 2 teams; its time keeps it out of every such match that kicks off before then (one exactly then is played); a 1v1 or a ranked game never serves a ban and still takes the card`)
+    else if (banned.length) out.push(`Suspended in your 18: ${cards}: out of your next tournament match of more than 2 teams (a 1v1 or a ranked game never serves a ban and still takes the card)`)
   }
 
   const fr = s.formationRecord

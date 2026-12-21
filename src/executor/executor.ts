@@ -13,7 +13,7 @@ import { BroadcastRefused, HALT_REREAD_MS, METACHAIN, chainHalt, chainHaltCheck,
 import { quoteEgldForFoxsy } from '../chain/xexchange.ts'
 import { ApiRefusal, rivalStrength, type FoxLeague } from '../foxleague/api.ts'
 import type { FusionPrepared, Tournament, TournamentDetail } from '../foxleague/types.ts'
-import { cardBansLive, fusionMode, levelsLive, organizerFeesLive } from '../foxleague/levels.ts'
+import { banTimeLive, cardBansLive, fusionMode, levelsLive, organizerFeesLive } from '../foxleague/levels.ts'
 import { disciplineOf, transferLockEnd, type AgentSnapshot } from '../snapshot/snapshot.ts'
 import { CALENDAR_WINDOW_DAYS } from '../snapshot/calendar.ts'
 import type { AgentRow, Store } from '../store/db.ts'
@@ -650,7 +650,7 @@ export class Executor {
         const until = transferLockEnd(at, hours, snap.config)
         if (until && Number.isNaN(until.getTime())) throw new Error('transfer time unreadable')
         // The card's injury, read as the snapshot reads its own cards: a sale keeps it.
-        const view = disciplineOf(c, now, cardBansLive(snap.config, now))
+        const view = disciplineOf(c, now, cardBansLive(snap.config, now), banTimeLive(snap.config, now))
         market.cardLock = { until, injuredUntil: view.injuredUntil ? new Date(view.injuredUntil) : null, ...(view.disciplineUnread ? { injuryUnread: true } : {}) }
         if (typeof c.rarity === 'string') market.cardRarity = c.rarity
       } catch {

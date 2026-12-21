@@ -1945,6 +1945,9 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (c.disciplineUnread) return refuse(`#${c.nonce}'s injury could not be read: not fusing blind`)
         if (c.injuredUntil) return refuse(`#${c.nonce} is injured until ${c.injuredUntil}: an injured card cannot be fused`)
         if (c.suspended) return refuse(`#${c.nonce} is suspended (a yellow card ban to serve): a suspended card cannot be fused`)
+        // A ban lasts at least 48 hours from the kickoff that gave it (FoxLeague #923): the card stays Suspended until then
+        // and FoxLeague's Fusion tab, pre-check and prepare refuse it, the ban served or not (BAN48-1).
+        if (c.suspendedUntil) return refuse(`#${c.nonce} is suspended until ${c.suspendedUntil}: a card inside the hours of its ban cannot be fused before then`)
         if (inSquad(s, c.nonce)) return refuse(`#${c.nonce} is in the lineup or on the bench: set a squad without it first`)
         if (c.dirty && !mint) return refuse(`#${c.nonce} has unsynced stats: sync first (the contract reads the on-chain match count)`)
         if (c.competitiveMatches < g.floor) return refuse(`#${c.nonce} has played ${c.competitiveMatches} competitive matches; ${aRarity(rarity)} must really play ${g.floor} of its ${g.gate}`)

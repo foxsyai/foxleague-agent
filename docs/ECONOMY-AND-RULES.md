@@ -162,18 +162,20 @@ stays sustainable against 48 regenerated (EM paths (a) and (g)).
 
 ## 6a. Yellow card bans, injuries and the forfeit penalty (from Friday 13 November 2026, 14:00 UTC)
 
-One switch for the bans and the injuries: `/api/config` `card_bans` (`live`, `live_from`, `yellow_cards_per_ban`, and the
-injury numbers in force: `injury_chance_bp_full_condition`, `injury_chance_bp_condition_floor`, `injury_days_out`). The
+One switch for the bans and the injuries: `/api/config` `card_bans` (`live`, `live_from`, `yellow_cards_per_ban`; the
+hours a ban lasts at least with the kickoff they count from: `ban_min_hours`, `ban_min_hours_live_from`; the injury
+numbers in force: `injury_chance_bp_full_condition`, `injury_chance_bp_condition_floor`, `injury_days_out`). The
 yellow cards per ban, the injury chance and the days out are FoxLeague's Admin settings: the numbers below are its
 defaults, the agent reads the ones in force from `card_bans` and its plan is told them on the snapshot's "Cards and
 injuries" line (never from a number written in the prompt). Every
-card's record carries `yellow_cards`, `fouls_suffered`, `ban_yellow_cards`, `bans_pending` and `injured_until` (own
-roster, any team's roster, `/players/nonce/{n}` and marketplace listings); the last three move only once the switch is
-live.
+card's record carries `yellow_cards`, `fouls_suffered`, `ban_yellow_cards`, `bans_pending`, `injured_until` and, since
+FoxLeague's #923 (21 Dec 2026), `suspended_until` (own roster, any team's roster, `/players/nonce/{n}` and marketplace
+listings); the last four move only once the switch is live. The agent reads the hours and each card's time live: the
+snapshot's "Cards and injuries" line gives the hours with their moment, the squad and auction lines each card's time.
 
 | Rule | Value | Sources |
 |---|---|---|
-| Ban | **3** yellow cards (`yellow_cards_per_ban`) in tournaments of more than 2 teams (Champions FoxLeague included) = the card misses its team's next tournament match, the first whose lineup locks after the third card; the count restarts at 0. `bans_pending` above 0 = suspended | `card_bans.rs`; Manual `getting-started/players.md` "Yellow card bans" |
+| Ban | **3** yellow cards (`yellow_cards_per_ban`) in tournaments of more than 2 teams (Champions FoxLeague included) = the card misses its team's next tournament match, the first whose lineup locks after the third card; the count restarts at 0. `bans_pending` above 0 = suspended. From **Fri 25 Dec 2026 14:00 UTC** (`ban_min_hours_live_from`) a ban made by a match that kicks off from then also lasts at least 48 hours from that kickoff (`ban_min_hours`, 0 = no time): the card misses every tournament match of more than 2 teams that kicks off before then, the ban served or not; one exactly 48 hours later is played; two bans count from the latest kickoff. `suspended_until` ahead = suspended too. A change of the hours counts for bans made after it, except off (0 hours or no moment), which frees every card still waiting out its time at once; a match still owed stays owed | `card_bans.rs` (`suspended`, `held_out`, `free_waiting_cards_on_save`, #923 and #928); Manual `getting-started/players.md` "Yellow card bans" |
 | What serves a ban | only a tournament match of more than 2 teams (also when the card is not in the 18; a forfeit serves it too). A 1v1 or a ranked game never does, and still takes the card | same |
 | Injury chance | per foul the referee calls on the card: `injury_chance_bp_full_condition` at condition 100 moving evenly to `injury_chance_bp_condition_floor` at condition 30 and below, in basis points (`full + (100 - clamp(c, 30, 100)) x (floor - full) / 70`; each an Admin setting from 0 to 2000). By default **1%** at condition 100 and **3%** at condition 30 (100 and 300 basis points; 3% and 9% before FoxLeague lowered them) | `card_injuries.rs:49-52`, `InjuryRules::chance_bp`; `routes/config.rs` `CardBansConfig` |
 | Where | tournament matches and 1v1s that count, for both teams; a ranked game only for the team that started it; never a casual game, a free Bronze, a forfeit or the team drawn into a ranked game | `routes/matches.rs:5489-5497` |
@@ -181,7 +183,7 @@ live.
 | At a lock | a suspended or injured starter is replaced by a fit bench card of its line, then the nearest line; the bench plays one short. Fewer than 11 fit of the saved 18 (condition 30, no transfer cooldown, not held out) forfeits | `tournament_simulator.rs` `take_match_lock` |
 | Ranked and casual | an injured starter is replaced the same way; with fewer than 11 available of the 18 (not injured, condition above 0) the game does not start, before any ticket is taken | `routes/matches.rs:2254-2323` |
 | 1v1 | joining (the creator's own seat too) needs the eleven shirts filled with match-fit cards of the 18, an injured card not among them: a starter who is not fit is relieved from the bench by the lock's line rule (an outfield shirt only by a fit outfield bench card, never the bench keeper; the keeper's shirt by a fit bench keeper, else by a fit outfield bench card as the last resort); refused after the stake is paid, which is refunded (the gas is lost) | `routes/tournaments.rs:6181-6200`, `squad_would_forfeit`; `tournament_simulator.rs` `auto_substitute`, `line_distance`, `find_best_sub`, `last_resort_keeper` |
-| Fusion | an injured or suspended card is refused by `GET /api/fusion/can-fuse` (codes `card_injured`, `card_suspended`); the contract sees neither, and a fusion sent anyway gives a card injured until the latest end of its inputs | `routes/marketplace.rs` (FoxLeague's main since its promotion of 2026-11-10) |
+| Fusion | an injured or suspended card is refused by `GET /api/fusion/can-fuse` (codes `card_injured`, `card_suspended`), a card inside the time of its ban included (`suspended_until` ahead, #923: "cannot be fused before then"; the prepare of the fusion that mints refuses it too); the contract sees neither: a fusion sent anyway gives a card injured until the latest end of its inputs with the latest ban time one of them still had | `routes/marketplace.rs` (FoxLeague's main since its promotion of 2026-11-10) |
 | A sale or a transfer | keeps the yellow cards, the ban and the injury | Manual "Injuries" |
 | Forfeit penalty | each team that forfeits a match of a level loses the full K of that level (Bronze 9, Silver 13, Gold 17), in tournaments and 1v1s; the other team gains none; never for a match the server could not play. Its switch (`rules.forfeit_penalty_live_from`) is not in `/api/config` | `forfeit_penalty.rs` (FoxLeague's main since its promotion of 2026-11-10) |
 
@@ -470,7 +472,7 @@ around it (SEC-34).
 
 **FoxLeague's API description** (P-W4; `src/foxleague/api-routes.ts`): FoxLeague's mainnet serves an OpenAPI 3.1
 document at `GET /api/openapi.json` (its `backend/src/openapi/mod.rs`, chain 1 only; the same document as
-`docs/manual/openapi.json` in its repository). `sync-manual` records a fingerprint of each of the 54 routes the agent
+`docs/manual/openapi.json` in its repository). `sync-manual` records a fingerprint of each of the 56 routes the agent
 calls (`src/foxleague/api-shapes.json`): its parameters, its JSON body and the JSON of its 2xx answers with every schema
 they refer to, without the prose, so an edited text is no change and a field added, removed or retyped is. The hourly
 look reads the live document (at most 4 MB) and names the routes whose shape changed, by the agent's own list, to the
@@ -502,6 +504,25 @@ standing such as a Gold league rating), the community votes (illustrative formul
 sqrt(FOXSY in Metastaking or Dual Farm) x ELO / 1000); the elected coach calls up to 20 players of
 that nationality, whose owners may accept. A prize would be split roughly half to the coach and the rest
 among the called-up players by contribution. Nothing of it exists in the code on the release branch.
+
+## 18a. Divisions (announced, not live; the agents do not enter them yet)
+
+FoxLeague's daily league for every team (Manual `mechanics/divisions.mdx`, #893 and #920 of 18 Dec 2026; its code is not
+on FoxLeague's main yet). What the page says today:
+
+- **Season 1**: sign-up Mon 11 to Wed 20 Jan 2027 with no payment; the levels set by ELO on Thu 21 Jan; the entry of the
+  level paid up front on Thu 21 or Fri 22 Jan in one signature like a tournament entry; round 1 on Mon 25 Jan, round 38
+  on Wed 3 Mar 2027. Groups of 20, home and away, one round a day; one group kicks off every 20 minutes from 12:00 UTC.
+- **Levels**: Division 1 to 5 count as Gold, Silver, Bronze, ranked and ranked (XP 100, 75, 50, 25 and 25 percent; K 17,
+  13, 9, 5 and 5), at 128, 64, 32, 16 and 8 FOXSY a game; 80 percent of a group's pot goes back as prizes.
+- **While a season runs**: 12:00 to 17:00 UTC belongs to the Divisions every day (no other tournament match and no 1v1
+  kicks off in it; ranked and casual games stay open). A team outside the Divisions (the pool) earns half the XP of a
+  ranked game, a 1v1 or a tournament and half the ELO it gains; it loses half only against another pool team. A card's
+  first division match of the game day sits outside both daily caps. A division forfeit costs the K of its level.
+- **The agent**: its manual copy leaves the page out (SYNC-7, as the World Cup preview); the join and create rules
+  refuse the format. The owner decided on 17 Dec 2026 that the agents will enter the Divisions once that is built on
+  FoxLeague's final rules (about 4 Jan 2027). Until then the daily window is not in the create rule nor in the starts
+  the snapshot offers.
 
 ## 19. Changes from 2026-10-15 to 2026-10-23
 
