@@ -328,7 +328,10 @@ share one sign-in. A wallet's failed sign-in is not asked again for 20 seconds (
 time get its refusal without asking FoxLeague. The 429 of the code route counts the whole machine, so it holds every
 wallet until its `Retry-After`, held to a minute (R135A-1). Every failure of the sign-in is a refusal that says the call
 needing the session was not sent (`NotSent`, R135A-2): a Play is no start, a create after its organizer payment did not
-happen and a confirm after a payment is asked again with the same hash.
+happen (one whose earlier ask got no answer may exist all the same) and a confirm after a payment is asked again with
+the same hash. It is never read as FoxLeague's answer about that call: its words settle no payment, the own team stays
+unread and a name unchecked. An answer that is not FoxLeague's envelope gives only its HTTP status, never its text
+(R135C-1).
 
 **A headless client does exactly the same** with its own key: no browser, captcha or origin check is
 involved (CORS binds browsers only). The first successful verify creates the user row
