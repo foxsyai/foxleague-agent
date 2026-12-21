@@ -17,7 +17,7 @@ import { join } from 'node:path'
 /** Every route api.ts calls, as FoxLeague's API description names it (method, then path with its parameters). */
 export const API_ROUTES = [
   'POST /api/auth/verify',
-  // FoxLeague #931 (21 Dec 2026): the one-time code of a sign-in, and of the Champions FoxLeague leave the agent signs.
+  // FoxLeague #931 (21 Dec 2026): the one-time codes of a sign-in and of the Champions FoxLeague leave the agent signs.
   'POST /api/auth/challenge',
   'POST /api/auth/action-challenge',
   'GET /api/config',
