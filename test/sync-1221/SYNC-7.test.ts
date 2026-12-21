@@ -19,10 +19,16 @@
 //   BAN48-3  the plan read a card inside its time as free: no mark on its squad line or at auction, none in "Suspended in
 //            your 18", the own tournament check counted it at the start and the Cards and injuries line named one match
 //            only. Each now gives the time; the line gives FoxLeague's hours and the kickoff they count from.
+//   BAN48-4  the public page "How it plays" said a ban costs the next tournament match only and the README did not say a
+//            ban lasts a time; both now give the rule in general words with an example (no date) and that the agent
+//            never fuses a card still inside the time of its ban.
+//   BAN48-5  the maintainers' records name the 48 hours with the moment they count from, FoxLeague's keys and that the
+//            agent reads the hours and each card's time live.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { API_RECORD_FILE } from '../../src/foxleague/api-routes.ts'
 import { MANUAL_FILE, RECORD_FILE } from '../../src/strategist/manual-watch.ts'
 import { LEFT_OUT, undecidedPages } from '../../src/strategist/manual.ts'
@@ -33,6 +39,8 @@ import { renderDigest } from '../../src/snapshot/digest.ts'
 import { disciplineOf, playerView, type AgentSnapshot } from '../../src/snapshot/snapshot.ts'
 import { TEST_SETTINGS, card, snapshot, tournament } from '../fixtures.ts'
 
+const REPO = resolve(import.meta.dirname, '..', '..')
+const read = (f: string): string => readFileSync(join(REPO, f), 'utf8').replace(/\s+/g, ' ')
 const ctx = (more: Partial<RulesContext> = {}): RulesContext => ({ settings: { ...TEST_SETTINGS }, now: new Date(), ...more })
 const why = (a: unknown, more: Partial<RulesContext> = {}, s = snapshot()): string => {
   const v = checkAction(a as never, s, ctx(more))
@@ -181,4 +189,31 @@ test('BAN48-3 the plan reads a card inside its time as suspended until then, the
   const later = withOwn()
   for (const p of later.s.players.slice(0, 8)) p.suspendedUntil = iso(later.start - H)
   assert.match(ownLine(later.s), /still fits your squad and schedule/)
+})
+
+// ---- BAN48-4 ----
+
+test('BAN48-4 the public pages say a ban also lasts a time (an example, no date) and that the agent never fuses a card inside it', () => {
+  const page = read('site/src/content/docs/play/how-it-plays.md')
+  assert.match(page, /misses your team's next tournament match and every other one that kicks off within a set time of the match that gave the ban \(for example 48 hours\)/)
+  assert.match(page, /The agent sees each card's yellow cards, ban with the time it lasts and injury/)
+  assert.match(page, /It never fuses an injured or suspended card, one still inside the time of its ban included\./)
+  const readme = read('README.md')
+  assert.match(readme, /\*\*Yellow cards and injuries:\*\* sees each card's ban with the time it lasts and its injury/)
+  for (const [where, text] of [['how-it-plays.md', page], ['README.md', readme]] as const) {
+    assert.doesNotMatch(text, /25 Dec|December 2026/, `${where} gives no date of FoxLeague's switch`)
+  }
+})
+
+// ---- BAN48-5 ----
+
+test('BAN48-5 the maintainers\' records name the 48 hours with the moment, FoxLeague\'s keys and that the agent reads them live', () => {
+  for (const f of ['docs/ECONOMY-AND-RULES.md', 'docs/FOXLEAGUE-INTEGRATION.md']) {
+    const text = read(f)
+    assert.match(text, /at least 48 hours from (?:that|the) kickoff/, `${f} names the 48 hours`)
+    assert.match(text, /Fri(?:day)? 25 Dec(?:ember)? 2026,? 14:00 UTC/, `${f} names the moment`)
+    assert.match(text, /`?ban_min_hours`?/, `${f} names FoxLeague's key`)
+    assert.match(text, /`?suspended_until`?/, `${f} names the card's time`)
+    assert.match(text, /reads the hours and each card's time live/, `${f} says the agent reads them live`)
+  }
 })
