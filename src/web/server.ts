@@ -347,7 +347,8 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   const tellProof = (what: string): void => {
     if (proofTold) return
     proofTold = true
-    console.warn(
+    // To the log and to the owner's Telegram: the log alone reaches no owner (review of SEC-44).
+    service.notify(
       `web UI: ${what} every visitor counts as one address, and a stranger's wrong passwords hold back each browser that has not signed in here before. ` +
         `To set the proof up, as root: run deploy/bootstrap.sh if ${proofFile} is missing, write "include ${proofFile};" in each location of your nginx file that has proxy_pass, reload nginx and restart this service (docs/SERVER.md, Dashboard behind nginx).`,
     )
@@ -356,18 +357,20 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   /**
    * The peer's address. X-Real-IP is honoured only behind our own proxy: WEB_UI_TRUST_PROXY=1, the request coming from
    * this machine and the proof only nginx can send with it (nginx on a server sets the address from $remote_addr).
-   * Anyone else writes the header as they like, another process of this machine included, so the socket address is used
-   * and a forged header cannot dodge the per-address login lockout (SEC-44).
+   * Anyone else writes the header as they like, another process of this machine included, so a forged one cannot dodge
+   * the per-address login lockout. Such a process also picks the address it connects from (all of 127.0.0.0/8 and the
+   * machine's own ones reach a loopback port), so behind the proxy everything local without the proof is one client (SEC-44).
    */
   const clientIp = (req: IncomingMessage): string => {
     const socket = req.socket.remoteAddress || '?'
-    const loopback = socket === '127.0.0.1' || socket === '::1' || socket === '::ffff:127.0.0.1'
+    const local = [socket, req.socket.localAddress ?? ''].some(a => a === '::1' || /^(?:::ffff:)?127\./.test(a))
+    if (process.env.WEB_UI_TRUST_PROXY !== '1' || !local) return socket
     const real = req.headers['x-real-ip']
-    if (process.env.WEB_UI_TRUST_PROXY !== '1' || !loopback || typeof real !== 'string' || !real.trim()) return socket
+    if (typeof real !== 'string' || !real.trim()) return '127.0.0.1'
     const sent = req.headers['x-foxagent-proxy']
     if (proof && typeof sent === 'string' && safeEqual(sent, proof)) return real.trim()
     tellProof("a request with X-Real-IP came without nginx's proof and counts as this machine's own address. Either another program of this machine wrote it, or your nginx does not send the proof yet, and then")
-    return socket
+    return '127.0.0.1'
   }
   const secureCookie = process.env.WEB_UI_INSECURE_COOKIE !== '1'
   const cookieFlags = `HttpOnly; SameSite=Lax; Path=/${secureCookie ? '; Secure' : ''}`

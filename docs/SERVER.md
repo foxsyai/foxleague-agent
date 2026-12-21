@@ -83,8 +83,8 @@ counts per session, the same way.
 Other programs on the server can reach port 8870 without nginx and write any address in `X-Real-IP`. So nginx proves that
 a request came through it: each location of the template includes `/etc/foxleague-agent/nginx-proxy.conf`, one line that
 sets a secret header, which `deploy/bootstrap.sh` made. nginx puts its own value in the place of one a visitor sends. A
-request without the proof counts as the server's own address, whatever `X-Real-IP` says, so all local programs together
-have the 5 tries of one address. Never copy that line into the nginx file itself, which every user of the server can read.
+request without the proof counts as the server's own address, whatever `X-Real-IP` says and whichever address of the
+server it comes from, so all local programs together have the 5 tries of one address. Never copy that line into the nginx file itself, which every user of the server can read.
 
 A server set up from an older template has no proof yet. It keeps working after an update, but all visitors then share one
 count: a stranger's 5 wrong passwords hold back every browser that has not signed in since the update. The log says so

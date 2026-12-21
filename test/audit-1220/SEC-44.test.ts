@@ -4,10 +4,13 @@
 
 import assert from 'node:assert/strict'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { REPO, sh, tmp } from '../audit-1111/install-helpers.ts'
 import { raw, webService } from '../audit-1116/web-helpers.ts'
+import { Service } from '../../src/service.ts'
 import { PROOF, behindNginx, noProxy, viaNginx } from './proxy-proof.ts'
 
 const OWNER = '198.51.100.9'
@@ -114,6 +117,29 @@ test('SEC-44: a program of the server that writes a new X-Real-IP on each reques
     // The visitors of nginx do not wait for it, and still count by their own address.
     for (let i = 0; i < 5; i++) assert.equal((await direct(w.port, { ...viaNginx, 'x-real-ip': '198.51.100.77' })).status, 401)
     assert.equal((await direct(w.port, { ...viaNginx, 'x-real-ip': '198.51.100.77' }, w.password)).status, 429)
+    assert.equal((await direct(w.port, { ...viaNginx, 'x-real-ip': OWNER }, w.password)).status, 303)
+  } finally {
+    w.close()
+  }
+})
+
+// Any program can connect from 127.0.0.2, 127.0.0.3 and so on, or from another address of the server, without a header.
+test('SEC-44: a program of the server that connects from a new address of its own each time has 5 guesses in all', { skip: process.platform !== 'linux' && 'only Linux answers on the whole of 127.0.0.0/8' }, async () => {
+  const w = await webService()
+  const from = (localAddress: string, headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
+    const body = 'username=admin&password=a-wrong-guess'
+    const req = request({ host: '127.0.0.1', port: w.port, localAddress, method: 'POST', path: '/login', agent: false, headers: { ...form, 'content-length': String(body.length), ...headers } }, res => {
+      res.resume()
+      res.on('end', () => resolve(res.statusCode!))
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+  try {
+    const own = Object.values(networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a!.address)
+    const statuses: number[] = []
+    for (const [i, address] of [...Array.from({ length: 24 }, (_, n) => `127.0.${n}.2`), ...own].entries()) statuses.push(await from(address, i % 2 ? { 'x-real-ip': `203.0.113.${i}` } : {}))
+    assert.equal(statuses.filter(s => s === 401).length, 5, `statuses: ${statuses.join(',')}`)
     assert.equal((await direct(w.port, { ...viaNginx, 'x-real-ip': OWNER }, w.password)).status, 303)
   } finally {
     w.close()
@@ -253,4 +279,30 @@ test('SEC-44: the nginx template gives the proof in every location that reaches 
   assert.equal(toApp.length, 2)
   for (const block of toApp) assert.match(block, /^\s*include \/etc\/foxleague-agent\/nginx-proxy\.conf;$/m)
   assert.doesNotMatch(conf, /X-Foxagent-Proxy\s+"?[0-9a-f]{16}/i)
+})
+
+// Review of SEC-44 (Fable, 2026-12-21): the log alone reaches no owner. A server whose nginx has no proof yet tells the
+// owner on Telegram too, once, and the proof never appears in what is sent.
+test('SEC-44: a server whose nginx has no proof yet says so on Telegram as well, once, without the proof', async () => {
+  const told: string[] = []
+  const real = Service.prototype.notify
+  Service.prototype.notify = function (text: string) { told.push(text) }
+  behindNginx(null)
+  try {
+    await logged(async () => {
+      const w = await webService()
+      try {
+        for (let i = 0; i < 3; i++) await direct(w.port, { 'x-real-ip': `203.0.113.${i}` })
+      } finally {
+        w.close()
+      }
+    })
+  } finally {
+    Service.prototype.notify = real
+    behindNginx()
+  }
+  const proofNews = told.filter(t => /nginx/.test(t))
+  assert.equal(proofNews.length, 1, `told: ${told.join(' | ')}`)
+  assert.match(proofNews[0]!, /X-Real-IP is not believed/)
+  assert.doesNotMatch(proofNews[0]!, new RegExp(PROOF))
 })
