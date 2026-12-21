@@ -57,7 +57,7 @@ test('SYNC6-1 the agents\' manual keeps FoxLeague\'s wording of 17 Dec; every pa
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')
   assert.ok(record.config.includes('wallet_tx_match_mode'), 'the settings record knows FoxLeague\'s new key, so the hourly check does not name it as new')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(Object.keys(shapes.routes).length, 54)
+  assert.equal(Object.keys(shapes.routes).length, 56, 'with the two code routes of FoxLeague #931 (SIGNIN-1 and CHAMP-LEAVE-SIG)')
 })
 
 // ---- SYNC6-2 and R127A-1 ----
