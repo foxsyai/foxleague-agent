@@ -320,11 +320,15 @@ only when `/api/auth/challenge` answers 404 (a backend older than the change).
 
 **What the agent does** (`login` in `src/foxleague/api.ts`, SIGNIN-1). It asks a code and signs its `message` only when
 that is exactly the text above for the site of its own `FOXLEAGUE_URL` (the same rule as `site_of`; `foxleague.ai` for
-the default address), its chain `1` and the answer's own code, on one line of plain ASCII; anything else is refused,
-nothing is signed and the next call asks again. The issue time is FoxLeague's own: the local clock refuses nothing.
-Only a FoxLeague without the route (HTTP 404) gets the old text, only before 2027-01-06 14:00 UTC; any other failure
-of the code route (a refusal, the 429 of its budget, an error, no answer) has no fallback. A session is used for 12 hours
-and calls made together share one sign-in.
+the default address), its chain `1` and the answer's own code, on one line of plain ASCII; anything else is refused
+and nothing is signed. The issue time is FoxLeague's own: the local clock refuses nothing. Only a FoxLeague without the
+route (HTTP 404) gets the old text, only before 2027-01-06 14:00 UTC; any other failure of the code route (a refusal,
+the 429 of its budget, an error, no answer) has no fallback. A session is used for 12 hours and calls made together
+share one sign-in. A wallet's failed sign-in is not asked again for 20 seconds (`SIGN_IN_PAUSE_MS`): the calls in that
+time get its refusal without asking FoxLeague. The 429 of the code route counts the whole machine, so it holds every
+wallet until its `Retry-After`, held to a minute (R135A-1). Every failure of the sign-in is a refusal that says the call
+needing the session was not sent (`NotSent`, R135A-2): a Play is no start, a create after its organizer payment did not
+happen and a confirm after a payment is asked again with the same hash.
 
 **A headless client does exactly the same** with its own key: no browser, captcha or origin check is
 involved (CORS binds browsers only). The first successful verify creates the user row
@@ -1325,7 +1329,9 @@ tells a Champions seat by the tournament's `format` (`league_knockout`, read fre
 `snapshot_at` for that format and refuses it for every other), never by its title. Only the owner leaves one (LK-ALL);
 for that leave the agent asks the code of exactly that tournament, signs the text only when it is exactly that leave
 for its site, its chain and the code (CHAMP-LEAVE-SIG) and checks for a stop right before the signature, as before a
-payment.
+payment. A failure before the leave is sent (the id, the sign-in, the code, the text) is a refusal that says nothing was
+sent; once the leave is sent a lost answer stays a lost answer (R135A-2). The dry run names the code asked, the wallet's
+signature of FoxLeague's text for the leave and the leave sent with both (R135A-3).
 
 The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
 alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
