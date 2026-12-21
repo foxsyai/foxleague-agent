@@ -6,6 +6,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ADDR, STRANGER, encodeAuction, liveWallet, setup, snapshot, withLive } from '../fixtures.ts'
+
+// The players contract marks the shopPay hash refunded (getShopPaymentSettled answers 2): since SEC-16 the proof a
+// refund needs before the payment stops counting. FoxLeague's automatic refund writes it (refundFromTreasury with the hash).
+const REFUNDED_ON_CHAIN = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? ['Ag=='] : [])
 import { wholeToAtomic } from '../../src/util/encoding.ts'
 import { creditRefunds } from '../../src/executor/refunds.ts'
 import { retryPendingPayments } from '../../src/executor/pending.ts'
@@ -50,7 +54,7 @@ test('a shop payment whose broadcast got no answer, later refunded by FoxLeague,
     assert.equal(before.length, 1)
     // The payment did land; FoxLeague cannot use it (the weekly pack quota) and refunds it.
     const said: string[] = []
-    await retryPendingPayments({ store: m.store, fox: { shopConfirm: async () => { throw new ApiRefusal('You already bought 2 Common packs in the last 7 days. Your payment is being refunded automatically.') }, joinTournament: async () => ({ participant_id: 1 }) } as never, notify: t => said.push(t) }, 0, liveWallet)
+    await retryPendingPayments({ store: m.store, fox: { shopConfirm: async () => { throw new ApiRefusal('You already bought 2 Common packs in the last 7 days. Your payment is being refunded automatically.') }, joinTournament: async () => ({ participant_id: 1 }) } as never, notify: t => said.push(t), chain: { query: REFUNDED_ON_CHAIN } as never }, 0, liveWallet)
     assert.equal(m.store.pending(0).length, 0, 'the answer is final')
     assert.equal(m.store.openSpend(0, 'shop:', false).length, 0, `FoxLeague returned the 2,500 FOXSY, so they stop counting (the row holds tx hash ${before[0]!.txHash}, the pending row ${held[0]!.hash})`)
   })

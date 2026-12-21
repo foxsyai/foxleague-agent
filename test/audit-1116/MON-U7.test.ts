@@ -14,6 +14,10 @@ import { parseAction } from '../../src/executor/actions.ts'
 import { ApiRefusal } from '../../src/foxleague/api.ts'
 import { setup, snapshot, tournament, liveWallet, withLive } from '../fixtures.ts'
 
+// The players contract marks the shopPay hash refunded (getShopPaymentSettled answers 2): since SEC-16 the proof a
+// refund needs before the payment stops counting. FoxLeague's automatic refund writes it (refundFromTreasury with the hash).
+const REFUNDED_ON_CHAIN = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? ['Ag=='] : [])
+
 const LIVE_FEES = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
 const OWED = { owed: true, games: 6, private_fee_foxsy: 0, deposit_foxsy: 150, total_foxsy: 150, grace_minutes: 60, no_free_cancel: false }
 const CUP = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 30 })
@@ -26,7 +30,7 @@ async function createRefusedWith(refusal: string) {
   }
   const m = setup({
     fox: { organizerFeeQuote: async () => OWED, createTournament, tournament: async () => tournament(55), joinTournament: async () => assert.fail('nothing is created, no seat is paid') },
-    chain: { send: async () => 'hashO' },
+    chain: { send: async () => 'hashO', query: REFUNDED_ON_CHAIN },
   })
   const s = snapshot()
   s.config!.organizer_fees = LIVE_FEES

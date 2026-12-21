@@ -9,6 +9,10 @@ import { join } from 'node:path'
 import { Mnemonic, Transaction, TransactionComputer } from '@multiversx/sdk-core'
 import type { Config } from '../src/config.ts'
 import { ADDR, OTHER, STRANGER, card, dryWallet, encodeAuction, liveWallet, setup, snapshot, tournament, withLive } from './fixtures.ts'
+
+// The players contract marks the shopPay hash refunded (getShopPaymentSettled answers 2): since SEC-16 the proof a
+// refund needs before the payment stops counting. FoxLeague's automatic refund writes it (refundFromTreasury with the hash).
+const REFUNDED_ON_CHAIN = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? ['Ag=='] : [])
 import { numberToHex, wholeToAtomic } from '../src/util/encoding.ts'
 import { Chain } from '../src/chain/gateway.ts'
 import { ApiRefusal } from '../src/foxleague/api.ts'
@@ -309,7 +313,7 @@ test('A10 control: a broadcast without an answer (transport error, or a gateway 
 // ---- A9: a shop payment FoxLeague refunded stops counting against the caps (the gas stays) ----
 
 /** A Common pack paid live whose first confirm answers tx_pending; the retry then hears `retry`. */
-async function packThenRetry(retry: string) {
+async function packThenRetry(retry: string, chain?: { query: typeof REFUNDED_ON_CHAIN }) {
   let answer: () => never = () => { throw new ApiRefusal('Could not verify the payment state right now. Please retry in a moment.', 'tx_pending') }
   const m = setup({ chain: { send: async () => 'hpack' }, fox: { user: async () => null, shopConfirm: async () => answer() } })
   const live = () => m.store.spentUsd(0, { category: 'play', dryRun: false })
@@ -319,14 +323,14 @@ async function packThenRetry(retry: string) {
     const booked = live()
     assert.ok(booked > 5.6, 'the 2,500 FOXSY pack is booked while the confirm is pending')
     answer = () => { throw new ApiRefusal(retry) }
-    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, notify: () => undefined }, 0, liveWallet)
+    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, chain: chain as never, notify: () => undefined }, 0, liveWallet)
     return { booked, after: live(), pending: m.store.pending(0).length }
   })
 }
 
 test('A9 a shop payment FoxLeague refunded gives its budget back when the retry learns of the refund (the gas stays)', async () => {
   for (const said of ['This payment was already refunded and cannot be used for a purchase.', 'Common pack sold out this week. Your payment is being refunded automatically.']) {
-    const { booked, after, pending } = await packThenRetry(said)
+    const { booked, after, pending } = await packThenRetry(said, { query: REFUNDED_ON_CHAIN })
     assert.equal(pending, 0, `${said}: the pending payment is resolved`)
     assert.ok(after < 0.01, `${said}: the refunded 2,500 FOXSY must stop counting against the caps (only the gas may stay), got $${after.toFixed(2)}`)
     assert.ok(after > 0 && after < booked, `${said}: the gas of the payment stays counted`)
