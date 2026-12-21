@@ -65,15 +65,27 @@ export class ApiRefusal extends Error {
  * Nothing of the request was sent: the sign-in it needs failed (refused, no answer, a text that is not FoxLeague's), or
  * the code and the text check before a Champions leave did (R135A-2). A refusal, so no caller reads it as an answer
  * lost after the request went out (a match that may have started, a create that may exist); a confirm after a payment
- * asks again with the same hash, as it does after a lost answer.
+ * asks again with the same hash, as it does after a lost answer. Never FoxLeague's answer about the request itself
+ * either: no reader takes its words, code or status for a refusal of that request, a final word about a payment or
+ * "not found" (R135C-1).
  */
 export class NotSent extends ApiRefusal {}
 
-/** A failure before the request was sent, as a NotSent: FoxLeague's own refusal keeps its words, code and status. */
+/**
+ * A failure before the request was sent, as a NotSent: FoxLeague's own refusal keeps its words, code and status. A page
+ * that is not JSON gives its status only, never its text (R135C-1), as `call()` does for an answer without the envelope.
+ */
 function notSent(err: unknown, what: string): NotSent {
   if (err instanceof NotSent) return err
-  const why = err instanceof Error ? err.message : String(err)
+  const why = err instanceof HttpError ? `HTTP ${err.status}` : err instanceof Error ? err.message : String(err)
   return err instanceof ApiRefusal ? new NotSent(`${what}: ${why}`, err.code, err.data, err.httpStatus) : new NotSent(`${what}: ${why}`)
+}
+
+/** FoxLeague's own words of a refusal in its envelope; null for any other answer, whose text is not repeated (R135C-1). */
+function envelopeError(json: unknown): string | null {
+  if (json === null || typeof json !== 'object' || !('success' in json) || json.success !== false) return null
+  const { error } = json as { error?: unknown }
+  return typeof error === 'string' ? error : null
 }
 
 interface Envelope<T> {
@@ -276,8 +288,8 @@ export class FoxLeague {
   private async login(wallet: AgentWallet): Promise<string> {
     try {
       const body = await this.signIn(wallet)
-      const { json } = await requestJson<Envelope<{ token: string }>>(this.limiter, `${this.base}/auth/verify`, { method: 'POST', body })
-      if (!json?.success || !json.data?.token) throw new NotSent(`login failed: ${json?.error ?? 'no token'}`)
+      const { status, json } = await requestJson<Envelope<{ token: string }>>(this.limiter, `${this.base}/auth/verify`, { method: 'POST', body })
+      if (!json?.success || !json.data?.token) throw new NotSent(`login failed: ${envelopeError(json) ?? `no token (HTTP ${status})`}`)
       this.sessions.set(wallet.address, { token: json.data.token, at: Date.now() })
       this.signInFailed.delete(wallet.address)
       return json.data.token
@@ -309,7 +321,7 @@ export class FoxLeague {
     if (answer.status === 429) this.codesSpent(retryAfter)
     const env = answer.json as Envelope<unknown> | null
     if (answer.status < 200 || answer.status > 299 || !env || typeof env !== 'object' || env.success !== true) {
-      throw new NotSent(`login failed: no sign-in code (${env && typeof env === 'object' && typeof env.error === 'string' ? env.error : `HTTP ${answer.status}`})`)
+      throw new NotSent(`login failed: no sign-in code (${envelopeError(env) ?? `HTTP ${answer.status}`})`)
     }
     const { code, message } = checkedSignCode(env.data, `Sign in to FoxLeague at ${this.site}.`, this.site, this.chain)
     return { address: wallet.address, code, signature: wallet.signMessage(message) }
@@ -390,6 +402,8 @@ export class FoxLeague {
       const hidden = !Array.isArray(t.lineup)
       return { ...t, coach_name: t.coach_name ?? null, badge: t.badge ?? null, formation: t.formation ?? '', lineup: t.lineup ?? [], substitutes: t.substitutes ?? [], team_overall: t.team_overall ?? 0, ...(hidden ? { hidden } : {}) }
     } catch (err) {
+      // The own team's sign-in failed: the team is unread, never "no team", whatever the words (R135C-1).
+      if (err instanceof NotSent) throw err
       if (err instanceof ApiRefusal && /not found/i.test(err.message)) return null
       throw err
     }

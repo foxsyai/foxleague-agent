@@ -6,7 +6,7 @@
 // whatever its age; a row is given up only when the answer is still not final (tx_pending, no answer, an answer of
 // unknown meaning) after ABANDON_AFTER_MIN.
 
-import { ApiRefusal, type FoxLeague } from '../foxleague/api.ts'
+import { ApiRefusal, NotSent, type FoxLeague } from '../foxleague/api.ts'
 import type { Store } from '../store/db.ts'
 import { agentName } from '../names.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
@@ -148,8 +148,9 @@ export async function retryPendingPayments(d: PendingDeps, agentIndex: number, w
           await d.fox.joinTournament(wallet, tournamentId, p.hash)
         } catch (err) {
           // The entry is verified and the seat not recorded yet: asked for without the hash, as FoxLeague's app does
-          // (paidJoin.ts) and as payAndJoin does; a failure there leaves the row for the next pass (OPEN-6).
-          if (!(err instanceof ApiRefusal && /Do NOT pay again/i.test(err.message))) throw err
+          // (paidJoin.ts) and as payAndJoin does; a failure there leaves the row for the next pass (OPEN-6). A join never
+          // sent (its sign-in failed) is no such answer, whatever its words (R135C-1).
+          if (!(err instanceof ApiRefusal && !(err instanceof NotSent) && /Do NOT pay again/i.test(err.message))) throw err
           askedWithHash = false
           await d.fox.joinTournament(wallet, tournamentId)
         }
@@ -161,8 +162,9 @@ export async function retryPendingPayments(d: PendingDeps, agentIndex: number, w
       last = err instanceof Error ? err.message : String(err)
       // FoxLeague's tx_pending code: the payment is kept and may still be confirmed with this hash, whatever words
       // come with it (its timeout and retry texts say "refunded", "already" and "do not pay again" too).
-      // No answer at all (a transport error, a TypeError) is not final either.
-      const final = err instanceof ApiRefusal && !err.isTxPending
+      // No answer at all (a transport error, a TypeError) is not final either, nor a confirm never sent: its sign-in
+      // failed (NotSent) and the words that come with it say nothing about the payment (R135C-1).
+      const final = err instanceof ApiRefusal && !err.isTxPending && !(err instanceof NotSent)
       if (final && (p.kind === 'shop' || p.kind === 'ranked_ticket') && SHOP_FINAL.test(last)) {
         d.store.resolvePending(p.hash, 'done')
         // FoxLeague's own word that the payment came back (or is on its way back automatically): its FOXSY stops
