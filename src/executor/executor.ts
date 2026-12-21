@@ -486,7 +486,9 @@ export class Executor {
       try {
         tournament = await fox.tournament(a.tournament_id, wallet)
       } catch (err) {
-        if (!(err instanceof ApiRefusal)) throw err
+        // FoxLeague's refusal of the read leaves the tournament unknown to the rules; a read never sent (its sign-in
+        // failed) ends the action with its own words, never as "not found" (R135C-1).
+        if (!(err instanceof ApiRefusal) || err instanceof NotSent) throw err
         tournament = null
       }
     }
@@ -830,7 +832,8 @@ export class Executor {
       const r = await this.d.fox.nameAvailable(wallet, name)
       return r.available ? null : `FoxLeague does not confirm the name "${name}" is free; nothing paid, the next plan picks another`
     } catch (err) {
-      if (err instanceof ApiRefusal) return /already taken/i.test(err.message) ? `the name "${name}" is taken (FoxLeague checked it before any payment); the next plan picks another` : `FoxLeague refuses the name "${name}": ${err.message}`
+      // A check never sent (its sign-in failed: NotSent) is no answer about the name, whatever its words (R135C-1).
+      if (err instanceof ApiRefusal && !(err instanceof NotSent)) return /already taken/i.test(err.message) ? `the name "${name}" is taken (FoxLeague checked it before any payment); the next plan picks another` : `FoxLeague refuses the name "${name}": ${err.message}`
       // An unanswered check is never read as a free name in front of a payment.
       return `the name could not be checked (${err instanceof Error ? err.message : String(err)}); nothing paid, the next plan tries again`
     }
@@ -1552,6 +1555,9 @@ export class Executor {
             }
             const why = err instanceof ApiRefusal && !noAnswer ? `refused by FoxLeague: ${err.message}` : err instanceof Error ? err.message : String(err)
             this.unbook(booking)
+            // An ask never sent (its sign-in failed: NotSent) says nothing about the asks before it: after an answer lost
+            // the create may exist all the same. Not asked again while the sign-in is held (R135C-1).
+            if (err instanceof NotSent && lost > 0) return finish('error', `${desc}: organizer payment ${organizerHash} made; the create got no answer and could not be asked again (${err.message}): FoxLeague may have created it all the same, so the next plan reads your tournaments; if it did not, the next create of this amount uses this payment (FoxLeague refunds one that stays unused)`, 0, organizerHash)
             // FoxLeague committed the tournament pending on chain with this payment on it ("could not be confirmed yet ...
             // stays pending", tournaments.rs), and its reconcile opens it later: the payment is used, not refunded (grand
             // audit 2026-11-06, INTEG-2). The plan is shown a tournament it created without a seat (OPEN-8).
@@ -1643,7 +1649,8 @@ export class Executor {
           this.d.store.resolvePending(hash, 'done')
           return finish('confirmed', `${desc}: seated (FoxLeague answers that the team is already in it, after an answer lost on the way); ${costText}`, usd, hash)
         }
-        if (/Do NOT pay again/i.test(msg)) withHash = false
+        // A join never sent (its sign-in failed: NotSent) is no answer about the seat, whatever its words (R135C-1).
+        if (!(err instanceof NotSent) && /Do NOT pay again/i.test(msg)) withHash = false
         else if (!retryable(err, /not confirmed on chain yet|retry/i)) return finish('error', `${desc}: paid ${hash} but not seated: ${msg} (FoxLeague refunds an unseated entry; the creator of a 1v1 is seated from it instead)`, usd, hash)
         await sleep(6000)
       }
