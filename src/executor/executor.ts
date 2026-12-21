@@ -402,7 +402,9 @@ export class Executor {
 
       // Live: book the spend before anything is signed. A crash after the send can then never
       // under-count the caps, and when the booking itself fails nothing is signed or sent.
-      if (!ownerLeave) this.assertNotStopped(agent.index) // a leave signs nothing; send() still checks before any signature
+      // The owner's leave signs no transaction (a Champions seat's text is checked right before its signature, in live());
+      // send() still checks before any signature.
+      if (!ownerLeave) this.assertNotStopped(agent.index)
       if (built.txs.length || seat.length || verdict.foxsy > 0n) booking = this.book(agent, verdict, usd, fees, built.swapUsd, false, now, snap, a, prices)
       // A free action gets one too: it says when FoxLeague was asked (`reached`).
       booking ??= { ids: [], sent: false }
@@ -967,20 +969,21 @@ export class Executor {
   /**
    * Why nothing more may be signed or asked for this agent now (the kill switch, its removal, a pause, Back to dry run, a
    * stop), or null. Only the live path asks: its action began live, so a row in dry run now means the owner took the
-   * right to sign back since (audit 2026-12-20, SEC-10). A row that is gone is no "not paused".
+   * right to sign back since (audit 2026-12-20, SEC-10). A row that is gone is no "not paused". `ownerLeave`: the
+   * owner's own leave, which a pause does not stop (LR3); every other stop still does.
    */
-  private stopReason(agentIndex: number): string | null {
+  private stopReason(agentIndex: number, ownerLeave = false): string | null {
     if (this.d.store.killSwitch) return 'the kill switch was turned on'
     const row = this.d.store.agent(agentIndex)
     if (!row) return 'the agent was removed'
-    if (row.paused) return 'the agent was paused'
+    if (row.paused && !ownerLeave) return 'the agent was paused'
     if (row.dryRun) return 'the platform went back to dry run'
     if (this.d.stopping?.()) return 'the service is stopping (a restart or a deploy)'
     return null
   }
 
-  private assertNotStopped(agentIndex: number): void {
-    const why = this.stopReason(agentIndex)
+  private assertNotStopped(agentIndex: number, ownerLeave = false): void {
+    const why = this.stopReason(agentIndex, ownerLeave)
     if (why) throw new Stopped(why)
   }
 
@@ -1348,7 +1351,10 @@ export class Executor {
         }
       }
       case 'leave_tournament': {
-        const r = await fox.leaveTournament(wallet, a.tournament_id)
+        // A Champions FoxLeague seat goes with the wallet's signature of FoxLeague's text for exactly this leave (FoxLeague
+        // #931, the owner's decision of 21 Dec 2026; fox.leaveTournament asks for it and checks it). Like a payment, it
+        // is checked for a stop right before that signature; a pause alone does not stop the owner's leave (LR3).
+        const r = await fox.leaveTournament(wallet, a.tournament_id, v.facts.champions === true ? { champions: true, beforeSign: () => this.assertNotStopped(agent.index, v.facts.byOwner === true) } : {})
         let closed = ''
         if (v.facts.cancel) {
           try {

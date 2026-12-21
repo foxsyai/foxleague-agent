@@ -498,8 +498,21 @@ export class FoxLeague {
     return this.call(`/tournaments/${id}/cancel`, { method: 'POST', wallet: w })
   }
 
-  leaveTournament(w: AgentWallet, id: number): Promise<{ message: string; refund_tx_hash?: string }> {
-    return this.call(`/tournaments/${id}/leave`, { method: 'POST', wallet: w })
+  /**
+   * Leaves a tournament. A plain tournament's leave takes no body. Giving up a Champions FoxLeague seat (`champions`: a
+   * League + Knockout, FoxLeague's invitation tournament) needs the wallet's fresh signature since FoxLeague #931 (21 Dec
+   * 2026): the code of exactly this leave is asked from POST /api/auth/action-challenge, its text is signed only when it
+   * is exactly the leave of this tournament for this site, chain and code (checkedSignCode); the code and the signature
+   * go with the leave. `beforeSign` runs right before the signature (the executor's stop check). Nothing else
+   * is ever asked for or signed here: no decline, no account delete, no administrator text, no sign-in.
+   */
+  async leaveTournament(w: AgentWallet, id: number, o: { champions?: boolean; beforeSign?: () => void } = {}): Promise<{ message: string; refund_tx_hash?: string }> {
+    if (!o.champions) return this.call(`/tournaments/${id}/leave`, { method: 'POST', wallet: w })
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`not a tournament id: ${id}`)
+    const answer = await this.call<unknown>('/auth/action-challenge', { method: 'POST', wallet: w, body: { action: 'champions-leave', target: String(id) } })
+    const { code, message } = checkedSignCode(answer, `Give up my seat in Champions FoxLeague tournament ${id} at ${this.site}.`, this.site, this.chain)
+    o.beforeSign?.()
+    return this.call(`/tournaments/${id}/leave`, { method: 'POST', wallet: w, body: { code, signature: w.signMessage(message) } })
   }
 
   /** Widen the OVR range of the agent's own open tournament or challenge (a side left out keeps its bound, null removes it). */
