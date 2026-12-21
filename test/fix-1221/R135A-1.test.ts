@@ -3,7 +3,7 @@
 // with Retry-After past them, counted per client address). Calls made together shared one sign-in (`logins`), but once
 // it failed the next call that needed a session asked a new code at once; the old text was held to one sign-in a second
 // per wallet (`lastLoginSecond`). During a FoxLeague fault one snapshot makes several groups of session reads in a row,
-// so ten agents on one address could spend the budget, and every sign-in was then answered 429 (a POST, never asked
+// so ten agents on one address could spend the budget; every sign-in was then answered 429 (a POST, never asked
 // again), up to a minute after FoxLeague was well again. It failed closed with no money at risk; the agents only stayed
 // blind longer than the fault.
 //
@@ -23,7 +23,7 @@ const limited = (retryAfter: string) => () => json({ success: false, error: 'Too
 
 /**
  * A fake FoxLeague at https://foxleague.test whose code route answers `answer` (changed by the test), with a clock the
- * test moves. `read(wallet)` makes one read that needs the session and gives its error, or null when it went through.
+ * test moves. `read(wallet)` makes one read that needs the session and gives its error or null when it went through.
  */
 async function withFoxLeague(fn: (f: { fox: FoxLeague; codes: () => number; answer: (a: () => Response) => void; later: (ms: number) => void; read: (w: typeof walletA) => Promise<Error | null> }) => Promise<void>) {
   const asked: string[] = []

@@ -1,9 +1,9 @@
 // R135A-2 (low; the agent review of PR #135): "nothing signed, nothing sent" was thrown as a plain Error. The sign-in's
-// text check (`checkedSignCode`) and the end of the old text (`oldSignIn`) threw an Error, a code route or a verify
-// that got no answer threw what the transport threw, and the leave of a Champions seat did the same before its leave
-// was sent. Several callers read "not an ApiRefusal" as "the answer was lost, the call may have gone through": a Play
+// text check (`checkedSignCode`) and the end of the old text (`oldSignIn`) threw an Error; a code route or a verify
+// that got no answer threw what the transport threw; the leave of a Champions seat did the same before its leave was
+// sent. Several callers read "not an ApiRefusal" as "the answer was lost, the call may have gone through": a Play
 // whose session had passed its 12 hours and whose new sign-in failed this way read the active match back (the same
-// failure) and was marked `startUnknown`, so a match never asked counted as a start, and the owner read "the start got
+// failure) and was marked `startUnknown`, so a match never asked counted as a start and the owner read "the start got
 // no answer". The same reading held for a create after its organizer payment (`noAnswer`) and a paid seat's confirm
 // (told "FoxLeague refunds an unseated entry" for a confirm never asked).
 //
