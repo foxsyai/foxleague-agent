@@ -2,7 +2,7 @@
 // 200 with success:false (docs/FOXLEAGUE-INTEGRATION.md 1.3); the auth extractor answers 401 in
 // plain text, and the client signs a fresh login once and replays, like the web app.
 
-import { HttpError, RateLimiter, requestJson, sleep } from '../util/http.ts'
+import { HttpError, MAX_RETRY_AFTER_S, RateLimiter, requestJson, sleep } from '../util/http.ts'
 import { MAINNET } from '../config.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
 import type {
@@ -112,6 +112,13 @@ export interface SignCode {
 export const OLD_SIGN_IN_TEXT_UNTIL = Date.parse('2027-01-06T14:00:00Z')
 
 /**
+ * How long a wallet's failed sign-in is not asked again (R135A-1): the calls in that time get its refusal without asking
+ * FoxLeague. FoxLeague gives one machine 30 sign-in codes a minute (POST /api/auth/challenge); ten wallets that each
+ * ask at most once in 20 seconds stay within it, during a fault too.
+ */
+export const SIGN_IN_PAUSE_MS = 20_000
+
+/**
  * The site FoxLeague's signed texts name for a FoxLeague address, as its auth_codes.rs site_of builds it from its own
  * address: the host in lower case, without the scheme, a port, a path or a leading `www.`. Empty when the address has
  * no host: then no text names it and nothing is signed.
@@ -215,6 +222,10 @@ export class FoxLeague {
    * in flight: calls made together share one, since a code and a signature sign in once.
    */
   private readonly logins = new Map<string, Promise<string>>()
+  /** Each wallet's last failed sign-in: its refusal, given again without asking FoxLeague until `until` (R135A-1). */
+  private readonly signInFailed = new Map<string, { until: number; why: string }>()
+  /** Until when FoxLeague's sign-in codes for this machine are spent (the Retry-After of its 429): no wallet asks one. */
+  private codesSpentUntil = 0
 
   private token(wallet: AgentWallet): Promise<string> {
     const cached = this.sessions.get(wallet.address)
@@ -222,10 +233,37 @@ export class FoxLeague {
     if (cached && Date.now() - cached.at < 12 * 3600_000) return Promise.resolve(cached.token)
     let login = this.logins.get(wallet.address)
     if (!login) {
+      const held = this.signInHeld(wallet.address)
+      if (held) return Promise.reject(held)
       login = this.login(wallet).finally(() => this.logins.delete(wallet.address))
       this.logins.set(wallet.address, login)
     }
     return login
+  }
+
+  /**
+   * The refusal of a sign-in that is not asked again yet (R135A-1): the wallet's own failure, for SIGN_IN_PAUSE_MS, or
+   * FoxLeague's budget of codes for this machine spent, until its Retry-After. Null when the wallet may ask FoxLeague.
+   */
+  private signInHeld(address: string): NotSent | null {
+    const now = Date.now()
+    const failed = this.signInFailed.get(address)
+    const until = Math.max(failed?.until ?? 0, this.codesSpentUntil)
+    if (now >= until) return null
+    const why = failed && now < failed.until ? failed.why : 'login failed: FoxLeague\'s sign-in codes for this machine are spent'
+    return new NotSent(`${why}; the sign-in is asked again from ${new Date(until).toISOString().replace(/\.\d{3}Z$/, 'Z')}`)
+  }
+
+  /**
+   * FoxLeague's 429 on a sign-in code: its budget counts every request of this machine, so no wallet asks a code before
+   * its Retry-After (seconds or a date). One over a minute is held to a minute, as the reads hold it: a header never
+   * parks the agents (ATTACK-4). Without a readable one the wallet's own pause applies to all.
+   */
+  private codesSpent(retryAfter: string | null): void {
+    const header = retryAfter?.trim() ?? ''
+    const askedS = /^\d+(\.\d+)?$/.test(header) ? Number(header) : header ? (Date.parse(header) - Date.now()) / 1000 : Number.NaN
+    const waitMs = Number.isFinite(askedS) && askedS > 0 ? Math.min(Math.ceil(askedS * 1000), MAX_RETRY_AFTER_S * 1000) : SIGN_IN_PAUSE_MS
+    this.codesSpentUntil = Math.max(this.codesSpentUntil, Date.now() + waitMs)
   }
 
   /** The second each wallet last signed the old text: a signature logs in once, so the next one waits for a newer second. */
@@ -233,7 +271,7 @@ export class FoxLeague {
 
   /**
    * A new session. Whatever fails (a refusal, no answer, a text that is not FoxLeague's) is a NotSent: the call that
-   * needed the session was not sent (R135A-2).
+   * needed the session was not sent (R135A-2). The failure is held for SIGN_IN_PAUSE_MS (R135A-1).
    */
   private async login(wallet: AgentWallet): Promise<string> {
     try {
@@ -241,9 +279,12 @@ export class FoxLeague {
       const { json } = await requestJson<Envelope<{ token: string }>>(this.limiter, `${this.base}/auth/verify`, { method: 'POST', body })
       if (!json?.success || !json.data?.token) throw new NotSent(`login failed: ${json?.error ?? 'no token'}`)
       this.sessions.set(wallet.address, { token: json.data.token, at: Date.now() })
+      this.signInFailed.delete(wallet.address)
       return json.data.token
     } catch (err) {
-      throw notSent(err, 'login failed')
+      const refusal = notSent(err, 'login failed')
+      this.signInFailed.set(wallet.address, { until: Date.now() + SIGN_IN_PAUSE_MS, why: refusal.message })
+      throw refusal
     }
   }
 
@@ -252,18 +293,20 @@ export class FoxLeague {
    * /api/auth/challenge with that code, once checkedSignCode found it to be exactly FoxLeague's sign-in text for this
    * site, chain and code (FoxLeague #931). Only a FoxLeague without that route (HTTP 404) gets the old text, before
    * OLD_SIGN_IN_TEXT_UNTIL only; any other failure (a refusal, its budget of 30 codes a minute, an error, no answer)
-   * signs nothing.
+   * signs nothing. A 429 holds every wallet's next code until its Retry-After (codesSpent).
    */
   private async signIn(wallet: AgentWallet): Promise<Record<string, unknown>> {
     let answer: { status: number; json: unknown }
+    let retryAfter: string | null = null
     try {
-      answer = await requestJson<unknown>(this.limiter, `${this.base}/auth/challenge`, { method: 'POST' })
+      answer = await requestJson<unknown>(this.limiter, `${this.base}/auth/challenge`, { method: 'POST', onHeaders: h => { retryAfter = h.get('retry-after') } })
     } catch (err) {
       // A 404 page that is not JSON (an edge in front of FoxLeague) is still no such route.
       if (!(err instanceof HttpError && err.status === 404)) throw err
       answer = { status: 404, json: null }
     }
     if (answer.status === 404) return this.oldSignIn(wallet)
+    if (answer.status === 429) this.codesSpent(retryAfter)
     const env = answer.json as Envelope<unknown> | null
     if (answer.status < 200 || answer.status > 299 || !env || typeof env !== 'object' || env.success !== true) {
       throw new NotSent(`login failed: no sign-in code (${env && typeof env === 'object' && typeof env.error === 'string' ? env.error : `HTTP ${answer.status}`})`)
