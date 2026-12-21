@@ -2,6 +2,8 @@
   "synced": "76204238d 2026-12-17",
   "routes": {
     "POST /api/auth/verify": "b8ce52f90fe6a1281328bc539fa1d11f0508e13aaf8a7c307c55a97083716f58",
+    "POST /api/auth/challenge": "absent",
+    "POST /api/auth/action-challenge": "absent",
     "GET /api/config": "3c98190a7d0869802363c6d3d3a516e50bdcdb8a36ebf15a9a342142312af8c3",
     "GET /api/marketplace/recent-sales": "361e8712876625466cf407965c0c23ba3487d4cc09cb2ca7d96b766a40baf0e8",
     "GET /api/matches/history": "65f4c93906a7702b60726ef8787d97946223e4012134e850debce8bfb11db153",
