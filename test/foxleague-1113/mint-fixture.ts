@@ -17,13 +17,15 @@ const arg = (n: bigint | number) => {
   return h.length % 2 ? `0${h}` : h
 }
 // FoxLeague's own vector (contracts/foxleague-players/scenarios/fusion_mint_vector.json): a signature, a new card and
-// three inputs' signed attributes as the contract reads them.
+// three inputs' signed attributes as the contract reads them. The 7 stats of each input are set to 20, the live stats of
+// spares(), so the prepared fusion is one an honest FoxLeague serves: the agent compares what is signed with the cards and
+// the preview (SEC-21), and SIG is no longer the signature of exactly these bytes (the contract checks it, not the agent).
 const SIG = 'cbeeef6d931efd1e411ccc746c544ced1b36208e15ba1a484134408f6e740f42b0c875107e78a094be0bcfa89af14b8c6fcbdd535f1314d0112752e70044ce0a'
 const OUTPUT = '0000000e416e6472656920506f70657363751f040000004d68747470733a2f2f697066732e666f786c65616775652e61692f697066732f516d52486f4a3647376a58625343685941564542674a747771696777396e77716d6b686f776662445965446b4a540016'
 const ATTRS = [
-  '00000007436172642035310000010001000000000f0c120d0e10116400000014000000000000000000',
-  '0000000743617264203532010004000100000000110e100f120c0d640000000f000000000000000000',
-  '000000074361726420353303000900010000000012110c0e0d0e106400000014000000000000000000',
+  '0000000743617264203531000001000100000000141414141414146400000014000000000000000000',
+  '000000074361726420353201000400010000000014141414141414640000000f000000000000000000',
+  '0000000743617264203533030009000100000000141414141414146400000014000000000000000000',
 ]
 
 export interface Over { nonces?: number[]; argNonces?: number[]; position?: number; argPosition?: string; cost?: bigint; costRaw?: string; expiry?: number; gas?: number; endpoint?: string; receiver?: string; transfers?: string; token?: string; sig?: string; output?: string; attrs?: string[]; extra?: string[] }
