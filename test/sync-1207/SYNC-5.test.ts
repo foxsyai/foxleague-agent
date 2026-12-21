@@ -43,7 +43,7 @@ test('SYNC5-1 the agents\' manual keeps FoxLeague\'s wording of 7 Dec; the delet
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')
   assert.equal(record.pages['legal/account-deletion'], undefined, 'the deletion page stays out')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(Object.keys(shapes.routes).length, 54)
+  assert.equal(Object.keys(shapes.routes).length, 56, 'with the two code routes of FoxLeague #931 (SIGNIN-1 and CHAMP-LEAVE-SIG)')
 })
 
 test('CHAMP-SIZE the plan and the owner read that an edition offers 36 seats and may be played with 24, 28 or 32 teams', () => {

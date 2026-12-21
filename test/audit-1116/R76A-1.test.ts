@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { FoxLeague } from '../../src/foxleague/api.ts'
 import type { UpcomingMatches } from '../../src/foxleague/types.ts'
 import type { PlannedAction } from '../../src/executor/actions.ts'
-import { dryWallet, liveWallet, setup, snapshot, tournament } from '../fixtures.ts'
+import { dryWallet, liveWallet, setup, signInCode, snapshot, tournament } from '../fixtures.ts'
 
 const at = (h: number) => new Date(Date.now() + h * 3600_000).toISOString()
 const fixture = (i: number, tournamentId = 900) => ({
@@ -31,6 +31,8 @@ async function read(serve: (limit: number, offset: number) => { rows: unknown[];
   globalThis.fetch = (async (url: string | URL) => {
     const u = new URL(String(url))
     const reply = (body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', ...headers } })
+    // FoxLeague's one-time sign-in code (FoxLeague #931): the agent signs its text, then the verify answers a session.
+    if (u.pathname === '/api/auth/challenge') return reply({ success: true, data: signInCode() })
     if (u.pathname === '/api/auth/verify') return reply({ success: true, data: { token: 't1' } })
     if (u.pathname !== '/api/tournaments/upcoming-matches') return reply({ success: false, error: 'not in this test' })
     asked.push(u.search)

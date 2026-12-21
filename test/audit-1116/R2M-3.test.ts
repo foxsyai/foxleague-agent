@@ -12,7 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FoxLeague } from '../../src/foxleague/api.ts'
-import { liveWallet } from '../fixtures.ts'
+import { liveWallet, signInCode } from '../fixtures.ts'
 
 const TOTAL = 60
 const at = (i: number) => new Date(Date.UTC(2026, 10, 17, 0, 0, 0) + i * 30 * 60_000).toISOString()
@@ -27,6 +27,8 @@ test('R2M-3 the upcoming matches are read whole (or not at all): FoxLeague pages
   globalThis.fetch = (async (url: string | URL) => {
     const u = new URL(String(url))
     const reply = (body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', ...headers } })
+    // FoxLeague's one-time sign-in code (FoxLeague #931): the agent signs its text, then the verify answers a session.
+    if (u.pathname === '/api/auth/challenge') return reply({ success: true, data: signInCode() })
     if (u.pathname === '/api/auth/verify') return reply({ success: true, data: { token: 't1' } })
     if (u.pathname === '/api/tournaments/upcoming-matches') {
       asked.push(u.search)
@@ -63,6 +65,8 @@ async function readWith(serve: (limit: number, offset: number) => { rows: unknow
   globalThis.fetch = (async (url: string | URL) => {
     const u = new URL(String(url))
     const reply = (body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', ...headers } })
+    // FoxLeague's one-time sign-in code (FoxLeague #931): the agent signs its text, then the verify answers a session.
+    if (u.pathname === '/api/auth/challenge') return reply({ success: true, data: signInCode() })
     if (u.pathname === '/api/auth/verify') return reply({ success: true, data: { token: 't1' } })
     asked.push(u.search)
     const page = serve(Number(u.searchParams.get('limit') ?? 50), Number(u.searchParams.get('offset') ?? 0))

@@ -23,7 +23,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FoxLeague } from '../../src/foxleague/api.ts'
 import type { Tournament, UpcomingMatch, UpcomingMatches } from '../../src/foxleague/types.ts'
-import { dryWallet, liveWallet, setup, snapshot, tournament } from '../fixtures.ts'
+import { dryWallet, liveWallet, setup, signInCode, snapshot, tournament } from '../fixtures.ts'
 
 const NOW = Date.now()
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
@@ -41,6 +41,8 @@ async function read(serve: (request: number, limit: number, offset: number) => {
   globalThis.fetch = (async (url: string | URL) => {
     const u = new URL(String(url))
     const reply = (body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', ...headers } })
+    // FoxLeague's one-time sign-in code (FoxLeague #931): the agent signs its text, then the verify answers a session.
+    if (u.pathname === '/api/auth/challenge') return reply({ success: true, data: signInCode() })
     if (u.pathname === '/api/auth/verify') return reply({ success: true, data: { token: 't1' } })
     if (u.pathname !== '/api/tournaments/upcoming-matches') return reply({ success: false, error: 'not in this test' })
     const limit = Math.min(200, Math.max(1, Number(u.searchParams.get('limit') ?? 50)))

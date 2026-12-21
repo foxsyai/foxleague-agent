@@ -290,32 +290,73 @@ lead. Use the documented values and treat the server's refusal as the truth.
 
 **Purpose.** Exchange a signed message for an opaque session token (a UUID) used as a Bearer token.
 
-**How the web app does it** (`frontend/src/lib/auth.ts:32-59`, `frontend/src/lib/authMessage.ts:16-18`):
+**Since FoxLeague #931** (fa0a908c0, live on mainnet 21 Dec 2026; read at next-foxleague `fcd7b6d86`) the text a wallet
+signs is a one-time code of FoxLeague's own, issued just before the signature:
 
-1. `timestamp = floor(now_ms / 1000)` (Unix **seconds**).
-2. Message text: `foxleague:chain=1:auth-{timestamp}` (`backend/src/auth.rs:421-423`).
+1. `POST /api/auth/challenge`, no body and no session (`backend/src/routes/auth_routes.rs:78`). It answers in the
+   envelope a `SignCode` `{code, message, issued_at, expires_at}` (`backend/src/auth_codes.rs:185`): `code` is 32
+   lower-case hexadecimal characters, `issued_at` and `expires_at` are Unix seconds of FoxLeague's own clock (a code is
+   good for 300 s and for one sign-in). At most 30 codes a minute per client address (an IPv6 client is its /64); past
+   that HTTP 429 with `Retry-After` and "Too many sign-in codes asked from this connection. Try again in a minute."
+2. `message` is exactly `Sign in to FoxLeague at {site}. Only sign this on {site} or in the FoxLeague app. Chain:
+   {chain}. Code: {code}. Issued: {YYYY-MM-DDTHH:MM:SSZ}.` (`auth_codes.rs:173`), one line of plain ASCII. `{site}` is
+   the host of FoxLeague's first configured web address, lower case, without the scheme, a port, a path or a leading
+   `www.` (`site_of`, `auth_codes.rs:148`); a mainnet backend refuses to start unless it is `foxleague.ai`
+   (`MAINNET_SITE`). `{chain}` is `1` on mainnet.
 3. Sign it as a **MultiversX signed message**: the signed bytes are
    `keccak256("\x17Elrond Signed Message:\n" + len(message) + message)`, where `len` is the decimal
-   byte length (`backend/src/auth.rs:22-23`, `:438-469`). Any SDK's message signer produces this.
-4. `POST /api/auth/verify` with `{"address": "erd1...", "timestamp": <int>, "signature": "<128 hex chars>"}`.
-5. Response `{"success": true, "data": {"token": "<uuid>"}}` (`backend/src/routes/auth_routes.rs:279-281`).
-6. Send `Authorization: Bearer <uuid>` on every authed request (`frontend/src/lib/api.ts:165-171`).
+   byte length (`backend/src/auth.rs:796`, `verify_mx_signature`). Any SDK's message signer produces this.
+4. `POST /api/auth/verify` with `{"address": "erd1...", "code": "<the code>", "signature": "<128 hex chars>"}`
+   (`VerifyRequest`, `auth_routes.rs:226`). FoxLeague rebuilds the text from the code's own row, so the client's clock
+   plays no part; the code is used only after the signature verified (a wrong signature leaves it for a retry).
+5. Response `{"success": true, "data": {"token": "<uuid>"}}`.
+6. Send `Authorization: Bearer <uuid>` on every authed request (`frontend/src/lib/api.ts`).
+
+**The old text** `foxleague:chain=1:auth-{timestamp}` (`build_auth_message`, `auth.rs:779`), posted as
+`{address, timestamp, signature}` without a `code`, signs in only until **2027-01-06T14:00:00Z**
+(`OLD_SIGN_IN_TEXT_UNTIL`, `auth.rs:743`), with a timestamp at most 300 s old and at most 60 s ahead; from then on it is
+refused with "This sign-in text is no longer accepted. Reload the page and sign in again." FoxLeague's own page uses it
+only when `/api/auth/challenge` answers 404 (a backend older than the change).
+
+**What the agent does** (`login` in `src/foxleague/api.ts`, SIGNIN-1). It asks a code and signs its `message` only when
+that is exactly the text above for the site of its own `FOXLEAGUE_URL` (the same rule as `site_of`; `foxleague.ai` for
+the default address), its chain `1` and the answer's own code, on one line of plain ASCII; anything else is refused
+and nothing is signed. The issue time is FoxLeague's own: the local clock refuses nothing. Only a FoxLeague without the
+route (HTTP 404) gets the old text, only before 2027-01-06 14:00 UTC; any other failure of the code route (a refusal,
+the 429 of its budget, an error, no answer) has no fallback. A session is used for 12 hours and calls made together
+share one sign-in. A wallet's failed sign-in is not asked again for 20 seconds (`SIGN_IN_PAUSE_MS`): the calls in that
+time get its refusal without asking FoxLeague. The 429 of the code route counts the whole machine, so it holds every
+wallet until its `Retry-After`, held to a minute (R135A-1). Every failure of the sign-in is a refusal that says the call
+needing the session was not sent (`NotSent`, R135A-2): a Play is no start, a create after its organizer payment did not
+happen (one whose earlier ask got no answer may exist all the same) and a confirm after a payment is asked again with
+the same hash. It is never read as FoxLeague's answer about that call: its words settle no payment, the own team stays
+unread and a name unchecked. An answer that is not FoxLeague's envelope gives only its HTTP status, never its text
+(R135C-1).
 
 **A headless client does exactly the same** with its own key: no browser, captcha or origin check is
 involved (CORS binds browsers only). The first successful verify creates the user row
 (`is_whitelisted=false`, league from the seed ELO), so login is never gated on registration or on the
-whitelist (`backend/src/routes/auth_routes.rs:158-205`).
+whitelist.
 
 **Rules.**
 
-- The timestamp must be within **300 s** of server time, in either direction (`backend/src/auth.rs:48`, `:73-75`).
-- Each signature is single-use inside that window (replay cache, `backend/src/routes/auth_routes.rs:84-96`).
-  Sign a fresh message for every login.
-- Session lifetime: `auth.session_ttl_seconds`, default 86,400 s, range 300 s to 30 days
-  (`backend/src/routes/auth_routes.rs:252-259`). There is no refresh route: sign again on a 401.
-  The web app re-signs once on a 401 and replays the request (`frontend/src/lib/api.ts:210-260`).
-- The legacy message `foxleague-auth-{ts}` is still accepted but logged as a warning; do not use it
-  (`backend/src/routes/auth_routes.rs:123-156`).
+- Each code signs in once and each signature once (the replay cache; a used code is still read until it expires, so a
+  replay is answered `signature_replayed`). Ask a fresh code for every login.
+- Session lifetime: `auth.session_ttl_seconds`, default 86,400 s, range 300 s to 30 days. There is no refresh route:
+  sign again on a 401. The web app re-signs once on a 401 and replays the request (`frontend/src/lib/api.ts`).
+
+**Actions that ask the wallet again** (`auth_codes.rs`, owner decision D5 of FoxLeague, 19 Dec 2026). Deleting the
+account, declining a Champions FoxLeague invitation, giving up a Champions FoxLeague seat and the administrator flag
+need, besides the session, the wallet's signature of a one-time code issued for exactly that action and target:
+`POST /api/auth/action-challenge {action, target}` (a session; 10 a minute per wallet, then 429 with `Retry-After`;
+`auth_routes.rs:126`) answers a `SignCode` whose text names the action. The one the agent uses is the leave of a
+Champions FoxLeague seat (section 10.5): `action` `champions-leave`, `target` the tournament id, the text exactly `Give up
+my seat in Champions FoxLeague tournament {id} at {site}. Only sign this on {site} or in the FoxLeague app. Chain:
+{chain}. Code: {code}. Issued: {time}.` (`action_text`, `auth_codes.rs:178`). The others are `account-delete`,
+`champions-decline`, `admin-grant` and `admin-remove`; the agent never asks for them. The action's route takes
+`{code, signature}` in its body and refuses with "This action needs a fresh signature from your wallet. Reload the page
+and try again." (no code or no signature), "This confirmation code is unknown, used or expired. Try again and sign the
+new text." or "The signature does not match your wallet and this action. Try again." (`auth_codes.rs:57-63`).
 
 **Other auth routes.**
 
@@ -327,10 +368,14 @@ whitelist (`backend/src/routes/auth_routes.rs:158-205`).
 
 | Where | Answer |
 |---|---|
-| verify, bad address | 200 `Invalid wallet address: {e}` (`auth_routes.rs:62-64`) |
-| verify, stale timestamp | 200 `Auth token expired` (`auth_routes.rs:70-73`) |
-| verify, reused signature | 200 `signature_replayed` (`auth_routes.rs:84-96`) |
-| verify, bad signature | 200 `Signature verification failed` (`auth_routes.rs:140`) |
+| challenge, over its budget | **429** with `Retry-After`: `Too many sign-in codes asked from this connection. Try again in a minute.` |
+| verify, bad address | 200 `Invalid wallet address: it is not a valid erd1 address.` |
+| verify, a code unknown, used or expired | 200 `This sign-in code is unknown, used or expired. Sign in again.` |
+| verify, neither a code nor the old text's timestamp | 200 `Sign the text from POST /api/auth/challenge and send its code.` |
+| verify, the old text from 2027-01-06 14:00 UTC | 200 `This sign-in text is no longer accepted. Reload the page and sign in again.` |
+| verify, the old text with a stale timestamp | 200 `Auth token expired` |
+| verify, reused signature | 200 `signature_replayed` |
+| verify, bad signature | 200 `Signature verification failed` |
 | verify, database | 200 `Internal error` / `Failed to create session` |
 | any authed route | **401 plain text**: `Missing Authorization header`, `Invalid Authorization format`, `Invalid session token`, `Session expired or invalid` (`backend/src/auth.rs:233-291`) |
 | any authed route, database | 500 `Session lookup failed` |
@@ -1277,6 +1322,20 @@ even when it empties (`tournaments.rs:5464-5468`). Errors:
 `You are not in this tournament`, `Failed to refund entry on chain: {e}. Please retry shortly.`,
 `Refunds are unavailable right now: your seat and entry fee are untouched. Please retry shortly.`
 
+**A Champions FoxLeague seat** (an invitation tournament, `snapshot_at` set: a League + Knockout) is given up only with
+the wallet's fresh signature since FoxLeague #931 (21 Dec 2026; `leave_tournament`, `tournaments.rs:9875` at
+`fcd7b6d86`): the body is `{code, signature}`, the code from `POST /api/auth/action-challenge {"action":
+"champions-leave", "target": "<id>"}` and the signature of its text (section 2). Without them the answer is "This action
+needs a fresh signature from your wallet. Reload the page and try again."; a code for another action or tournament and a
+signature of another wallet are refused and nothing changes. A plain tournament's leave still takes no body. The agent
+tells a Champions seat by the tournament's `format` (`league_knockout`, read fresh for the leave; FoxLeague requires
+`snapshot_at` for that format and refuses it for every other), never by its title. Only the owner leaves one (LK-ALL);
+for that leave the agent asks the code of exactly that tournament, signs the text only when it is exactly that leave
+for its site, its chain and the code (CHAMP-LEAVE-SIG) and checks for a stop right before the signature, as before a
+payment. A failure before the leave is sent (the id, the sign-in, the code, the text) is a refusal that says nothing was
+sent; once the leave is sent a lost answer stays a lost answer (R135A-2). The dry run names the code asked, the wallet's
+signature of FoxLeague's text for the leave and the leave sent with both (R135A-3).
+
 The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
 alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
 contract holds nothing (SEC-16). No view of a single shop refund is documented here, so one
@@ -2022,7 +2081,8 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   limits and caps); neither the invited teams nor the schedule refuse it (from 2026-10-24 to 2026-12-02 it needed fewer
   than 24 clearly stronger invited teams and a schedule check over its 190 slots). It never creates one
   (`unsupportedFormat`) and never leaves a seat (the owner still may; until 2026-12-02 it could leave a seat it paid
-  itself before `seats_lock_at`). A declined or left invitation is closed for good (`invitation_gate_from`, next-foxleague
+  itself before `seats_lock_at`). Since FoxLeague #931 (21 Dec 2026) the owner's leave through the agent goes with the
+  wallet's signature of FoxLeague's leave text for that tournament (section 10.5). A declined or left invitation is closed for good (`invitation_gate_from`, next-foxleague
   750c6cf96: "You declined this invitation, so it is closed.", "You left this tournament, so your invitation is
   closed."). It refuses other
   standard tournaments while one of its own runs (FoxLeague's option C). Every planning snapshot reads
@@ -2432,3 +2492,27 @@ answer of `POST /api/tournaments/challenges/{id}/confirm` (not called: the agent
 | #895, #915, #904, #906, #891 and the Tactics marks: a featured tournament heads the list, Copy link on a match card, match sounds, panel fixes, 1v1 Pay now wording | None: app wording and features | The manual copy carries the wording |
 
 The game manual copy is synced to `76204238d` (16 pages; 10 changed).
+
+## 34. FoxLeague of 2026-12-21 (origin/main fcd7b6d86, the promotion to mainnet of 21 Dec; manual 21b8219ca): yellow card bans of at least 48 hours, the Divisions page
+
+Read on 2026-12-21 through git only (FoxLeague's repository next to this one, read only) and `GET /api/config` of
+mainnet (`card_bans.ban_min_hours` 48, `ban_min_hours_live_from` `2026-12-25T14:00:00Z`; a card and a listing serve
+`suspended_until: null`). Fifteen pages of FoxLeague's manual changed, one of them new (`mechanics/divisions.mdx`); nine
+of the 16 pages the agents take in changed (players, fusion, matches, economy map, tactics, Shop, Champions FoxLeague,
+1v1, tournaments). Ten of the 54 route shapes changed, each adding fields to an answer or an optional field to a request:
+`suspended_until` on a card (`GET /api/players/{address}`, `GET /api/players/nonce/{nonce}`) and a listing
+(`GET /api/marketplace/listings`); `ban_min_hours` and `ban_min_hours_live_from` in `card_bans` (`GET /api/config`);
+`joined_by_you` on a tournament (the list, the detail, `my`, the create's answer) and a `seats` filter on the list (not
+used); the sign-in's `code` (`POST /api/auth/verify`) and an optional signed message on a leave
+(`POST /api/tournaments/{id}/leave`), both used by the sign-in and the Champions leave of section 2 (SIGNIN-1,
+CHAMP-LEAVE-SIG). No field is removed or retyped.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #923 and #928 (owner 2026-12-19; popup Tue 22 Dec, live Fri 25 Dec 2026 14:00 UTC): a yellow card ban made by a match that kicks off from `card_bans.ban_min_hours_live_from` also lasts at least 48 hours from that kickoff (`ban_min_hours`, 0 = no time). The card plays again only once a match has served the ban and the 48 hours have passed: it misses every tournament match of more than 2 teams that kicks off before then (one exactly 48 hours later is played); a 1v1 or a ranked game still takes it. Two bans count from the latest kickoff. The card's time is `suspended_until`; it is Suspended while `bans_pending` is above 0 or that time is ahead. The Fusion tab, `can-fuse` and the prepare refuse it ("cannot be fused before then"); a fusion sent to the contract another way gives the new card the latest time an input still had. A sale keeps the time. Saving the hours off frees every card still waiting out its time at once (a match still owed stays owed) | The agent read only `bans_pending`. A card whose ban a match had served but whose time was ahead was free for the fuse rule (FoxLeague's pre-check or prepare refused it before anything was signed), had no mark on its squad or auction line and counted as available at the start of the agent's own tournament (fewer than 11 of the 18 is a forfeit) | The card view reads `suspended_until` (`suspendedUntil`); the fuse rule refuses a card inside its time (BAN48-1). Once a ban can carry a time, a card whose time FoxLeague left out is unknown, never free (BAN48-2). The squad lines, the auction lines, "Suspended in your 18" and the own tournament check give the time; the "Cards and injuries" line gives the hours with the kickoff they count from (BAN48-3). The agent reads the hours and each card's time live: nothing in the code holds 48. The prompt is unchanged (byte-stable); its paragraph points to that line |
+| #893 and #920 (18 Dec): the Divisions, a daily league for every team (season 1: sign-up from Mon 11 Jan 2027, round 1 on Mon 25 Jan). While a season runs, 12:00 to 17:00 UTC belongs to the Divisions (no other tournament match and no 1v1 kicks off in it); a team outside them earns half the XP and half its ELO gain; a card's first division match of the game day sits outside both daily caps; a division forfeit costs the K of its level. The other pages of the manual say so in short. The code is not on FoxLeague's main yet | Not live. A new page in a folder the sync takes in whole | The page is left out of the agents' copy on purpose (SYNC7-2, as the World Cup preview): the copy carries no sign-up, payment or offer of a season. The join and create rules refuse the format. The owner decided on 17 Dec that the agents will enter once that is built on FoxLeague's final rules (about 4 Jan 2027); the daily window and the pool factor come in with it |
+| #933 (FoxLeague's audit of 19 Dec): a player's requests that read the blockchain are bounded: 30 a wallet and 60 a client address a minute, one transaction check per wallet at a time, a share of the read rate kept for teams. Over a budget the answer is HTTP 429 with `Retry-After` and `code: tx_pending`; a payment confirmed then is kept, not refused | A busy answer to a confirm carries `tx_pending`: the agent keeps the hash and the pending retry confirms it again (never paid twice). A GET is asked again after its `Retry-After` (`requestJson`); a read that still fails makes the rules refuse | Nothing changed. Several agents on one server share one address; whether their reads reach 60 a minute was not measured |
+| #931 (19 Dec): the sign-in signs a one-time server code (the old text until 6 Jan 2027 14:00 UTC); a Champions FoxLeague leave and Decline ask the wallet to sign a short message first | The sign-in and the leave | Section 2: the agent signs FoxLeague's one-time code and the text of a Champions leave (SIGNIN-1, CHAMP-LEAVE-SIG); it asks for no Decline code |
+| #935, #932, #936, #926, #922, #918, #917: staking from the app (switched off), Home and Tournaments lists, team names that open the team card, Copy link on more pages, Telegram posts of Champions FoxLeague, a 90-minute match clock, fixes | None: app wording and features | The manual copy carries the wording |
+
+The game manual copy is synced to `21b8219ca` (16 pages; 9 changed).

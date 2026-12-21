@@ -19,7 +19,7 @@ import { FoxLeague } from '../../src/foxleague/api.ts'
 import { Store } from '../../src/store/db.ts'
 import type { Chain } from '../../src/chain/gateway.ts'
 import type { Config } from '../../src/config.ts'
-import { ADDR, TEST_SETTINGS, liveWallet, producingBlocks, snapshot, withLive } from '../fixtures.ts'
+import { ADDR, TEST_SETTINGS, liveWallet, producingBlocks, signInCode, snapshot, withLive } from '../fixtures.ts'
 
 test('INTEG-4: the registration fee stays booked when FoxLeague answers the relay with its HTTP 500 "could not be sent" (the broadcast may have gone out)', async () => {
   const asked: string[] = []
@@ -28,6 +28,7 @@ test('INTEG-4: the registration fee stays booked when FoxLeague answers the rela
     req.resume()
     req.on('end', () => {
       res.setHeader('content-type', 'application/json')
+      if (req.url === '/api/auth/challenge') return void res.end(JSON.stringify({ success: true, data: signInCode('127.0.0.1') }))
       if (req.url === '/api/auth/verify') return void res.end(JSON.stringify({ success: true, data: { token: 't' } }))
       if (req.url?.startsWith('/api/register/name-available')) return void res.end(JSON.stringify({ success: true, data: { available: true } }))
       if (req.url === '/api/onboarding/relay') {
@@ -73,6 +74,7 @@ async function relayAnswers(status: number, body: string): Promise<{ booked: num
     req.resume()
     req.on('end', () => {
       res.setHeader('content-type', 'application/json')
+      if (req.url === '/api/auth/challenge') return void res.end(JSON.stringify({ success: true, data: signInCode('127.0.0.1') }))
       if (req.url === '/api/auth/verify') return void res.end(JSON.stringify({ success: true, data: { token: 't' } }))
       if (req.url?.startsWith('/api/register/name-available')) return void res.end(JSON.stringify({ success: true, data: { available: true } }))
       res.statusCode = req.url === '/api/onboarding/relay' ? status : 404

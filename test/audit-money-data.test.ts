@@ -22,7 +22,7 @@ import { Store } from '../src/store/db.ts'
 import { DEFAULT_SETTINGS } from '../src/store/settings.ts'
 import { renderPlanRequest } from '../src/strategist/strategist.ts'
 import { numberToHex, wholeToAtomic } from '../src/util/encoding.ts'
-import { ADDR, OTHER, TEST_SETTINGS, card, dryWallet, liveWallet, setup, snapshot, tournament, withLive } from './fixtures.ts'
+import { ADDR, OTHER, TEST_SETTINGS, card, dryWallet, liveWallet, setup, signInCode, snapshot, tournament, withLive } from './fixtures.ts'
 
 const hours = (h: number): string => new Date(Date.now() + h * 3600_000).toISOString()
 
@@ -249,6 +249,7 @@ test('C2: play_match waits out FoxLeague holding the answer 30 s for a match slo
   const server = createServer((req, res) => {
     req.resume()
     res.setHeader('content-type', 'application/json')
+    if (req.url === '/api/auth/challenge') return void res.end(JSON.stringify({ success: true, data: signInCode('127.0.0.1') }))
     if (req.url === '/api/auth/verify') return void res.end(JSON.stringify({ success: true, data: { token: 't' } }))
     if (req.url === '/api/matches/play') return void setTimeout(() => res.end(JSON.stringify({ success: true, data: { match_id: 7, status: 'simulating' } })), 30_000 / SCALE)
     res.statusCode = 404

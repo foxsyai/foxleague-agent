@@ -49,15 +49,17 @@ the normal tick).
 - **Competition levels**: a ranked game costs a ticket for the team that starts it. The agent presses start first and pays only when FoxLeague asks for a ticket, within your Max shop payment; a game the AI fills is free and keeps the ticket. Only the team that paid earns XP and a competitive match; the team drawn in pays nothing and only its rating moves. A Bronze tournament has an entry and a prize pool and earns too, so the agent weighs it next to Silver and Gold. Each card counts a limited number of competitive matches a day; the agent reads the numbers from FoxLeague.
 - **ELO pair cap**: once FoxLeague switches it on, the same two teams move ELO in only a few games a day (for example 3), ranked, 1v1s and tournaments together; a later game that day still earns its prize and XP but moves no ELO. The agent sees, for each team it could challenge and each tournament opponent of the day, how many such games the two teams played that day; it weighs a game past the cap for its XP and prize only.
 - **Yellow cards and injuries**: once FoxLeague counts them, a player with enough yellow cards in tournaments (for
-  example 3) misses your team's next tournament match; a foul can injure a player for days (for example 3, 9 or
+  example 3) misses your team's next tournament match and every other one that kicks off within a set time of the
+  match that gave the ban (for example 48 hours); a 1v1 or a ranked game still takes the player. A foul can injure a
+  player for days (for example 3, 9 or
   27, by how many injuries he takes in one match), more likely the more tired he is (for example 1 percent a foul at
   full condition, up to 3 percent at condition 30). FoxLeague sets these numbers and may change them: the agent reads
-  the ones in force before every plan. The agent sees each card's yellow cards, ban
+  the ones in force before every plan. The agent sees each card's yellow cards, ban with the time it lasts
   and injury, also on the cards at auction. It starts no match, 1v1 or tournament entry while an injured player is in
   your starting eleven: it saves an eleven without him first. Before a 1v1 it counts 11 match-fit players among your
   18 the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield
   player from the bench (never by the bench keeper), so no stake is paid for a seat FoxLeague would refuse. It never fuses an injured
-  or suspended card. It may bid on an injured card when the price is low enough for the days he cannot play. It
+  or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It
   never bids on one whose injury it cannot read. A forfeit costs your
   team rating, so it keeps the 11 + 7 complete and fit before each lock, as before.
 
@@ -93,6 +95,8 @@ the normal tick).
   minutes. An edition brings up to 17 matches (8 league matches, then the knockout for places 1 to 24); while it runs
   your team joins no other tournament (1v1s and ranked stay open). It never creates one and never leaves a seat it
   took; you can still leave one yourself in FoxLeague before the seats lock (leaving closes the invitation for good).
+  FoxLeague asks the wallet to sign each such leave: when you leave with Leave in the dashboard or on Telegram, the
+  agent's wallet signs FoxLeague's text for giving up that one seat.
   You hear of each invitation, in its activity and at once on Telegram, with the entry fee and until when; you can also
   accept or decline it in FoxLeague yourself.
 - **1v1 challenges**: it accepts or creates 1v1s against teams of similar strength (compared by rating and by the

@@ -162,7 +162,7 @@ test('SYNC3-2 the agents\' manual keeps FoxLeague\'s rules of 21 Nov (the commit
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string> }
   assert.equal(record.pages['legal/account-bans'], undefined, 'the bans page stays left out (SYNC-2)')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(Object.keys(shapes.routes).length, 54)
+  assert.equal(Object.keys(shapes.routes).length, 56, 'with the two code routes of FoxLeague #931 (SIGNIN-1 and CHAMP-LEAVE-SIG)')
   // The two statistics routes as FoxLeague describes them since #801 (the injuries list added).
   assert.equal(shapes.routes['GET /api/matches/{id}/stats'], '560a5f8e8ce4774973fd21bc455be6cba6b50175b949bdf13cae1ba5142560d4')
   assert.equal(shapes.routes['GET /api/public/tournament-match/{id}/stats'], 'ba56f4d3541a772014b573ea3a76f4cddd7d9310666708c825f352b2b0c2908f')

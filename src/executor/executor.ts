@@ -11,9 +11,9 @@ import { Address, Transaction, TransactionComputer } from '@multiversx/sdk-core'
 import { MAINNET, type Config } from '../config.ts'
 import { BroadcastRefused, HALT_REREAD_MS, METACHAIN, chainHalt, chainHaltCheck, type Chain, type PlainTx, type TxOutcome } from '../chain/gateway.ts'
 import { quoteEgldForFoxsy } from '../chain/xexchange.ts'
-import { ApiRefusal, rivalStrength, type FoxLeague } from '../foxleague/api.ts'
+import { ApiRefusal, NotSent, rivalStrength, type FoxLeague } from '../foxleague/api.ts'
 import type { FusionPrepared, Tournament, TournamentDetail } from '../foxleague/types.ts'
-import { cardBansLive, fusionMode, levelsLive, organizerFeesLive } from '../foxleague/levels.ts'
+import { banTimeLive, cardBansLive, fusionMode, levelsLive, organizerFeesLive } from '../foxleague/levels.ts'
 import { disciplineOf, transferLockEnd, type AgentSnapshot } from '../snapshot/snapshot.ts'
 import { CALENDAR_WINDOW_DAYS } from '../snapshot/calendar.ts'
 import type { AgentRow, Store } from '../store/db.ts'
@@ -389,7 +389,7 @@ export class Executor {
           sims.push(`${spec.label}: ${sim.ok ? `simulation ok (${sim.detail})` : `simulation FAILED (${sim.detail})`}`)
           if (!sim.ok) simOk = false
         }
-        const api = apiCallsFor(a)
+        const api = apiCallsFor(a, verdict.facts)
         const summary = [`would ${desc}, ${costText}`, ...sims, ...(api ? [`then ${api}`] : []), ...notes].join('; ')
         if (!simOk) return finish('failed', `DRY RUN ${summary}`, 0, undefined, { simulated: true })
         this.book(agent, verdict, usd, fees, built.swapUsd, true, now, snap, a, prices)
@@ -402,7 +402,9 @@ export class Executor {
 
       // Live: book the spend before anything is signed. A crash after the send can then never
       // under-count the caps, and when the booking itself fails nothing is signed or sent.
-      if (!ownerLeave) this.assertNotStopped(agent.index) // a leave signs nothing; send() still checks before any signature
+      // The owner's leave signs no transaction (a Champions seat's text is checked right before its signature, in live());
+      // send() still checks before any signature.
+      if (!ownerLeave) this.assertNotStopped(agent.index)
       if (built.txs.length || seat.length || verdict.foxsy > 0n) booking = this.book(agent, verdict, usd, fees, built.swapUsd, false, now, snap, a, prices)
       // A free action gets one too: it says when FoxLeague was asked (`reached`).
       booking ??= { ids: [], sent: false }
@@ -484,7 +486,9 @@ export class Executor {
       try {
         tournament = await fox.tournament(a.tournament_id, wallet)
       } catch (err) {
-        if (!(err instanceof ApiRefusal)) throw err
+        // FoxLeague's refusal of the read leaves the tournament unknown to the rules; a read never sent (its sign-in
+        // failed) ends the action with its own words, never as "not found" (R135C-1).
+        if (!(err instanceof ApiRefusal) || err instanceof NotSent) throw err
         tournament = null
       }
     }
@@ -648,7 +652,7 @@ export class Executor {
         const until = transferLockEnd(at, hours, snap.config)
         if (until && Number.isNaN(until.getTime())) throw new Error('transfer time unreadable')
         // The card's injury, read as the snapshot reads its own cards: a sale keeps it.
-        const view = disciplineOf(c, now, cardBansLive(snap.config, now))
+        const view = disciplineOf(c, now, cardBansLive(snap.config, now), banTimeLive(snap.config, now))
         market.cardLock = { until, injuredUntil: view.injuredUntil ? new Date(view.injuredUntil) : null, ...(view.disciplineUnread ? { injuryUnread: true } : {}) }
         if (typeof c.rarity === 'string') market.cardRarity = c.rarity
       } catch {
@@ -828,7 +832,8 @@ export class Executor {
       const r = await this.d.fox.nameAvailable(wallet, name)
       return r.available ? null : `FoxLeague does not confirm the name "${name}" is free; nothing paid, the next plan picks another`
     } catch (err) {
-      if (err instanceof ApiRefusal) return /already taken/i.test(err.message) ? `the name "${name}" is taken (FoxLeague checked it before any payment); the next plan picks another` : `FoxLeague refuses the name "${name}": ${err.message}`
+      // A check never sent (its sign-in failed: NotSent) is no answer about the name, whatever its words (R135C-1).
+      if (err instanceof ApiRefusal && !(err instanceof NotSent)) return /already taken/i.test(err.message) ? `the name "${name}" is taken (FoxLeague checked it before any payment); the next plan picks another` : `FoxLeague refuses the name "${name}": ${err.message}`
       // An unanswered check is never read as a free name in front of a payment.
       return `the name could not be checked (${err instanceof Error ? err.message : String(err)}); nothing paid, the next plan tries again`
     }
@@ -967,20 +972,21 @@ export class Executor {
   /**
    * Why nothing more may be signed or asked for this agent now (the kill switch, its removal, a pause, Back to dry run, a
    * stop), or null. Only the live path asks: its action began live, so a row in dry run now means the owner took the
-   * right to sign back since (audit 2026-12-20, SEC-10). A row that is gone is no "not paused".
+   * right to sign back since (audit 2026-12-20, SEC-10). A row that is gone is no "not paused". `ownerLeave`: the
+   * owner's own leave, which a pause does not stop (LR3); every other stop still does.
    */
-  private stopReason(agentIndex: number): string | null {
+  private stopReason(agentIndex: number, ownerLeave = false): string | null {
     if (this.d.store.killSwitch) return 'the kill switch was turned on'
     const row = this.d.store.agent(agentIndex)
     if (!row) return 'the agent was removed'
-    if (row.paused) return 'the agent was paused'
+    if (row.paused && !ownerLeave) return 'the agent was paused'
     if (row.dryRun) return 'the platform went back to dry run'
     if (this.d.stopping?.()) return 'the service is stopping (a restart or a deploy)'
     return null
   }
 
-  private assertNotStopped(agentIndex: number): void {
-    const why = this.stopReason(agentIndex)
+  private assertNotStopped(agentIndex: number, ownerLeave = false): void {
+    const why = this.stopReason(agentIndex, ownerLeave)
     if (why) throw new Stopped(why)
   }
 
@@ -1348,7 +1354,10 @@ export class Executor {
         }
       }
       case 'leave_tournament': {
-        const r = await fox.leaveTournament(wallet, a.tournament_id)
+        // A Champions FoxLeague seat goes with the wallet's signature of FoxLeague's text for exactly this leave (FoxLeague
+        // #931, the owner's decision of 21 Dec 2026; fox.leaveTournament asks for it and checks it). Like a payment, it
+        // is checked for a stop right before that signature; a pause alone does not stop the owner's leave (LR3).
+        const r = await fox.leaveTournament(wallet, a.tournament_id, v.facts.champions === true ? { champions: true, beforeSign: () => this.assertNotStopped(agent.index, v.facts.byOwner === true) } : {})
         let closed = ''
         if (v.facts.cancel) {
           try {
@@ -1546,6 +1555,9 @@ export class Executor {
             }
             const why = err instanceof ApiRefusal && !noAnswer ? `refused by FoxLeague: ${err.message}` : err instanceof Error ? err.message : String(err)
             this.unbook(booking)
+            // An ask never sent (its sign-in failed: NotSent) says nothing about the asks before it: after an answer lost
+            // the create may exist all the same. Not asked again while the sign-in is held (R135C-1).
+            if (err instanceof NotSent && lost > 0) return finish('error', `${desc}: organizer payment ${organizerHash} made; the create got no answer and could not be asked again (${err.message}): FoxLeague may have created it all the same, so the next plan reads your tournaments; if it did not, the next create of this amount uses this payment (FoxLeague refunds one that stays unused)`, 0, organizerHash)
             // FoxLeague committed the tournament pending on chain with this payment on it ("could not be confirmed yet ...
             // stays pending", tournaments.rs), and its reconcile opens it later: the payment is used, not refunded (grand
             // audit 2026-11-06, INTEG-2). The plan is shown a tournament it created without a seat (OPEN-8).
@@ -1637,7 +1649,8 @@ export class Executor {
           this.d.store.resolvePending(hash, 'done')
           return finish('confirmed', `${desc}: seated (FoxLeague answers that the team is already in it, after an answer lost on the way); ${costText}`, usd, hash)
         }
-        if (/Do NOT pay again/i.test(msg)) withHash = false
+        // A join never sent (its sign-in failed: NotSent) is no answer about the seat, whatever its words (R135C-1).
+        if (!(err instanceof NotSent) && /Do NOT pay again/i.test(msg)) withHash = false
         else if (!retryable(err, /not confirmed on chain yet|retry/i)) return finish('error', `${desc}: paid ${hash} but not seated: ${msg} (FoxLeague refunds an unseated entry; the creator of a 1v1 is seated from it instead)`, usd, hash)
         await sleep(6000)
       }
@@ -1680,9 +1693,10 @@ class Stopped extends Error {
 /**
  * A confirm worth asking again with the same hash: FoxLeague's tx_pending code (its one signal that the payment
  * was not refused, only not verifiable yet; its wording changes), a transport failure (no answer is no refusal),
- * or the older wording.
+ * a confirm never sent (its sign-in failed: NotSent, R135A-2) or the older wording.
  */
 function retryable(err: unknown, wording: RegExp): boolean {
+  if (err instanceof NotSent) return true
   if (err instanceof ApiRefusal) return err.isTxPending || wording.test(err.message)
   return true
 }
@@ -1715,8 +1729,11 @@ function lastByte(bech32: string): number {
   return parseInt(Address.newFromBech32(bech32).toHex().slice(-2), 16)
 }
 
-/** The API calls an action makes after (or instead of) its transaction, for the dry-run log. */
-function apiCallsFor(a: Action): string | null {
+/**
+ * The API calls an action makes after (or instead of) its transaction, for the dry-run log. The leave of a Champions
+ * FoxLeague seat names the signature of FoxLeague's text the wallet makes for it (R135A-3).
+ */
+function apiCallsFor(a: Action, facts: Verdict['facts']): string | null {
   switch (a.type) {
     case 'register': return 'POST /api/onboarding/relay, POST /api/register'
     case 'sync': return 'POST /api/sync/confirm'
@@ -1725,7 +1742,9 @@ function apiCallsFor(a: Action): string | null {
     case 'set_lineup': return 'POST /api/teams/lineup'
     case 'play_match': return a.test ? `POST /api/teams/lineup {formation: ${a.test.formation}}, POST /api/matches/play {match_type: casual}, POST /api/teams/lineup (the team's own back)` : `POST /api/matches/play {match_type: ${a.match_type}}`
     case 'join_tournament': return `POST /api/tournaments/${a.tournament_id}/join`
-    case 'leave_tournament': return `POST /api/tournaments/${a.tournament_id}/leave (and /cancel for your own unaccepted 1v1)`
+    case 'leave_tournament': return facts.champions === true
+      ? `POST /api/auth/action-challenge {action: champions-leave, target: ${a.tournament_id}}, the wallet's signature of FoxLeague's text for this leave, POST /api/tournaments/${a.tournament_id}/leave {code, signature}`
+      : `POST /api/tournaments/${a.tournament_id}/leave (and /cancel for your own unaccepted 1v1)`
     case 'widen_range': return `POST /api/tournaments/${a.tournament_id}/ovr-range`
     case 'create_tournament':
     case 'create_challenge': return 'POST /api/tournaments/create, joinTournament, POST /join'
