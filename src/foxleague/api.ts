@@ -61,6 +61,21 @@ export class ApiRefusal extends Error {
   }
 }
 
+/**
+ * Nothing of the request was sent: the sign-in it needs failed (refused, no answer, a text that is not FoxLeague's), or
+ * the code and the text check before a Champions leave did (R135A-2). A refusal, so no caller reads it as an answer
+ * lost after the request went out (a match that may have started, a create that may exist); a confirm after a payment
+ * asks again with the same hash, as it does after a lost answer.
+ */
+export class NotSent extends ApiRefusal {}
+
+/** A failure before the request was sent, as a NotSent: FoxLeague's own refusal keeps its words, code and status. */
+function notSent(err: unknown, what: string): NotSent {
+  if (err instanceof NotSent) return err
+  const why = err instanceof Error ? err.message : String(err)
+  return err instanceof ApiRefusal ? new NotSent(`${what}: ${why}`, err.code, err.data, err.httpStatus) : new NotSent(`${what}: ${why}`)
+}
+
 interface Envelope<T> {
   success: boolean
   data?: T
@@ -121,18 +136,19 @@ const PLAIN_LINE = /^[\x20-\x7e]+$/
  * FoxLeague app. Chain: {chain}. Code: {code}. Issued: {YYYY-MM-DDTHH:MM:SSZ}.` (auth_codes.rs) with the answer's own
  * code; anything else throws and nothing is signed. `first` is the one sentence the caller means to sign, so a sign-in
  * never signs an action and an action never signs a sign-in or another action. The issue time is FoxLeague's own and
- * is not held to this machine's clock. FoxLeague's text is never repeated in an error.
+ * is not held to this machine's clock. FoxLeague's text is never repeated in an error, which is a NotSent: what the
+ * text was for is not sent either.
  */
 export function checkedSignCode(answer: unknown, first: string, site: string, chain: string): { code: string; message: string } {
   const a = answer !== null && typeof answer === 'object' ? (answer as Partial<Record<keyof SignCode, unknown>>) : {}
   const { code, message } = a
-  if (!site) throw new Error('the FoxLeague address has no site to sign for: nothing signed')
-  if (typeof code !== 'string' || !CODE_SHAPE.test(code)) throw new Error('FoxLeague\'s answer has no code of 32 lower-case hexadecimal characters: nothing signed')
-  if (typeof message !== 'string' || !PLAIN_LINE.test(message)) throw new Error('the text FoxLeague asks to sign is not one line of plain ASCII: nothing signed')
+  if (!site) throw new NotSent('the FoxLeague address has no site to sign for: nothing signed')
+  if (typeof code !== 'string' || !CODE_SHAPE.test(code)) throw new NotSent('FoxLeague\'s answer has no code of 32 lower-case hexadecimal characters: nothing signed')
+  if (typeof message !== 'string' || !PLAIN_LINE.test(message)) throw new NotSent('the text FoxLeague asks to sign is not one line of plain ASCII: nothing signed')
   const head = `${first} Only sign this on ${site} or in the FoxLeague app. Chain: ${chain}. Code: ${code}. Issued: `
   const issued = message.startsWith(head) && message.endsWith('.') ? message.slice(head.length, -1) : ''
   if (!ISSUED_SHAPE.test(issued) || Number.isNaN(Date.parse(issued))) {
-    throw new Error(`the text FoxLeague asks to sign is not "${first}" for ${site}, chain ${chain} and its own code: nothing signed`)
+    throw new NotSent(`the text FoxLeague asks to sign is not "${first}" for ${site}, chain ${chain} and its own code: nothing signed`)
   }
   return { code, message }
 }
@@ -215,12 +231,20 @@ export class FoxLeague {
   /** The second each wallet last signed the old text: a signature logs in once, so the next one waits for a newer second. */
   private readonly lastLoginSecond = new Map<string, number>()
 
+  /**
+   * A new session. Whatever fails (a refusal, no answer, a text that is not FoxLeague's) is a NotSent: the call that
+   * needed the session was not sent (R135A-2).
+   */
   private async login(wallet: AgentWallet): Promise<string> {
-    const body = await this.signIn(wallet)
-    const { json } = await requestJson<Envelope<{ token: string }>>(this.limiter, `${this.base}/auth/verify`, { method: 'POST', body })
-    if (!json?.success || !json.data?.token) throw new ApiRefusal(`login failed: ${json?.error ?? 'no token'}`)
-    this.sessions.set(wallet.address, { token: json.data.token, at: Date.now() })
-    return json.data.token
+    try {
+      const body = await this.signIn(wallet)
+      const { json } = await requestJson<Envelope<{ token: string }>>(this.limiter, `${this.base}/auth/verify`, { method: 'POST', body })
+      if (!json?.success || !json.data?.token) throw new NotSent(`login failed: ${json?.error ?? 'no token'}`)
+      this.sessions.set(wallet.address, { token: json.data.token, at: Date.now() })
+      return json.data.token
+    } catch (err) {
+      throw notSent(err, 'login failed')
+    }
   }
 
   /**
@@ -228,7 +252,7 @@ export class FoxLeague {
    * /api/auth/challenge with that code, once checkedSignCode found it to be exactly FoxLeague's sign-in text for this
    * site, chain and code (FoxLeague #931). Only a FoxLeague without that route (HTTP 404) gets the old text, before
    * OLD_SIGN_IN_TEXT_UNTIL only; any other failure (a refusal, its budget of 30 codes a minute, an error, no answer)
-   * signs nothing and the next call asks again.
+   * signs nothing.
    */
   private async signIn(wallet: AgentWallet): Promise<Record<string, unknown>> {
     let answer: { status: number; json: unknown }
@@ -242,7 +266,7 @@ export class FoxLeague {
     if (answer.status === 404) return this.oldSignIn(wallet)
     const env = answer.json as Envelope<unknown> | null
     if (answer.status < 200 || answer.status > 299 || !env || typeof env !== 'object' || env.success !== true) {
-      throw new ApiRefusal(`login failed: no sign-in code (${env && typeof env === 'object' && typeof env.error === 'string' ? env.error : `HTTP ${answer.status}`})`)
+      throw new NotSent(`login failed: no sign-in code (${env && typeof env === 'object' && typeof env.error === 'string' ? env.error : `HTTP ${answer.status}`})`)
     }
     const { code, message } = checkedSignCode(env.data, `Sign in to FoxLeague at ${this.site}.`, this.site, this.chain)
     return { address: wallet.address, code, signature: wallet.signMessage(message) }
@@ -257,7 +281,7 @@ export class FoxLeague {
       timestamp = last + 1
     }
     if (timestamp * 1000 >= OLD_SIGN_IN_TEXT_UNTIL) {
-      throw new Error('login failed: FoxLeague answers no sign-in code (HTTP 404) and has refused its old sign-in text since 2027-01-06 14:00 UTC: nothing signed')
+      throw new NotSent('login failed: FoxLeague answers no sign-in code (HTTP 404) and has refused its old sign-in text since 2027-01-06 14:00 UTC: nothing signed')
     }
     this.lastLoginSecond.set(wallet.address, timestamp)
     return { address: wallet.address, timestamp, signature: wallet.signMessage(`foxleague:chain=${this.chain}:auth-${timestamp}`) }
@@ -504,15 +528,22 @@ export class FoxLeague {
    * 2026): the code of exactly this leave is asked from POST /api/auth/action-challenge, its text is signed only when it
    * is exactly the leave of this tournament for this site, chain and code (checkedSignCode); the code and the signature
    * go with the leave. `beforeSign` runs right before the signature (the executor's stop check). Nothing else
-   * is ever asked for or signed here: no decline, no account delete, no administrator text, no sign-in.
+   * is ever asked for or signed here: no decline, no account delete, no administrator text, no sign-in. A failure
+   * before the leave is sent (the id, the sign-in, the code, the text) is a NotSent; the leave's own answer stays what
+   * it is, as a lost one may come after FoxLeague took the leave (R135A-2).
    */
   async leaveTournament(w: AgentWallet, id: number, o: { champions?: boolean; beforeSign?: () => void } = {}): Promise<{ message: string; refund_tx_hash?: string }> {
     if (!o.champions) return this.call(`/tournaments/${id}/leave`, { method: 'POST', wallet: w })
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`not a tournament id: ${id}`)
-    const answer = await this.call<unknown>('/auth/action-challenge', { method: 'POST', wallet: w, body: { action: 'champions-leave', target: String(id) } })
-    const { code, message } = checkedSignCode(answer, `Give up my seat in Champions FoxLeague tournament ${id} at ${this.site}.`, this.site, this.chain)
+    let signed: { code: string; message: string }
+    try {
+      if (!Number.isSafeInteger(id) || id <= 0) throw new NotSent(`not a tournament id: ${id}: nothing sent`)
+      const answer = await this.call<unknown>('/auth/action-challenge', { method: 'POST', wallet: w, body: { action: 'champions-leave', target: String(id) } })
+      signed = checkedSignCode(answer, `Give up my seat in Champions FoxLeague tournament ${id} at ${this.site}.`, this.site, this.chain)
+    } catch (err) {
+      throw notSent(err, `no code for the leave of T${id}, so the leave was not sent`)
+    }
     o.beforeSign?.()
-    return this.call(`/tournaments/${id}/leave`, { method: 'POST', wallet: w, body: { code, signature: w.signMessage(message) } })
+    return this.call(`/tournaments/${id}/leave`, { method: 'POST', wallet: w, body: { code: signed.code, signature: w.signMessage(signed.message) } })
   }
 
   /** Widen the OVR range of the agent's own open tournament or challenge (a side left out keeps its bound, null removes it). */

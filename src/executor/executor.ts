@@ -11,7 +11,7 @@ import { Address, Transaction, TransactionComputer } from '@multiversx/sdk-core'
 import { MAINNET, type Config } from '../config.ts'
 import { BroadcastRefused, HALT_REREAD_MS, METACHAIN, chainHalt, chainHaltCheck, type Chain, type PlainTx, type TxOutcome } from '../chain/gateway.ts'
 import { quoteEgldForFoxsy } from '../chain/xexchange.ts'
-import { ApiRefusal, rivalStrength, type FoxLeague } from '../foxleague/api.ts'
+import { ApiRefusal, NotSent, rivalStrength, type FoxLeague } from '../foxleague/api.ts'
 import type { FusionPrepared, Tournament, TournamentDetail } from '../foxleague/types.ts'
 import { banTimeLive, cardBansLive, fusionMode, levelsLive, organizerFeesLive } from '../foxleague/levels.ts'
 import { disciplineOf, transferLockEnd, type AgentSnapshot } from '../snapshot/snapshot.ts'
@@ -1686,9 +1686,10 @@ class Stopped extends Error {
 /**
  * A confirm worth asking again with the same hash: FoxLeague's tx_pending code (its one signal that the payment
  * was not refused, only not verifiable yet; its wording changes), a transport failure (no answer is no refusal),
- * or the older wording.
+ * a confirm never sent (its sign-in failed: NotSent, R135A-2) or the older wording.
  */
 function retryable(err: unknown, wording: RegExp): boolean {
+  if (err instanceof NotSent) return true
   if (err instanceof ApiRefusal) return err.isTxPending || wording.test(err.message)
   return true
 }
