@@ -349,7 +349,7 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
     proofTold = true
     // To the log and to the owner's Telegram: the log alone reaches no owner (review of SEC-44).
     service.notify(
-      `web UI: ${what} every visitor counts as one address, and a stranger's wrong passwords hold back each browser that has not signed in here before. ` +
+      `web UI: ${what} every visitor counts as one address. A stranger's wrong passwords then hold back each browser that has not signed in here before. ` +
         `To set the proof up, as root: run deploy/bootstrap.sh if ${proofFile} is missing, write "include ${proofFile};" in each location of your nginx file that has proxy_pass, reload nginx and restart this service (docs/SERVER.md, Dashboard behind nginx).`,
     )
   }
@@ -369,7 +369,7 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
     if (typeof real !== 'string' || !real.trim()) return '127.0.0.1'
     const sent = req.headers['x-foxagent-proxy']
     if (proof && typeof sent === 'string' && safeEqual(sent, proof)) return real.trim()
-    tellProof("a request with X-Real-IP came without nginx's proof and counts as this machine's own address. Either another program of this machine wrote it, or your nginx does not send the proof yet, and then")
+    tellProof("a request with X-Real-IP came without nginx's proof and counts as this machine's own address. Another program of this machine wrote it or your nginx does not send the proof yet. In the second case")
     return '127.0.0.1'
   }
   const secureCookie = process.env.WEB_UI_INSECURE_COOKIE !== '1'
