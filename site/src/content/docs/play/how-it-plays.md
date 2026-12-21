@@ -93,6 +93,8 @@ the normal tick).
   minutes. An edition brings up to 17 matches (8 league matches, then the knockout for places 1 to 24); while it runs
   your team joins no other tournament (1v1s and ranked stay open). It never creates one and never leaves a seat it
   took; you can still leave one yourself in FoxLeague before the seats lock (leaving closes the invitation for good).
+  FoxLeague asks the wallet to sign each such leave: when you leave with Leave in the dashboard or on Telegram, the
+  agent's wallet signs FoxLeague's text for giving up that one seat.
   You hear of each invitation, in its activity and at once on Telegram, with the entry fee and until when; you can also
   accept or decline it in FoxLeague yourself.
 - **1v1 challenges**: it accepts or creates 1v1s against teams of similar strength (compared by rating and by the
