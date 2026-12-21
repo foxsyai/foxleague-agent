@@ -42,23 +42,22 @@ const read = (f: string): string => raw(f).replace(/\s+/g, ' ')
 
 // ---- SYNC6-1 ----
 
-test('SYNC6-1 the agents\' manual and the route record are FoxLeague\'s main of 17 Dec (76204238d); every page is decided', () => {
+test('SYNC6-1 the agents\' manual keeps FoxLeague\'s wording of 17 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-7)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
-  assert.match(manual.split('\n', 3).join('\n'), / main at 76204238d 2026-12-17\./)
   // The XP booster as FoxLeague words it now: both prices with the moment (Shop page and Economy map).
   assert.match(manual, /\| \*\*XP Booster\*\* \| 2,000 FOXSY until Monday 21 December 2026, 14:00 UTC; from then 1,000 FOXSY \|/)
   assert.match(manual, /\*\*Price\*\*: 2,000 FOXSY until \*\*Monday 21 December 2026, 14:00 UTC\*\*, then \*\*1,000 FOXSY\*\*/)
   assert.match(manual, /\| \*\*XP booster\*\* \| 2,000 FOXSY until Monday 21 December 2026, 14:00 UTC; from then 1,000 FOXSY\./)
-  // The yellow card ban as FoxLeague words it now (the rule itself unchanged, #903).
+  // The yellow card ban as FoxLeague worded it on 17 Dec (#903). FoxLeague's #923 (21 Dec) changed the rule: the ban
+  // still waits for its match however long that takes, and from 25 Dec it lasts at least 48 hours too (SYNC7-1).
   assert.match(manual, /3 yellow cards in tournaments = miss the team's next match in a tournament of more than 2 teams/)
-  assert.match(manual, /\*\*The ban waits, with no time limit\.\*\*/)
+  assert.match(manual, /\*\*The ban waits for its match, however long that takes\.\*\*/)
   assert.deepEqual(undecidedPages(['mechanics/shop.mdx', 'mechanics/economy-map.mdx', 'legal/account-deletion.md', 'mechanics/world-cup.mdx']), [])
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string>; config: string[] }
-  assert.equal(record.synced, '76204238d 2026-12-17')
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')
   assert.ok(record.config.includes('wallet_tx_match_mode'), 'the settings record knows FoxLeague\'s new key, so the hourly check does not name it as new')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(shapes.synced, '76204238d 2026-12-17')
+  assert.equal(Object.keys(shapes.routes).length, 54)
 })
 
 // ---- SYNC6-2 and R127A-1 ----
