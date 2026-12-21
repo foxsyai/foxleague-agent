@@ -389,7 +389,7 @@ export class Executor {
           sims.push(`${spec.label}: ${sim.ok ? `simulation ok (${sim.detail})` : `simulation FAILED (${sim.detail})`}`)
           if (!sim.ok) simOk = false
         }
-        const api = apiCallsFor(a)
+        const api = apiCallsFor(a, verdict.facts)
         const summary = [`would ${desc}, ${costText}`, ...sims, ...(api ? [`then ${api}`] : []), ...notes].join('; ')
         if (!simOk) return finish('failed', `DRY RUN ${summary}`, 0, undefined, { simulated: true })
         this.book(agent, verdict, usd, fees, built.swapUsd, true, now, snap, a, prices)
@@ -1722,8 +1722,11 @@ function lastByte(bech32: string): number {
   return parseInt(Address.newFromBech32(bech32).toHex().slice(-2), 16)
 }
 
-/** The API calls an action makes after (or instead of) its transaction, for the dry-run log. */
-function apiCallsFor(a: Action): string | null {
+/**
+ * The API calls an action makes after (or instead of) its transaction, for the dry-run log. The leave of a Champions
+ * FoxLeague seat names the signature of FoxLeague's text the wallet makes for it (R135A-3).
+ */
+function apiCallsFor(a: Action, facts: Verdict['facts']): string | null {
   switch (a.type) {
     case 'register': return 'POST /api/onboarding/relay, POST /api/register'
     case 'sync': return 'POST /api/sync/confirm'
@@ -1732,7 +1735,9 @@ function apiCallsFor(a: Action): string | null {
     case 'set_lineup': return 'POST /api/teams/lineup'
     case 'play_match': return a.test ? `POST /api/teams/lineup {formation: ${a.test.formation}}, POST /api/matches/play {match_type: casual}, POST /api/teams/lineup (the team's own back)` : `POST /api/matches/play {match_type: ${a.match_type}}`
     case 'join_tournament': return `POST /api/tournaments/${a.tournament_id}/join`
-    case 'leave_tournament': return `POST /api/tournaments/${a.tournament_id}/leave (and /cancel for your own unaccepted 1v1)`
+    case 'leave_tournament': return facts.champions === true
+      ? `POST /api/auth/action-challenge {action: champions-leave, target: ${a.tournament_id}}, the wallet's signature of FoxLeague's text for this leave, POST /api/tournaments/${a.tournament_id}/leave {code, signature}`
+      : `POST /api/tournaments/${a.tournament_id}/leave (and /cancel for your own unaccepted 1v1)`
     case 'widen_range': return `POST /api/tournaments/${a.tournament_id}/ovr-range`
     case 'create_tournament':
     case 'create_challenge': return 'POST /api/tournaments/create, joinTournament, POST /join'
