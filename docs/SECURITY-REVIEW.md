@@ -3505,6 +3505,37 @@ Stays open:
 - **AGENTS.md rule 6** names only the snapshot frame; it should read "a data frame of the request (the snapshot, the
   recent activity or the previous plan)". Left to the maintainer, because a change there fails the review on purpose.
 
+### Three partial fixes closed (2026-12-21)
+
+The audit left SEC-16, SEC-21 and SEC-44 partial because the proof needed was not documented in this repository. The
+FoxLeague contract and backend provide it. Fixes by Claude Opus 5.5; review and the advice on the old tests by Claude
+Fable 5.2 at high effort. Each new test fails on 1.1.2.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-16 | low | A shop payment (shop products, ranked tickets, organizer fees) left the caps on FoxLeague's word that it was refunded | It stops counting once the players contract marks its shopPay hash refunded (`getShopPaymentSettled` = 2), which FoxLeague's automatic refund writes (`refundFromTreasury` with the hash). Unread or open keeps counting and is asked again at every tick for up to 31 days; a used mark ends the watch |
+| SEC-21 | low (hardening) | A fusionMint signed bytes nobody compared: the contract makes the new card from the 7 stats FoxLeague signed for each input and checks them against nothing | Before it signs, the agent reads the signed inputs and new card (layout of `fusion_mint_message`): each signed stat must be at least the card's live one, and the preview must be exactly what `fusion_mint_stats` makes of the signed stats and floors |
+| SEC-44 | low | With `WEB_UI_TRUST_PROXY=1` any local program could write `X-Real-IP` and guess passwords without a lock | `deploy/bootstrap.sh` writes `/etc/foxleague-agent/nginx-proxy.conf` (root:foxleague-agent 640), one line with a random header; the nginx template includes it in each location. `X-Real-IP` is believed only with that header (compared in constant time). Without it every local request is one address. A server whose nginx has no proof yet says so in the log and on Telegram, once |
+
+The rule of nine older tests changed with SEC-16 (they credited a refund on FoxLeague's word) and of ATTACK-1b with
+SEC-44 (it believed `X-Real-IP` without the proof). Their fixtures now give the chain's mark or nginx's proof; no
+assertion changed, in separate commits that name the old rule. The fusion fixture (`mint-fixture.ts`) paired signed
+stats of 12 to 18 with cards at 20 and a preview of 36, which an honest FoxLeague cannot serve; its signed stats are 20.
+
+What an owner behind nginx does after this update, as root: run `deploy/bootstrap.sh` (it writes the file once), add
+`include /etc/foxleague-agent/nginx-proxy.conf;` to each location of the nginx file that has `proxy_pass`, reload nginx,
+restart the agent. Until then all visitors share one count: a stranger's wrong passwords hold back every browser that
+has not signed in since the update.
+
+Stays open:
+- **Shop refunds (SEC-16).** The refund mark names the payment, not the amount or the recipient (`refundFromTreasury`
+  takes both apart from the hash). The trust moves from FoxLeague's API text to its game-server key. A refund an operator
+  sends by hand without the hash is not seen: that payment counts until it is older than a month.
+- **The fusion preview (SEC-21).** The source of the preview's numbers in FoxLeague was not traced; the agent requires
+  them to equal the contract's result, so a wrong preview only refuses the fusion.
+- **The dashboard's port (SEC-43)** as before.
+- **`X-Real-IP` (SEC-44)** on a server that has not set the proof up, as above.
+
 ## Review of the security fixes (2026-12-20)
 
 A read-only review of the fixes above at 7452667 against `main` at 45d40ff, by five reviewers, one area each: the money
