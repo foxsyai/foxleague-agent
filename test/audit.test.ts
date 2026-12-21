@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { AddressInfo } from 'node:net'
 import { Address, Mnemonic } from '@multiversx/sdk-core'
-import { ADDR, OTHER, STRANGER, card, rivalSquad, dryWallet, encodeAuction, liveWallet, setup, snapshot, tournament, withLive, withFixture } from './fixtures.ts'
+import { ADDR, OTHER, STRANGER, card, rivalSquad, dryWallet, encodeAuction, liveWallet, setup, signInCode, snapshot, tournament, withLive, withFixture } from './fixtures.ts'
 import { MAINNET, type Config } from '../src/config.ts'
 import { hexOfString, numberToHex, wholeToAtomic } from '../src/util/encoding.ts'
 import { parseAction } from '../src/executor/actions.ts'
@@ -899,6 +899,8 @@ test('login: calls made together share one login (a signature is single-use and 
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const path = new URL(String(url)).pathname
     const reply = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+    // FoxLeague's one-time sign-in code (FoxLeague #931): a new code, so a new text, each time it is asked.
+    if (path === '/api/auth/challenge') return reply({ success: true, data: signInCode() })
     if (path === '/api/auth/verify') {
       verifies++
       const { signature } = JSON.parse(String(init?.body))
@@ -1237,11 +1239,17 @@ test('S3 a paid seat FoxLeague cannot verify yet (code tx_pending, any wording) 
 })
 
 test('S3 a login never signs the same second twice for one wallet (a signature logs in once)', async () => {
-  const { FoxLeague } = await import('../src/foxleague/api.ts')
+  // Since FoxLeague #931 (21 Dec 2026) the old text is signed only for a FoxLeague without the sign-in code route (its
+  // 404) and only until 2027-01-06 14:00 UTC (SIGNIN-1): the clock is set inside that overlap, as FoxLeague's own tests do.
+  const { FoxLeague, OLD_SIGN_IN_TEXT_UNTIL } = await import('../src/foxleague/api.ts')
+  const realNow = Date.now
+  const shift = Math.min(0, OLD_SIGN_IN_TEXT_UNTIL - 3_600_000 - realNow())
+  Date.now = () => realNow() + shift
   const fox = new FoxLeague('http://fox.test', 50)
   const stamps: number[] = []
   const real = globalThis.fetch
-  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (new URL(String(url)).pathname === '/api/auth/challenge') return new Response('', { status: 404 })
     stamps.push((JSON.parse(String(init?.body ?? '{}')) as { timestamp: number }).timestamp)
     return new Response(JSON.stringify({ success: true, data: { token: `t${stamps.length}` } }))
   }) as typeof fetch
@@ -1252,6 +1260,7 @@ test('S3 a login never signs the same second twice for one wallet (a signature l
     await login(wallet)
   } finally {
     globalThis.fetch = real
+    Date.now = realNow
   }
   assert.equal(stamps.length, 2)
   assert.ok(stamps[1]! > stamps[0]!, `two different seconds, got ${stamps.join(', ')}`)

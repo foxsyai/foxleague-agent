@@ -3,6 +3,7 @@
 // plain text, and the client signs a fresh login once and replays, like the web app.
 
 import { HttpError, RateLimiter, requestJson, sleep } from '../util/http.ts'
+import { MAINNET } from '../config.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
 import type {
   DailyAllowance,
@@ -74,13 +75,80 @@ const PLAY_MATCH_TIMEOUT_MS = 95_000
 export const UPCOMING_LIMIT = 200
 export const UPCOMING_MAX_PAGES = 5
 
+/**
+ * A one-time code FoxLeague issues with the text a wallet signs (auth_codes.rs SignCode, FoxLeague #931 of 21 Dec 2026):
+ * POST /api/auth/challenge for a sign-in, POST /api/auth/action-challenge for an action that cannot be undone.
+ */
+export interface SignCode {
+  /** 32 lower-case hexadecimal characters. */
+  code: string
+  /** The exact text to sign. */
+  message: string
+  /** Unix seconds, FoxLeague's own clock. */
+  issued_at: number
+  expires_at: number
+}
+
+/**
+ * The moment FoxLeague stops taking its old sign-in text `foxleague:chain={chain}:auth-{second}` (auth.rs
+ * OLD_SIGN_IN_TEXT_UNTIL). Before it the old text is signed only for a FoxLeague without the code route (HTTP 404: a
+ * backend older than #931, such as a rollback); never after it.
+ */
+export const OLD_SIGN_IN_TEXT_UNTIL = Date.parse('2027-01-06T14:00:00Z')
+
+/**
+ * The site FoxLeague's signed texts name for a FoxLeague address, as its auth_codes.rs site_of builds it from its own
+ * address: the host in lower case, without the scheme, a port, a path or a leading `www.`. Empty when the address has
+ * no host: then no text names it and nothing is signed.
+ */
+export function siteOf(url: string): string {
+  let host: string
+  try {
+    host = new URL(url.trim()).hostname.toLowerCase()
+  } catch {
+    return ''
+  }
+  return host.startsWith('www.') ? host.slice(4) : host
+}
+
+const CODE_SHAPE = /^[0-9a-f]{32}$/
+const ISSUED_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+/** One line of plain printable ASCII: what FoxLeague's texts are, so every wallet shows them whole. */
+const PLAIN_LINE = /^[\x20-\x7e]+$/
+
+/**
+ * The code and the text of FoxLeague's answer, when the text is exactly `{first} Only sign this on {site} or in the
+ * FoxLeague app. Chain: {chain}. Code: {code}. Issued: {YYYY-MM-DDTHH:MM:SSZ}.` (auth_codes.rs) with the answer's own
+ * code; anything else throws and nothing is signed. `first` is the one sentence the caller means to sign, so a sign-in
+ * never signs an action and an action never signs a sign-in or another action. The issue time is FoxLeague's own and
+ * is not held to this machine's clock. FoxLeague's text is never repeated in an error.
+ */
+export function checkedSignCode(answer: unknown, first: string, site: string, chain: string): { code: string; message: string } {
+  const a = answer !== null && typeof answer === 'object' ? (answer as Partial<Record<keyof SignCode, unknown>>) : {}
+  const { code, message } = a
+  if (!site) throw new Error('the FoxLeague address has no site to sign for: nothing signed')
+  if (typeof code !== 'string' || !CODE_SHAPE.test(code)) throw new Error('FoxLeague\'s answer has no code of 32 lower-case hexadecimal characters: nothing signed')
+  if (typeof message !== 'string' || !PLAIN_LINE.test(message)) throw new Error('the text FoxLeague asks to sign is not one line of plain ASCII: nothing signed')
+  const head = `${first} Only sign this on ${site} or in the FoxLeague app. Chain: ${chain}. Code: ${code}. Issued: `
+  const issued = message.startsWith(head) && message.endsWith('.') ? message.slice(head.length, -1) : ''
+  if (!ISSUED_SHAPE.test(issued) || Number.isNaN(Date.parse(issued))) {
+    throw new Error(`the text FoxLeague asks to sign is not "${first}" for ${site}, chain ${chain} and its own code: nothing signed`)
+  }
+  return { code, message }
+}
+
 export class FoxLeague {
   private readonly base: string
   private readonly limiter: RateLimiter
   private readonly sessions = new Map<string, { token: string; at: number }>()
+  /** The site FoxLeague's signed texts must name: the host of the configured address (siteOf). */
+  private readonly site: string
+  /** The chain FoxLeague's signed texts must name: the agent's own. */
+  private readonly chain: string = MAINNET.chainId
 
   constructor(baseUrl: string, rps: number) {
     this.base = `${baseUrl}/api`
+    this.site = siteOf(baseUrl)
     this.limiter = new RateLimiter(rps, Math.max(2, Math.floor(rps)))
   }
 
@@ -126,8 +194,10 @@ export class FoxLeague {
     return env.data as T
   }
 
-  /** Session token for an agent: sign `foxleague:chain=1:auth-{ts}` (section 2). */
-  /** Logins in flight: calls made together share one, since a signature is single-use and the message only changes each second. */
+  /**
+   * Session token for an agent: sign FoxLeague's one-time sign-in code (docs/FOXLEAGUE-INTEGRATION.md section 2). Logins
+   * in flight: calls made together share one, since a code and a signature sign in once.
+   */
   private readonly logins = new Map<string, Promise<string>>()
 
   private token(wallet: AgentWallet): Promise<string> {
@@ -142,25 +212,55 @@ export class FoxLeague {
     return login
   }
 
-  /** The second each wallet last signed in: a signature logs in once, so the next login waits for a newer second. */
+  /** The second each wallet last signed the old text: a signature logs in once, so the next one waits for a newer second. */
   private readonly lastLoginSecond = new Map<string, number>()
 
   private async login(wallet: AgentWallet): Promise<string> {
+    const body = await this.signIn(wallet)
+    const { json } = await requestJson<Envelope<{ token: string }>>(this.limiter, `${this.base}/auth/verify`, { method: 'POST', body })
+    if (!json?.success || !json.data?.token) throw new ApiRefusal(`login failed: ${json?.error ?? 'no token'}`)
+    this.sessions.set(wallet.address, { token: json.data.token, at: Date.now() })
+    return json.data.token
+  }
+
+  /**
+   * What POST /api/auth/verify is sent: {address, code, signature}, the signature of the text FoxLeague answered to POST
+   * /api/auth/challenge with that code, once checkedSignCode found it to be exactly FoxLeague's sign-in text for this
+   * site, chain and code (FoxLeague #931). Only a FoxLeague without that route (HTTP 404) gets the old text, before
+   * OLD_SIGN_IN_TEXT_UNTIL only; any other failure (a refusal, its budget of 30 codes a minute, an error, no answer)
+   * signs nothing and the next call asks again.
+   */
+  private async signIn(wallet: AgentWallet): Promise<Record<string, unknown>> {
+    let answer: { status: number; json: unknown }
+    try {
+      answer = await requestJson<unknown>(this.limiter, `${this.base}/auth/challenge`, { method: 'POST' })
+    } catch (err) {
+      // A 404 page that is not JSON (an edge in front of FoxLeague) is still no such route.
+      if (!(err instanceof HttpError && err.status === 404)) throw err
+      answer = { status: 404, json: null }
+    }
+    if (answer.status === 404) return this.oldSignIn(wallet)
+    const env = answer.json as Envelope<unknown> | null
+    if (answer.status < 200 || answer.status > 299 || !env || typeof env !== 'object' || env.success !== true) {
+      throw new ApiRefusal(`login failed: no sign-in code (${env && typeof env === 'object' && typeof env.error === 'string' ? env.error : `HTTP ${answer.status}`})`)
+    }
+    const { code, message } = checkedSignCode(env.data, `Sign in to FoxLeague at ${this.site}.`, this.site, this.chain)
+    return { address: wallet.address, code, signature: wallet.signMessage(message) }
+  }
+
+  /** The old sign-in text, for a FoxLeague without the code route: refused from OLD_SIGN_IN_TEXT_UNTIL on. */
+  private async oldSignIn(wallet: AgentWallet): Promise<Record<string, unknown>> {
     let timestamp = Math.floor(Date.now() / 1000)
     const last = this.lastLoginSecond.get(wallet.address) ?? 0
     if (timestamp <= last) {
       await sleep((last + 1) * 1000 - Date.now() + 10)
       timestamp = last + 1
     }
+    if (timestamp * 1000 >= OLD_SIGN_IN_TEXT_UNTIL) {
+      throw new Error('login failed: FoxLeague answers no sign-in code (HTTP 404) and has refused its old sign-in text since 2027-01-06 14:00 UTC: nothing signed')
+    }
     this.lastLoginSecond.set(wallet.address, timestamp)
-    const signature = wallet.signMessage(`foxleague:chain=1:auth-${timestamp}`)
-    const { json } = await requestJson<Envelope<{ token: string }>>(this.limiter, `${this.base}/auth/verify`, {
-      method: 'POST',
-      body: { address: wallet.address, timestamp, signature },
-    })
-    if (!json?.success || !json.data?.token) throw new ApiRefusal(`login failed: ${json?.error ?? 'no token'}`)
-    this.sessions.set(wallet.address, { token: json.data.token, at: Date.now() })
-    return json.data.token
+    return { address: wallet.address, timestamp, signature: wallet.signMessage(`foxleague:chain=${this.chain}:auth-${timestamp}`) }
   }
 
   // ---- public reads ----

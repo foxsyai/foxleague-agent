@@ -1,6 +1,7 @@
 // Shared test fixture: a registered agent with an 18-card squad and mocked chain and FoxLeague clients.
 
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { Address } from '@multiversx/sdk-core'
 import { Store } from '../src/store/db.ts'
 import { Executor } from '../src/executor/executor.ts'
@@ -106,6 +107,19 @@ export function tournament(id: number, more: Record<string, unknown> = {}, parti
     participants,
   }
 }
+
+/**
+ * A one-time code as FoxLeague answers it (auth_codes.rs SignCode, FoxLeague #931 of 21 Dec 2026), a new one each call:
+ * `first` is the text's first sentence, the rest is FoxLeague's tail for `site` and `chain`. `signInCode` and
+ * `championsLeaveCode` give the two texts the agent signs; a test changes a field to make one it must not sign.
+ */
+export function signCode(first: string, site = 'foxleague.test', chain = '1', issuedAt = Math.floor(Date.now() / 1000)) {
+  const code = randomBytes(16).toString('hex')
+  const issued = new Date(issuedAt * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+  return { code, message: `${first} Only sign this on ${site} or in the FoxLeague app. Chain: ${chain}. Code: ${code}. Issued: ${issued}.`, issued_at: issuedAt, expires_at: issuedAt + 300 }
+}
+export const signInCode = (site = 'foxleague.test', chain = '1') => signCode(`Sign in to FoxLeague at ${site}.`, site, chain)
+export const championsLeaveCode = (id: number, site = 'foxleague.test', chain = '1') => signCode(`Give up my seat in Champions FoxLeague tournament ${id} at ${site}.`, site, chain)
 
 /** A chain producing blocks (HALT): the newest block of every shard under a second old. For a chain mock of a test's own. */
 export const producingBlocks = { newestBlockMs: async (_shard: number) => Date.now() - 400 }
