@@ -3509,7 +3509,8 @@ Stays open:
 
 The audit left SEC-16, SEC-21 and SEC-44 partial because the proof needed was not documented in this repository. The
 FoxLeague contract and backend provide it. Fixes by Claude Opus 5.5; review and the advice on the old tests by Claude
-Fable 5.2 at high effort. Each new test fails on 1.1.2.
+Fable 5.2 at high effort. Each new test of a defect fails on 1.1.2 (19 of them); the two controls pass on both, and the
+one that needs Linux (a new address of 127.0.0.0/8 each time) was run on the new code only.
 
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
