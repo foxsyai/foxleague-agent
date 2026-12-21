@@ -3402,7 +3402,7 @@ Stays open:
 - An installed agent keeps the old text until it takes a release with this change. That release must reach the owner's
   server and every installed copy before 2027-01-06 14:00 UTC; from then on an agent without it signs in no more.
 - Done in the same pull request: the manual sync below (SYNC-7) records the route shapes at FoxLeague's 21 Dec commit,
-  the two code routes included (56 routes), and `docs/ECONOMY-AND-RULES.md` says 56 routes.
+  the two code routes included (56 routes); `docs/ECONOMY-AND-RULES.md` says 56 routes.
 - The agent tells a Champions seat by `format` `league_knockout`, FoxLeague by `snapshot_at`. FoxLeague requires the one
   with the other; a League + Knockout without `snapshot_at` (none seen) would get a code it does not need; FoxLeague
   reads no body on a plain leave.

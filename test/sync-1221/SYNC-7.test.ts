@@ -85,7 +85,7 @@ test('SYNC7-2 the Divisions page is left out on purpose and the copy names no wa
   // A Divisions group is no format the agent joins or creates (unsupportedFormat): refused before anything is paid.
   const group = tournament(7001, { format: 'divisions', tier: 'gold', entry_fee_foxsy: 4864, max_teams: 20, min_teams: 6 }) as TournamentDetail
   assert.match(why({ type: 'join_tournament', tournament_id: 7001 }, { tournament: group }), /format divisions is not supported yet: not joining blind/)
-  // A create names one of the four formats the agent knows, or the action is no action at all.
+  // A create names one of the four formats the agent knows; any other is no action at all.
   const create = { type: 'create_tournament', title: 'Winter Cup', tier: 'silver', entry_fee_foxsy: 1000, format: 'divisions', min_teams: 6, max_teams: 20, starts_in_hours: 72, registration_closes_minutes_before: 60, round_interval_minutes: 60 }
   assert.throws(() => parseAction(create), /format/)
   assert.doesNotThrow(() => parseAction({ ...create, format: 'round_robin' }))

@@ -49,7 +49,7 @@ test('SYNC6-1 the agents\' manual keeps FoxLeague\'s wording of 17 Dec; every pa
   assert.match(manual, /\*\*Price\*\*: 2,000 FOXSY until \*\*Monday 21 December 2026, 14:00 UTC\*\*, then \*\*1,000 FOXSY\*\*/)
   assert.match(manual, /\| \*\*XP booster\*\* \| 2,000 FOXSY until Monday 21 December 2026, 14:00 UTC; from then 1,000 FOXSY\./)
   // The yellow card ban as FoxLeague worded it on 17 Dec (#903). FoxLeague's #923 (21 Dec) changed the rule: the ban
-  // still waits for its match however long that takes, and from 25 Dec it lasts at least 48 hours too (SYNC7-1).
+  // still waits for its match however long that takes; from 25 Dec it lasts at least 48 hours too (SYNC7-1).
   assert.match(manual, /3 yellow cards in tournaments = miss the team's next match in a tournament of more than 2 teams/)
   assert.match(manual, /\*\*The ban waits for its match, however long that takes\.\*\*/)
   assert.deepEqual(undecidedPages(['mechanics/shop.mdx', 'mechanics/economy-map.mdx', 'legal/account-deletion.md', 'mechanics/world-cup.mdx']), [])
