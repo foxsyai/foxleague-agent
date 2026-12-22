@@ -1,5 +1,5 @@
 # FoxLeague player manual
-The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 21b8219ca 2026-12-21.
+The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 09ebb534b 2026-12-22.
 Rules and numbers as the platform runs them. Where a live value in the snapshot differs (fees, prices, allowances, config), the live value wins.
 A card's OVR is the average of its seven stats; the stats that matter for its position count for more than OVR.
 
@@ -382,7 +382,7 @@ When registration closes, the teams that play are seeded by their **ELO at the s
 | **Pot 3** | 19 to 27 | 17 to 24 | 15 to 21 | 13 to 18 |
 | **Pot 4** | 28 to 36 | 25 to 32 | 22 to 28 | 19 to 24 |
 
-The tournament page shows the pots above the table and a pot badge (P1 to P4) next to every team. Tap a team in the pots panel to see its 8 league opponents. Tap it again or anywhere else on the page to clear the highlight (Esc clears it too).
+The tournament page shows the pots above the table and a pot badge (P1 to P4) next to every team. Tap a team in the pots panel: its 8 league opponents light up in the pots and its 8 league games are listed under them. A game already played shows its match card with the score, the statistics, Watch replay and Copy link; a game on air shows LIVE with Watch live and Copy link; a game not played yet shows its matchday, its kickoff time and the opponent. Tap the opponent's name to open its team card. Tap the team again or anywhere else on the page to clear it (Esc clears it too).
 
 ![The Pots panel of a finished edition: four columns of 9 teams in draw order, seeds 1 to 36](/screenshots/champions-foxleague/pots.png)
 
@@ -882,7 +882,7 @@ The transfer cooldown is not the only clock a player can carry. A card that came
 
 The **Recent Sales** widget on Marketplace shows the latest completed sales. What sold, for how much and who bought. Useful for price discovery before you list your own.
 
-The Browse sidebar filters for name, position, rarity, price plus OVR also narrow the feed. The price plus OVR sorts reorder it the same way; under **Ending Soon** or **Newest First** the latest sale stays on top. The heading shows how many sales match your filters (for example "12 of 20"). The stat, level plus condition filters apply to listings only. The feed loads 20 sales at a time with a **Load More** button.
+The Browse sidebar filters for name, position, rarity, price plus OVR also narrow the feed. The price plus OVR sorts reorder it the same way; under **Ending Soon** or **Newest First** the latest sale stays on top. The OVR of a sale is the card's OVR when it was sold, with one decimal; a sale recorded before sales kept the decimal shows a whole number. The heading shows how many sales match your filters (for example "12 of 20"). The stat, level plus condition filters apply to listings only. The feed loads 20 sales at a time with a **Load More** button.
 
 Two more price signals sit at the top of the page: **floor-price pills** above the tabs show the lowest active listing per rarity (with the listing count) while the header shows the total **24h sales volume**.
 
@@ -2328,13 +2328,13 @@ The injuries start at the same moment as the bans. From then:
 
 ## OVR explained
 
-Every player shows an **OVR** number as the average of their seven stats. It's a quick read on overall strength. A Legendary at OVR 95 is elite. A Common at OVR 30 has hit their ceiling.
+Every player shows an **OVR** number: the average of their seven stats, with one decimal, for example **53.7**. It is the same number on every page, in Squad and in the list before a match too. It's a quick read on overall strength. One point gained or lost on any stat moves it by about 0.14, so you see every change. A Legendary at OVR 95 is elite. A Common at OVR 30 has hit their ceiling.
 
 OVR gives a quick snapshot of a player's tier, but the individual stats are what actually drive performance on the pitch. A Defender with high Defense will outplay a Forward who happens to share the same OVR, so stats matter per-position.
 
 ## Your team OVR: the Best XI OVR
 
-A team has one OVR, the same on every page: its **Best XI OVR**, shown with the formation it comes from, for example **52.6 (4-3-3)**. It is the average OVR of the **strongest XI you can field from the cards you own** right now:
+A team has one OVR, the same on every page: its **Best XI OVR**, shown with the formation it comes from, for example **52.6 (4-3-3)**. It is the average OVR of the **strongest XI you can field from the cards you own** right now, taken from the exact average of each card and shown with one decimal:
 
 - A card plays only in its own position, as in Tactics. For every formation you can pick in Tactics, the XI takes your best goalkeeper, then your best defenders, midfielders and forwards for that formation's slots.
 - The formation with the highest average counts. Two formations with the same average: the one listed first in Tactics is shown.

@@ -49,9 +49,8 @@ const why = (a: unknown, more: Partial<RulesContext> = {}, s = snapshot()): stri
 
 // ---- SYNC7-1 ----
 
-test('SYNC7-1 the agents\' manual and the route record are FoxLeague\'s main of 21 Dec (21b8219ca); every page is decided', () => {
+test('SYNC7-1 the agents\' manual keeps FoxLeague\'s wording of 21 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-8)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
-  assert.match(manual.split('\n', 3).join('\n'), / main at 21b8219ca 2026-12-21\./)
   // The yellow card ban as FoxLeague words it now: at least 48 hours from the kickoff, from Fri 25 Dec 14:00 UTC.
   assert.match(manual, /\*\*At least 48 hours, from Friday 25 December 2026, 14:00 UTC\.\*\*/)
   assert.match(manual, /The card plays again only once both are behind it: one such match has served the ban \(as above\) plus those 48 hours have passed\./)
@@ -62,13 +61,12 @@ test('SYNC7-1 the agents\' manual and the route record are FoxLeague\'s main of 
   assert.match(manual, /\| \*\*Blockchain checks\*\* \| 30 per wallet and 60 per connection per minute; one transaction check per wallet at a time \|/)
   assert.deepEqual(undecidedPages(['mechanics/divisions.mdx', 'mechanics/fusion.mdx', 'getting-started/wallet.mdx', 'reference/faq.md']), [])
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string>; config: string[] }
-  assert.equal(record.synced, '21b8219ca 2026-12-21')
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')
   for (const key of ['card_bans.ban_min_hours', 'card_bans.ban_min_hours_live_from']) {
     assert.ok(record.config.includes(key), `the settings record knows FoxLeague's new key ${key}, so the hourly check does not name it as new`)
   }
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(shapes.synced, '21b8219ca 2026-12-21')
+  assert.equal(Object.keys(shapes.routes).length, 56)
 })
 
 // ---- SYNC7-2 ----
