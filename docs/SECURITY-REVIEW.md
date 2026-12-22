@@ -3384,6 +3384,30 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## axios 1.23.0 in the lockfile (2026-12-22)
+
+The dependency audit (`npm audit --omit=dev --audit-level=high`, a step of CI) fails on main since 2026-12-22:
+GHSA-6746-99mh-37fc (high), published that day, holds axios 1.7.6 to 1.20.0; the lockfile named 1.20.0, which
+`@multiversx/sdk-core` 16.1.0 asks for as an optional dependency (`^1.20.0`). DEP-3, its gadget test and its control are
+in `test/fix-1222/DEP-3.test.ts`: DEP-3 and the gadget failed on 89a254c (the gadget with "TypeError:
+signal.unsubscribe is not a function", uncaught) and pass now; the control passes on both versions.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DEP-3 | low (not reached) | axios 1.20.0 holds GHSA-6746-99mh-37fc (high, CWE-1321): when another flaw has polluted `Object.prototype.unsubscribe`, the fetch adapter's signal cleanup (`lib/helpers/composeSignals.js`) reads that inherited value from a real AbortSignal and calls it. A value that is not a function throws an uncaught TypeError in a microtask, which ends a Node process; a function is called with the signal. It needs the fetch adapter, a real `config.signal` and a pollution from elsewhere. It is not reached: the agent loads axios with sdk-core (`networkProviders/userAgent.js` imports `AxiosHeaders` at load) but never sends through it. No file of `src/` names axios, a network provider or an entrypoint; the agent reads the gateway, the API and FoxLeague with its own `fetch` (`src/util/http.ts`, used by `src/chain/gateway.ts` and `src/foxleague/api.ts`). In sdk-core 16.1.0 only `ProxyNetworkProvider` and `ApiNetworkProvider` ask for axios to send (built by the entrypoints or by a caller) and they name no adapter and no signal; in Node axios's default list (xhr, http, fetch) gives the http adapter | The lockfile names 1.23.0 (lockfile only, `npm update axios --ignore-scripts`), from the registry with its integrity, published like 1.20.0 by GitHub Actions as the trusted publisher, with a provenance attestation and the approval of the maintainer who approved 1.20.0. The lockfile marks no install script; its one lifecycle script, `prepare` (`husky`), was in 1.20.0 too and runs only in axios's own checkout; every install of ours passes `--ignore-scripts`. It asks for `follow-redirects` ^1.16.2 (1.16.3 stays, DEP-1) and no longer for `proxy-from-env` (axios reads the proxy variables itself since 1.22.0), so the optional entry `proxy-from-env` 2.1.0 leaves the lockfile; nothing new enters. Since 1.21.0 the cleanup reads `unsubscribe` with axios's own safe property helper and calls it only when it is a function (checked in 1.23.0's `composeSignals.js`). DEP-3 checks a version outside the range and inside sdk-core's `^1`, the registry address, a sha512 integrity, that no install script is marked for axios or what it depends on and that npm installed that version where sdk-core finds it. The gadget runs the advisory's own proof (a local `data:` URL, the fetch adapter, a real AbortSignal, a polluted value and then a polluted function) in a process of its own: no uncaught error, the function is never called and the request still answers. The control holds the facts that keep it unreached: no such name in `src/`; in sdk-core two files that require axios, two callers of `getAxios()`, no adapter or signal in the providers and entrypoints; the http adapter in Node. `npm audit --omit=dev` finds nothing; `npm audit signatures` verifies all 105 packages |
+
+Stays open:
+- Installed agents get it with the next release; the owner's server first.
+- What changed from 1.20.0 to 1.23.0 (the release notes of 1.21.0, 1.21.1, 1.22.0 and 1.23.0) touches only requests,
+  which the agent never makes through axios: the one breaking change (1.21.0) treats header defaults made of custom
+  class instances as literal headers; also `response.duration`, nullish URLs and negative timeouts refused, fetch stream
+  cleanup, Blob and FormData content types, body download timeouts and keep-alive sockets in the http adapter, an opt-in
+  response in `AxiosError#toJSON()` and `axios(url, config)` no longer writing `url` into the caller's config. Should
+  the agent ever build a network provider of sdk-core, that change is tested on its own.
+- 1.23.0 reached npm at 18:49 UTC on 2026-12-22, hours before this change. Should it show a problem, 1.22.0 and 1.21.1
+  are outside the range too.
+- Production was not read for this change and nothing was deployed.
+
 ## The review's tokens in the environment review (2026-12-22)
 
 The owner's yes of 2026-12-22 to keep the review's tokens where only main reaches them, as foxsyai/mvxsafe c386e30 (its
