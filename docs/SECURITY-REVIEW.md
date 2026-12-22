@@ -3415,7 +3415,7 @@ Stays open:
 - A sync prepared while the switch is off and sent after it goes on can be refused once by the contract (the network fee
   is lost, the FOXSY stays); the next plan prepares again. A second prepare made after the switch went on serves a
   higher limit than the first and is not signed (SEC-17): the next plan tries again.
-- Production was not read for this change and nothing was deployed.
+- Production was not read for this change.
 
 ## FoxLeague's sign-in code and request budget (2026-12-21)
 
