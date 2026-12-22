@@ -3420,6 +3420,44 @@ Stays open:
   snapshot's offered starts and the refusals carry those, as since ORG-3 (the maintainer's decision).
 - Production was not read for this change.
 
+## The review's check: a run reached its model only if that model wrote something (2026-12-22)
+
+The owner's yes of 2026-12-22 to take foxsyai/mvxsafe #59 (read only) here, in a pull request of its own. mvxsafe's
+review of its #57 failed that day with no verdict and no further run. `test/review-workflow.test.ts` failed in 2 of its
+16 tests on 1831310: the check after a run whose own model wrote nothing (6 of 7 cases) and the chain of runs with such
+records (6 of 7 cases). It passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-11 | low (fails closed) | The check between two runs said a failed run reached no model only when its record showed an error, no cost and no model in the usage (REV-3). Claude Code asks Haiku for a side task before the first turn, so a run whose own model never answered (a used-up limit, no credit left) still showed a small cost and Haiku in its usage: the check said the run reached its model, no further run started and the review ended with no verdict | The check (`&reached_model` in `.github/workflows/claude-review.yml`, one script after each run but the last) reads the run's own model from the record's `system` `init` message and starts the next run only when that model is not in `modelUsage` or wrote 0 `outputTokens`: a model that wrote nothing posted nothing, so no comment is posted or billed twice. A record whose init message names no model or whose result lists no usage is judged as before. The run's model listed without a count of 0, a record without a result or one jq cannot read starts no further run. A verdict still stops the chain first. The record is the action's `claude-execution-output.json`, the SDK messages as they came: only the action's log hides the token counts (`sanitizeModelUsage` in the pinned v1.0.248). There the init message of PR #137's review named the same model id that keys `modelUsage`. Three choices are stricter than mvxsafe's, which starts the next run in each: an empty model name counts as none, a result without `modelUsage` is judged as before and the run's model listed without a numeric `outputTokens` starts nothing. The test feeds the check records shaped like the action's and walks the four runs with them |
+
+Stays open:
+- A model the init message names that is missing from `modelUsage` starts the next run, as in mvxsafe: that is the
+  record of 22 Dec (Haiku alone). It rests on Claude Code keying `modelUsage` by the id the init message names, as the
+  log of PR #137's review shows. The CLI (version and sha512) and the action (commit) are pinned, so a change there
+  comes only with a deliberate update, which should check this again.
+- This pull request changes `.github/`, so the review fails it on purpose: the maintainer checks it by hand and merges
+  it with the bypass. It builds on #138 and takes effect after the merge, as the review runs from `main`.
+- Production was not read for this change and nothing was deployed.
+
+## The agent review runs Fable on both tokens before Opus (2026-12-22)
+
+The owner's choice: Claude Fable 5.2 reviews on the main token and then on the backup token before Claude Opus 5.5
+reviews on either. mvxsafe made the same change to its copy of this workflow (foxsyai/mvxsafe #60, read only); this
+change follows it. `test/review-workflow.test.ts` failed in 6 of its 12 tests on 9d19db4 (the order of the runs, the
+first check's NEXT, the output `retry=true`, the chain of runs, the run the verdict names and the order `AGENTS.md`
+names) and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-10 | design (the owner, 2026-12-22) | The review ran Opus on the main token before Fable on the backup token: once Fable's limit was used up on the main token, Opus reviewed while Fable could still be reached on the backup token | `.github/workflows/claude-review.yml` runs Fable on the main token, Fable on the backup token, Opus on the main token, Opus on the backup token. The backup Fable run and its check moved up; every step id stays. Each check writes `next=<token>` (empty when no run follows) instead of `retry=true`, so one check can start either of two runs: after Fable on the main token the backup token (the main token when no backup token is set, `IF_NO_BACKUP`), after Fable on the backup token the main token, after Opus on the main token the backup token. A run that reached its model is still followed by none; how a check tells that a run reached no model is REV-3's, unchanged. "Enforce verdict" reads the runs in the new order, so the summary and the status name the run that gave the verdict. The test walks the four runs and the three checks as GitHub would run them, each condition and each check's env read from the workflow. `AGENTS.md` names the order |
+
+Stays open:
+- How a check tells that a run reached no model: REV-11 (the section above), in a pull request of its own.
+- This pull request changes `.github/` and `AGENTS.md`, so the review fails it on purpose: the maintainer checks it by
+  hand and merges it with the bypass. The new order takes effect after the merge, as the review runs from `main`.
+- Production was not read for this change and nothing was deployed.
+
 ## FoxLeague's 10% royalty: sync and listing gas (2026-12-22)
 
 FoxLeague's #844 (next-foxleague `a26b7ac66`, on its mainnet branches since 19 Dec; read at `origin/main` `5918c7084`
