@@ -940,9 +940,10 @@ export function lineupStrength(s: AgentSnapshot, condition: (p: PlayerView) => n
 
 /**
  * Our eleven's OVR today, in the unit of FoxLeague's OVR range: each starter's card OVR (its 7 synced stats averaged,
- * rounded down, as FoxLeague's `models::card_ovr`) scaled by its condition, over the eleven (a slot without a card
- * counts 0). `lineup` and `condition` give another eleven or the condition after a change. Null when the team, the
- * roster or a starter's stats or condition could not be read (R54A-2).
+ * exact, as FoxLeague's `models::CardOvr` since its main of 22 Dec 2026, #939; until then it rounded each card down,
+ * SYNC8-2) scaled by its condition, over the eleven (a slot without a card counts 0). Nothing is rounded before the
+ * eleven is averaged, as in FoxLeague's team OVR. `lineup` and `condition` give another eleven or the condition after a
+ * change. Null when the team, the roster or a starter's stats or condition could not be read (R54A-2).
  */
 export function elevenOvrToday(s: AgentSnapshot, lineup: number[] | undefined = s.team?.lineup, condition: (p: PlayerView) => number = p => p.condition): number | null {
   if (!s.team || !s.players.length || !lineup?.length) return null
@@ -952,9 +953,20 @@ export function elevenOvrToday(s: AgentSnapshot, lineup: number[] | undefined = 
     if (!p) continue
     const c = condition(p)
     if (!Number.isFinite(p.syncedTotal) || !Number.isFinite(c)) return null
-    sum += (Math.floor(p.syncedTotal / 7) * (50 + Math.max(0, c) / 2)) / 100
+    sum += ((p.syncedTotal / STATS.length) * (50 + Math.max(0, c) / 2)) / 100
   }
   return sum / 11
+}
+
+/**
+ * A card's OVR as FoxLeague shows it since its main of 22 Dec 2026 (#939, `models::CardOvr::as_f64`): the average of its
+ * seven stats with one decimal, half up, worked out in whole numbers (stats adding up to 376 read 53.7; no tie can
+ * happen, as no whole number of sevenths ends in half a tenth). Null when a stat is no number: unknown, never a lower OVR.
+ */
+export function cardOvrShown(stats: readonly unknown[]): number | null {
+  if (stats.length !== STATS.length || !stats.every(v => typeof v === 'number' && Number.isFinite(v))) return null
+  const sum = (stats as number[]).reduce((a, b) => a + b, 0)
+  return Math.floor((20 * sum + STATS.length) / (2 * STATS.length)) / 10
 }
 
 /**
@@ -1284,13 +1296,17 @@ function mintFusion(a: Extract<Action, { type: 'fuse' }>, s: AgentSnapshot, ctx:
   return allow(fee, { fee, nonces: a.player_nonces, positionChoice: a.position_of, prepared: p }, 'play', [`2 cards fewer, ${mintedText(p) ?? `a new ${output}`} in their place (minted now, level 1, condition 100)`])
 }
 
-/** What FoxLeague's preview says the fusion mints, from numbers and known words only, or null when it is not readable. */
+/**
+ * What FoxLeague's preview says the fusion mints, from numbers and known words only; null when it is not readable.
+ * Its OVR has one decimal since FoxLeague's main of 22 Dec 2026 (#939, SYNC8-4): any number on the OVR scale of 0 to 100.
+ */
 function mintedText(p: FusionPrepared): string | null {
   const v = p.preview
   const rarities = ['Uncommon', 'Rare', 'Epic', 'Legendary']
-  if (!v || !rarities.includes(v.rarity) || !['GK', 'DEF', 'MID', 'FWD'].includes(v.position) || !Number.isInteger(v.ovr) || !Array.isArray(v.stats)) return null
+  const ovr = v?.ovr
+  if (!v || !rarities.includes(v.rarity) || !['GK', 'DEF', 'MID', 'FWD'].includes(v.position) || typeof ovr !== 'number' || !(ovr >= 0 && ovr <= 100) || !Array.isArray(v.stats)) return null
   const stats = v.stats.filter(x => (STATS as readonly string[]).includes(x?.stat) && Number.isInteger(x.value)).map(x => `${x.stat} ${x.value}`)
-  return `a new ${v.rarity} ${v.position}, OVR ${v.ovr}${stats.length === 7 ? ` (${stats.join(', ')})` : ''}`
+  return `a new ${v.rarity} ${v.position}, OVR ${Math.round(ovr * 10) / 10}${stats.length === 7 ? ` (${stats.join(', ')})` : ''}`
 }
 
 /**

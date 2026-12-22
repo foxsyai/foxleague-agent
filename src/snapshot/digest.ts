@@ -6,7 +6,7 @@ import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } fro
 import { OFFERED_STARTS_WHY, calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
-import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
+import { auctionMinRaisePercent, cardOvrShown, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
 import { agentName } from '../names.ts'
@@ -700,7 +700,8 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     out.push(raise === null ? 'A bid must reach the reserve; the raise over a top bid could not be read, so no raise is placed.' : `A bid must reach the reserve, or the top bid plus ${raise} percent.`)
     out.push('Open auctions: the 10 strongest, then the 3 cheapest of each rarity (nonce, card, OVR, price now, ends):')
     for (const l of m.auctions) {
-      const ovr = Math.round((l.speed + l.accuracy + l.defense + l.power + l.control + l.vision + l.stamina) / 7)
+      // The card's OVR as FoxLeague shows it since its main of 22 Dec 2026: one decimal, never rounded to a whole number (SYNC8-3).
+      const ovr = cardOvrShown([l.speed, l.accuracy, l.defense, l.power, l.control, l.vision, l.stamina])
       const price = l.highest_bid ? `top bid ${known(l.highest_bid)}` : `reserve ${known(l.min_price, '?')}`
       // Hours left out are FoxLeague's default lock, as on the agent's own cards (audit 2026-11-11, EDGE-1).
       const lock = transferLockEnd(l.transferred_at, l.transfer_cooldown_hours, s.config)
