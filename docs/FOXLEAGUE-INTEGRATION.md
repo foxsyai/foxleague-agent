@@ -2174,7 +2174,7 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   its own open tournament, about 10 percent either way around its best XI OVR. Since 2026-12-22 (CREATE-TOP, the
   owner's rule) the executor asks it of every public tournament the agent creates by itself: `ovr_max` its best XI OVR
   rounded up and no higher, a minimum optional (the snapshot suggests that top and counts the leaderboard teams under
-  it); without the top, with a higher one or with the best XI OVR unread the create is refused. A private tournament,
+  it; the prompt asks for that top alone, PROMPT-TOP); without the top, with a higher one or with the best XI OVR unread the create is refused. A private tournament,
   a targeted challenge and the owner's own create (Telegram `/do`) are unchanged. Since 2026-11-06 an open challenge, at every
   level, must carry a range whose maximum is at most its best XI OVR rounded up (FoxLeague's join check then keeps
   every team stronger by OVR out), and the maximum of a 1v1's range is never raised or removed.
