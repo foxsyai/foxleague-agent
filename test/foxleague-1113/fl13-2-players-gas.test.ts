@@ -16,7 +16,7 @@ const CODE_2026_10 = 454_700 // 63,693 - 59,146 bytes: the 2026-09-25 samples on
 
 type Call = { name: string; limit: bigint; used: [number, number] }
 
-/** Every players-contract call the agent signs with its own limit, and its gas on the 72,036-byte contract (least, most). */
+/** Every players-contract call the agent signs with its own limit; `used` is its gas on the 72,036-byte contract (least, most). */
 const calls = (): Call[] => [
   // `fusion`, the old fusion that draws from the pool: 14,428,275 today + 834,300 (gasLimits.ts FUSION_GAS_LIMIT).
   { name: 'fusion', limit: fusionTx(ADDR, 10n ** 20n, [1, 2, 3], 0).gasLimit, used: [15_262_575, 15_262_575] },
@@ -50,7 +50,7 @@ test('FL13-2: every players-contract limit the agent signs is 1.4x to 1.8x of it
 // FoxLeague's #844 (next-foxleague a26b7ac66; the upgrade is not on mainnet yet): the players contract of the 10% creator
 // royalty is 75,471 bytes, 3,435 more than today's, about 343,500 gas more on every call. Only auctionList and syncMyStats
 // make the move to 10% (player_nft.rs `royalty_update_in_passing`); a listing reads the owner switch every time, about
-// 191,777 at depth 5 of the contract's data trie, and with the switch on a card below 10% adds GetGasLeft (1,000) and one
+// 191,777 at depth 5 of the contract's data trie. With the switch on a card below 10% adds GetGasLeft (1,000) and one
 // ESDTMetaDataUpdate of about 1,290,000 (FoxLeague's testnet estimate; gasLimits.ts AUCTION_GAS, gasBand.test.ts).
 const ROYALTY_CODE = 343_500
 const SWITCH_READ = 191_777
