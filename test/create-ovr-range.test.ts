@@ -117,7 +117,7 @@ test('R35A-2 a tournament create carries the range; a failed best XI OVR read cr
 // Owner, 2026-10-24: what the agent creates should carry a range by default, about 10 percent either way around its
 // best XI OVR, so teams of its strength enter; the agent decides, widening it when tournaments fill slowly. Since the
 // owner's rule of 22 Dec 2026 (CREATE-TOP) the snapshot suggests the top alone, the best XI OVR rounded up (at most
-// 100); the prompt's line about the old default is byte-stable and left to the owner (test/fix-1222/CREATE-TOP.test.ts).
+// 100); the prompt says so too (PROMPT-TOP).
 test('the snapshot suggests a top at the best XI OVR rounded up for the agent\'s own public tournament', async () => {
   const { renderDigest } = await import('../src/snapshot/digest.ts')
   const s = snapshot()
@@ -125,7 +125,6 @@ test('the snapshot suggests a top at the best XI OVR rounded up for the agent\'s
   assert.match(renderDigest(s), /Your best XI OVR \(what OVR ranges are checked against\): 31\.4; a public tournament you create takes ovr_max 32 \(your best XI OVR rounded up/)
   s.auth!.bestXiOvr = 99.5
   assert.match(renderDigest(s), /takes ovr_max 100 \(/, 'at most 100')
-  // The prompt still offers the old default (byte-stable for the prompt cache; changing it is the owner's call): kept
-  // pinned, so a change to it is seen. The executor refuses a create that follows it (CREATE-TOP).
-  assert.match(SYSTEM_PROMPT, /On your own open tournament set one by default, about 10 percent either way around your best XI OVR \(the snapshot suggests it\), so teams of your strength can enter; widen it when recent tournaments filled slowly/)
+  // The prompt says the same since PROMPT-TOP (test/fix-1222/PROMPT-TOP.test.ts): a top only, no minimum.
+  assert.match(SYSTEM_PROMPT, /On your own open tournament set only a top, exactly your best XI OVR rounded up \(the snapshot suggests it\), so only teams of your strength or weaker can enter; no minimum is needed/)
 })
