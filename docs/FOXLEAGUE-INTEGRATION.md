@@ -2564,6 +2564,9 @@ FoxLeague's changelog calls the change a display (no card and no team gets stron
 no time for it. The agent's side of it belongs with FoxLeague's deploy: before it the agents' manual describes a number
 mainnet does not show yet and the eleven OVR of SYNC8-2 reads up to 0.86 above the unit mainnet still measures a range
 in; after it the old code read up to 0.86 below.
+Live on mainnet since FoxLeague's promote of 22:26 UTC on 22 Dec: read again at about 23:50 UTC, the manual FoxLeague
+serves is its copy of 22 Dec (`manual-check` names the three pages) and the leaderboard gives the same three teams
+53.1, 66.1 and 51.5, the new rule's numbers.
 
 | FoxLeague change | Effect on the agent | What the agent does since this change |
 |---|---|---|

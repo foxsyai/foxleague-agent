@@ -3394,7 +3394,9 @@ up to 0.86 higher than over cards rounded down. Range bounds stay whole numbers,
 next to this one was read through git only (read only). Mainnet was read once on 22 Dec between 20:15 and 20:40 UTC
 (the leaderboard, three teams with their cards, the served manual pages and the API description): it does not run #939
 yet. The three teams' `best_xi_ovr` (52.6, 65.6, 51.0) is the old rule's number; over the exact values they read 53.1,
-66.1 and 51.5. Details in `docs/FOXLEAGUE-INTEGRATION.md`, section 35. In `test/sync-1222/SYNC-8.test.ts` SYNC8-1
+66.1 and 51.5. Read again at about 23:50 UTC, after FoxLeague's promote of 22:26 UTC: the manual FoxLeague serves is
+its copy of 22 Dec and the leaderboard gives the three teams 53.1, 66.1 and 51.5, so mainnet runs #939 since that night.
+Details in `docs/FOXLEAGUE-INTEGRATION.md`, section 35. In `test/sync-1222/SYNC-8.test.ts` SYNC8-1
 failed on 89a254c and SYNC8-2 to SYNC8-4 on dc3ea67 (the sync without the fix); all pass now. Fixes by Claude Opus 5.5.
 
 | Id | Severity | Finding | Fix |
@@ -3412,11 +3414,10 @@ are FoxLeague's own numbers, read as they are; the lineup strength and the fusio
 OVR; the market price per rarity reads no OVR of a sale.
 
 Stays open:
-- Mainnet does not run #939 yet and FoxLeague's changelog sets no time for it (a popup planned for 28 Dec was dropped by
-  its #942). This change belongs with FoxLeague's deploy: before it the hourly checks name the three pages and the three
-  route shapes as changed (both checks were run against this copy on 22 Dec and did), the agents' manual describes a
-  number mainnet does not show yet and the eleven of SYNC8-2 reads up to 0.86 above the unit mainnet still measures a
-  range in (a top up to about 1 OVR higher passes the 10 percent test at the same condition). The owner decides when.
+- Mainnet runs #939 since FoxLeague's promote of 22:26 UTC on 22 Dec (read again at about 23:50 UTC, above). Until
+  this change is deployed the agents' manual describes the old whole-number OVR, the eleven of SYNC8-2 reads up to 0.86
+  below the unit mainnet now measures a range in and the hourly checks name the three pages and the three route shapes
+  as changed. Installed agents get it with the next release.
 - `rivalStrength` turns a rival's best XI OVR back into a stats total (times 77). Over exact values it is within 3.85
   stat points (0.05 times 77) of the eleven it comes from and may read that much above it, the stricter side; before it
   read up to 66 below. Left as it is.
