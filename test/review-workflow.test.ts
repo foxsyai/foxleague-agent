@@ -14,7 +14,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -224,23 +224,37 @@ test('REV-2 the clean-up runs before the action starts, and the reviewer is told
 
 // REV-3 (owner, 2026-11-23): Fable's weekly limit on the main token stood at 97 percent. The review fell back only to
 // the backup token, with Fable again: once both tokens' Fable was used up no review recorded a verdict. The owner's
-// order: the main token with Claude Fable 5.2 at high effort, then the main token with Claude Opus 5.5 at extra-high
-// effort, then the backup token with Fable, then the backup token with Opus. Each next run starts only when the run
-// before it reached no model (a limit used up, no credit left, a token expired or revoked): a run that reached the
-// model is never followed by another, so no comment is posted or billed twice. Claude Code's --fallback-model cannot
-// do this: billing and rate limit errors never trigger its switch (code.claude.com/docs/en/model-config.md).
-const REVIEWS = [
-  { name: 'Claude Code review', id: 'review', token: 'CLAUDE_CODE_OAUTH_TOKEN', model: 'claude-fable-5-2', effort: 'high' },
-  { name: 'Claude Code review with Opus', id: 'review_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN', model: 'claude-opus-5-5', effort: 'xhigh' },
-  { name: 'Claude Code review on the backup token', id: 'review_backup', token: 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP', model: 'claude-fable-5-2', effort: 'high' },
-  { name: 'Claude Code review on the backup token with Opus', id: 'review_backup_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP', model: 'claude-opus-5-5', effort: 'xhigh' },
+// order then: the main token with Claude Fable 5.2 at high effort, then the main token with Claude Opus 5.5 at
+// extra-high effort, then the backup token with Fable, then the backup token with Opus. Each next run starts only when
+// the run before it reached no model (a limit used up, no credit left, a token expired or revoked): a run that reached
+// the model is never followed by another, so no comment is posted or billed twice. Claude Code's --fallback-model
+// cannot do this: billing and rate limit errors never trigger its switch (code.claude.com/docs/en/model-config.md).
+//
+// REV-10 (owner, 2026-12-22): Fable on both tokens before Opus. The order: the main token with Fable, the backup token
+// with Fable, the main token with Opus, the backup token with Opus. Without a backup token Opus on the main token
+// follows Fable on the main token. A check now names the token of the run it starts (next=backup, next=main or next=
+// when none starts), so one check can lead to two different runs. How a check tells that a run reached no model is
+// REV-3's, unchanged.
+type Review = { name: string; id: string; token: string; model: string; effort: string; when: string | null }
+const REVIEWS: Review[] = [
+  { name: 'Claude Code review', id: 'review', token: 'CLAUDE_CODE_OAUTH_TOKEN', model: 'claude-fable-5-2', effort: 'high', when: null },
+  { name: 'Claude Code review on the backup token', id: 'review_backup', token: 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP', model: 'claude-fable-5-2', effort: 'high', when: "steps.started.outputs.next == 'backup'" },
+  { name: 'Claude Code review with Opus', id: 'review_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN', model: 'claude-opus-5-5', effort: 'xhigh', when: "steps.started.outputs.next == 'main' || steps.started_backup.outputs.next == 'main'" },
+  { name: 'Claude Code review on the backup token with Opus', id: 'review_backup_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP', model: 'claude-opus-5-5', effort: 'xhigh', when: "steps.started_opus.outputs.next == 'backup'" },
 ]
-// The check after each run but the last: its id and the token the next run uses.
+// The check after each run but the last: its id, the run it checks, the token of the run it may start and, after Fable
+// on the main token only, the token it uses instead when no backup token is set.
 const CHECKS = [
-  { name: 'Did the review reach the model', id: 'started', next: 'main' },
-  { name: 'Did the Opus review reach the model', id: 'started_opus', next: 'backup' },
-  { name: 'Did the backup review reach the model', id: 'started_backup', next: 'backup' },
+  { name: 'Did the review reach the model', id: 'started', after: 'review', next: 'backup', ifNoBackup: 'main' },
+  { name: 'Did the backup review reach the model', id: 'started_backup', after: 'review_backup', next: 'main', ifNoBackup: null },
+  { name: 'Did the Opus review reach the model', id: 'started_opus', after: 'review_opus', next: 'backup', ifNoBackup: null },
 ]
+const review = (id: string): Review => {
+  const r = REVIEWS.find(x => x.id === id)
+  assert.ok(r, `no review run with the id ${id}`)
+  return r
+}
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** The lines of the step with this name, up to the next step, the comment above it or the next job. */
 function stepBlock(name: string): string {
@@ -255,6 +269,20 @@ function stepBlock(name: string): string {
   return block.join('\n')
 }
 
+/** The `env:` of a step as written, each value as text (an expression stays an expression). */
+function stepEnv(name: string): Record<string, string> {
+  const lines = stepBlock(name).split('\n')
+  const at = lines.indexOf('        env:')
+  const env: Record<string, string> = {}
+  if (at < 0) return env
+  for (const l of lines.slice(at + 1)) {
+    const m = /^ {10}(\w+): (.*)$/.exec(l)
+    if (!m) break
+    env[m[1]!] = m[2]!.replace(/^'(.*)'$/, '$1')
+  }
+  return env
+}
+
 /** The claude_args of a run of the action, through its YAML anchor or alias. */
 function claudeArgs(block: string): string {
   const name = /^ {10}claude_args: [&*](\w+)/m.exec(block)?.[1]
@@ -267,6 +295,16 @@ function claudeArgs(block: string): string {
     body.push(l.slice(12))
   }
   return body.join('\n')
+}
+
+/** A temporary folder for `fn`, removed when it returns or throws. */
+function withTemp<T>(fn: (temp: string) => T): T {
+  const temp = mkdtempSync(join(tmpdir(), 'foxagent-rev3-'))
+  try {
+    return fn(temp)
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
 }
 
 /** Runs a step's script with this environment; its GITHUB_OUTPUT and step summary come back. */
@@ -285,7 +323,7 @@ function runScript(name: string, env: Record<string, string>, temp: string): { s
 const NO_MODEL = JSON.stringify([{ type: 'system', subtype: 'init' }, { type: 'result', is_error: true, total_cost_usd: 0, modelUsage: {} }])
 const SOME_MODEL = JSON.stringify([{ type: 'result', is_error: true, total_cost_usd: 1.25, modelUsage: { 'claude-fable-5-2': { inputTokens: 9000, outputTokens: 800 } } }])
 
-test("REV-3 the reviews run in the owner's order: Fable then Opus on the main token, then the same on the backup token", () => {
+test("REV-10 the reviews run in the owner's order: Fable on the main token, then on the backup token, then Opus on the main token, then on the backup token", () => {
   const lines = WORKFLOW.split('\n')
   const runs = lines.flatMap((l, i) => (/^\s+uses: anthropics\/claude-code-action@/.test(l) ? [i] : []))
   const names = runs.map(i => lines.slice(0, i).reverse().map(l => /^ {6}- name: (.*)$/.exec(l)?.[1]).find(Boolean))
@@ -299,84 +337,240 @@ test("REV-3 the reviews run in the owner's order: Fable then Opus on the main to
     const args = claudeArgs(block)
     assert.match(args, new RegExp(`^--model ${r.model}$`, 'm'), r.name)
     assert.match(args, new RegExp(`^--effort ${r.effort}$`, 'm'), r.name)
+    // The first run always starts; every other one only on the check named in its condition.
+    if (r.when === null) assert.doesNotMatch(block, /^ {8}if:/m, `${r.name} has no condition`)
+    else assert.match(block, new RegExp(`^ {8}if: \\$\\{\\{ ${escape(r.when)} \\}\\}$`, 'm'), `${r.name} starts on ${r.when}`)
   }
+  // Each check comes right after the run it checks and before the next run.
+  const first = lines.indexOf(`      - name: ${REVIEWS[0]!.name}`)
+  const last = lines.indexOf(`      - name: ${REVIEWS[REVIEWS.length - 1]!.name}`)
+  assert.ok(first > 0 && last > first, 'the first and the last run are in the workflow')
+  const steps = lines.slice(first, last + 1).flatMap(l => /^ {6}- name: (.*)$/.exec(l)?.[1] ?? [])
+  assert.deepEqual(steps, [REVIEWS[0]!.name, CHECKS[0]!.name, REVIEWS[1]!.name, CHECKS[1]!.name, REVIEWS[2]!.name, CHECKS[2]!.name, REVIEWS[3]!.name])
 })
 
 test('REV-3 the Opus runs take the Fable runs\' arguments with only the model and the effort changed', () => {
   const plain = (args: string) => args.replace(/^--model .*$/m, '').replace(/^--effort .*$/m, '')
-  const fable = claudeArgs(stepBlock(REVIEWS[0]!.name))
-  const opus = claudeArgs(stepBlock(REVIEWS[1]!.name))
+  const fable = claudeArgs(stepBlock(review('review').name))
+  const opus = claudeArgs(stepBlock(review('review_opus').name))
   assert.notEqual(fable, opus)
   assert.equal(plain(opus), plain(fable), 'the tools, the turns and the settings are the same')
+  // Both tokens run the same arguments for the same model.
+  assert.equal(claudeArgs(stepBlock(review('review_backup').name)), fable)
+  assert.equal(claudeArgs(stepBlock(review('review_backup_opus').name)), opus)
   for (const r of REVIEWS) assert.match(stepBlock(r.name), /^ {10}prompt: (&review_prompt \||\*review_prompt)$/m, `${r.name} reads the same prompt`)
 })
 
-test('REV-3 each next run starts only after a check that the run before it reached no model', () => {
-  for (const [i, c] of CHECKS.entries()) {
+test('REV-10 every YAML alias of the review comes after its anchor', () => {
+  // GitHub reads the file as YAML: an alias above its anchor is an error and no run of the workflow starts.
+  const lines = WORKFLOW.split('\n')
+  const anchors = new Map<string, number>()
+  for (const [i, l] of lines.entries()) {
+    const m = /^\s+[\w-]+: &(\w+)( \|)?$/.exec(l)
+    if (m) {
+      assert.ok(!anchors.has(m[1]!), `&${m[1]} is defined once`)
+      anchors.set(m[1]!, i)
+    }
+  }
+  assert.deepEqual([...anchors.keys()].sort(), ['opus_args', 'reached_model', 'review_args', 'review_prompt'])
+  let aliases = 0
+  for (const [i, l] of lines.entries()) {
+    const m = /^\s+[\w-]+: \*(\w+)$/.exec(l)
+    if (!m) continue
+    aliases++
+    const at = anchors.get(m[1]!)
+    assert.ok(at !== undefined && at < i, `line ${i + 1} takes *${m[1]} before its anchor`)
+  }
+  // review_backup (prompt, arguments), started_backup, review_opus (prompt), started_opus, review_backup_opus (prompt,
+  // arguments).
+  assert.equal(aliases, 7)
+})
+
+test('REV-10 each next run starts only after a check that the run before it reached no model', () => {
+  for (const c of CHECKS) {
     const block = stepBlock(c.name)
     assert.match(block, new RegExp(`^ {8}id: ${c.id}$`, 'm'), c.name)
-    assert.match(block, new RegExp(`^ {8}if: \\$\\{\\{ steps\\.${REVIEWS[i]!.id}\\.outcome == 'failure' \\}\\}$`, 'm'), `${c.name} runs after a failed ${REVIEWS[i]!.name}`)
-    assert.match(block, new RegExp(`^ {10}NEXT: ${c.next}$`, 'm'), `${c.name}: the next run uses the ${c.next} token`)
-    assert.match(stepBlock(REVIEWS[i + 1]!.name), new RegExp(`^ {8}if: \\$\\{\\{ steps\\.${c.id}\\.outputs\\.retry == 'true' \\}\\}$`, 'm'), `${REVIEWS[i + 1]!.name} waits for ${c.name}`)
+    assert.match(block, new RegExp(`^ {8}if: \\$\\{\\{ steps\\.${c.after}\\.outcome == 'failure' \\}\\}$`, 'm'), `${c.name} runs after a failed ${review(c.after).name}`)
+    const env = stepEnv(c.name)
+    assert.equal(env.NEXT, c.next, `${c.name}: the next run uses the ${c.next} token`)
+    assert.equal(env.IF_NO_BACKUP, c.ifNoBackup ?? undefined, `${c.name}: without a backup token ${c.ifNoBackup ? `the ${c.ifNoBackup} token` : 'no run'} follows`)
+    assert.equal(env.HAS_BACKUP, "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}", `${c.name} knows whether a backup token is set`)
   }
-  // One script for the three checks.
+  // One script for the three checks: the first one's, by its anchor.
+  assert.match(stepBlock(CHECKS[0]!.name), /^ {8}run: &reached_model \|$/m)
   for (const c of CHECKS.slice(1)) assert.match(stepBlock(c.name), /^ {8}run: \*reached_model$/m, c.name)
 })
 
-test('REV-3 the check starts the next run only when the run before it reached no model and left no verdict', () => {
-  const cases: [string, { record?: string; verdict?: string; next: string; backup: boolean }, string][] = [
-    ['no model, Opus on the main token next (needs no backup secret)', { record: NO_MODEL, next: 'main', backup: false }, 'true'],
-    ['no model, the backup token next, a backup secret set', { record: NO_MODEL, next: 'backup', backup: true }, 'true'],
-    ['no model, the backup token next, no backup secret', { record: NO_MODEL, next: 'backup', backup: false }, 'false'],
-    ['the run reached the model: no second run, no comment twice', { record: SOME_MODEL, next: 'main', backup: true }, 'false'],
-    ['a verdict was recorded', { record: NO_MODEL, verdict: 'pass\nchecked', next: 'main', backup: true }, 'false'],
-    ['no record to read', { next: 'main', backup: true }, 'false'],
+test('REV-10 the check names the token of the run it starts, only when the run before it reached no model and left no verdict', () => {
+  type Case = { record?: string; verdict?: string; next: string; ifNoBackup?: string; backup: boolean }
+  const cases: [string, Case, string][] = [
+    ['Fable reached no model on the main token: Fable on the backup token next', { record: NO_MODEL, next: 'backup', ifNoBackup: 'main', backup: true }, 'backup'],
+    ['Fable reached no model on the main token, no backup secret: Opus on the main token next', { record: NO_MODEL, next: 'backup', ifNoBackup: 'main', backup: false }, 'main'],
+    ['Fable reached no model on the backup token: Opus on the main token next', { record: NO_MODEL, next: 'main', backup: true }, 'main'],
+    ['Opus reached no model on the main token: Opus on the backup token next', { record: NO_MODEL, next: 'backup', backup: true }, 'backup'],
+    ['Opus reached no model on the main token, no backup secret: no further run', { record: NO_MODEL, next: 'backup', backup: false }, ''],
+    ['the run reached the model: no second run, no comment twice', { record: SOME_MODEL, next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the run reached the model, no backup secret: no second run on the main token either', { record: SOME_MODEL, next: 'backup', ifNoBackup: 'main', backup: false }, ''],
+    ['Fable on the backup token reached the model: no Opus run', { record: SOME_MODEL, next: 'main', backup: true }, ''],
+    ['a verdict was recorded', { record: NO_MODEL, verdict: 'pass\nchecked', next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['no record to read', { next: 'main', backup: true }, ''],
   ]
-  for (const [what, c, retry] of cases) {
-    const temp = mkdtempSync(join(tmpdir(), 'foxagent-rev3-'))
-    const record = join(temp, 'claude-execution-output.json')
-    if (c.record) writeFileSync(record, c.record)
-    if (c.verdict) writeFileSync(join(temp, 'claude-review-verdict'), c.verdict)
-    const r = runScript(CHECKS[0]!.name, { NEXT: c.next, HAS_BACKUP: String(c.backup) }, temp)
-    assert.equal(r.status, 0, `${what}: ${r.out}`)
-    assert.match(r.outputs, new RegExp(`^retry=${retry}$`, 'm'), `${what}: ${r.out}`)
-    // The next run's own record is the one the next check reads: never this run's.
-    if (retry === 'true') assert.ok(!existsSync(record), `${what}: the record of the run that reached no model is removed`)
+  for (const [what, c, next] of cases) {
+    withTemp(temp => {
+      const record = join(temp, 'claude-execution-output.json')
+      if (c.record) writeFileSync(record, c.record)
+      if (c.verdict) writeFileSync(join(temp, 'claude-review-verdict'), c.verdict)
+      const env: Record<string, string> = { NEXT: c.next, HAS_BACKUP: String(c.backup) }
+      if (c.ifNoBackup) env.IF_NO_BACKUP = c.ifNoBackup
+      const r = runScript(CHECKS[0]!.name, env, temp)
+      assert.equal(r.status, 0, `${what}: ${r.out}`)
+      assert.equal(r.outputs, `next=${next}\n`, `${what}: ${r.out}`)
+      if (next !== '') {
+        assert.match(r.out, new RegExp(`the next run reviews this PR on the ${next} token`), `${what}: the log names the token`)
+        // The next run's own record is the one the next check reads: never this run's.
+        assert.ok(!existsSync(record), `${what}: the record of the run that reached no model is removed`)
+      }
+    })
+  }
+})
+
+// The four runs and the three checks as GitHub would run them: each step's `if:` read from the workflow and decided on
+// the outcomes and outputs of the steps before it, each check run with bash with its own `env:` from the workflow, then
+// "Enforce verdict" with its own. A run either reaches no model (fails with REV-3's record of no model), records a
+// verdict or reaches its model and stops without one (a limit in the middle, a timeout).
+type Does = 'no model' | 'verdict' | 'stopped'
+function chain(backup: boolean, does: Record<string, Does>): { started: string[]; by: string; status: number | null } {
+  const lines = WORKFLOW.split('\n')
+  const first = lines.indexOf(`      - name: ${REVIEWS[0]!.name}`)
+  const last = lines.indexOf(`      - name: ${REVIEWS[REVIEWS.length - 1]!.name}`)
+  assert.ok(first > 0 && last > first, 'the first and the last run are in the workflow')
+  const names = lines.slice(first, last + 1).flatMap(l => /^ {6}- name: (.*)$/.exec(l)?.[1] ?? [])
+  const outcome: Record<string, string> = {}
+  const outputs: Record<string, Record<string, string>> = {}
+  const holds = (expr: string) => expr.split(' || ').some(part => {
+    let m = /^steps\.(\w+)\.outcome == '(\w*)'$/.exec(part)
+    if (m) return (outcome[m[1]!] ?? '') === m[2]
+    m = /^steps\.(\w+)\.outputs\.(\w+) == '(\w*)'$/.exec(part)
+    if (m) return (outputs[m[1]!]?.[m[2]!] ?? '') === m[3]
+    assert.fail(`the condition "${part}" is not one this test can decide`)
+  })
+  return withTemp(temp => {
+    const started: string[] = []
+    for (const name of names) {
+      const block = stepBlock(name)
+      const id = /^ {8}id: (\w+)$/m.exec(block)?.[1]
+      assert.ok(id, `${name} has an id`)
+      const when = /^ {8}if: \$\{\{ (.*) \}\}$/m.exec(block)?.[1]
+      const out: Record<string, string> = {}
+      outputs[id] = out
+      if (when !== undefined && !holds(when)) {
+        outcome[id] = 'skipped'
+        continue
+      }
+      if (/^ {8}uses: anthropics\/claude-code-action@/m.test(block)) {
+        started.push(id)
+        // A run the case does not name records a verdict: a run that should not start shows in `started`.
+        const what = does[id] ?? 'verdict'
+        writeFileSync(join(temp, 'claude-execution-output.json'), what === 'no model' ? NO_MODEL : SOME_MODEL)
+        if (what === 'verdict') writeFileSync(join(temp, 'claude-review-verdict'), `pass\nread by ${id}\n`)
+        outcome[id] = what === 'verdict' ? 'success' : 'failure'
+        continue
+      }
+      assert.match(block, /^ {8}run: (&reached_model \||\*reached_model)$/m, `${name} is a run of the action or the check between two runs`)
+      const env: Record<string, string> = {}
+      for (const [k, v] of Object.entries(stepEnv(name))) {
+        if (v === "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}") env[k] = String(backup)
+        else {
+          assert.doesNotMatch(v, /\$\{\{/, `${name}: ${k} is an expression this test cannot fill in`)
+          env[k] = v
+        }
+      }
+      const r = runScript(CHECKS[0]!.name, env, temp)
+      assert.equal(r.status, 0, `${name}: ${r.out}`)
+      outcome[id] = 'success'
+      for (const l of r.outputs.split('\n')) {
+        const m = /^(\w+)=(.*)$/.exec(l)
+        if (m) out[m[1]!] = m[2]!
+      }
+    }
+    const env: Record<string, string> = {}
+    for (const [k, v] of Object.entries(stepEnv('Enforce verdict'))) {
+      const m = /^\$\{\{ steps\.(\w+)\.outcome \}\}$/.exec(v)
+      assert.ok(m, `Enforce verdict: ${k} is the outcome of a step`)
+      env[k] = outcome[m[1]!] ?? ''
+    }
+    const v = runScript('Enforce verdict', env, temp)
+    return { started, by: /^by=(.*)$/m.exec(v.outputs)?.[1] ?? '', status: v.status }
+  })
+}
+
+test('REV-10 a run starts only when the one before it reached no model: Fable on both tokens, then Opus on both', () => {
+  const MF = 'Fable 5.2 high on the main token', BF = 'Fable 5.2 high on the backup token'
+  const MO = 'Opus 5.5 xhigh on the main token', BO = 'Opus 5.5 xhigh on the backup token'
+  const cases: [string, boolean, Record<string, Does>, string[], string, number][] = [
+    ['Fable answers on the main token', true, { review: 'verdict' }, ['review'], MF, 0],
+    ['Fable reaches no model on the main token and answers on the backup token', true, { review: 'no model', review_backup: 'verdict' }, ['review', 'review_backup'], BF, 0],
+    ['Fable reaches no model on both tokens, Opus answers on the main token', true, { review: 'no model', review_backup: 'no model', review_opus: 'verdict' }, ['review', 'review_backup', 'review_opus'], MO, 0],
+    ['only Opus on the backup token reaches its model', true, { review: 'no model', review_backup: 'no model', review_opus: 'no model', review_backup_opus: 'verdict' }, ['review', 'review_backup', 'review_opus', 'review_backup_opus'], BO, 0],
+    ['no run reaches a model', true, { review: 'no model', review_backup: 'no model', review_opus: 'no model', review_backup_opus: 'no model' }, ['review', 'review_backup', 'review_opus', 'review_backup_opus'], BO, 1],
+    // The edge: without a backup token, Fable on the main token is still followed by Opus on the main token.
+    ['no backup token: Fable reaches no model, Opus answers on the main token', false, { review: 'no model', review_opus: 'verdict' }, ['review', 'review_opus'], MO, 0],
+    ['no backup token: neither Fable nor Opus reaches a model', false, { review: 'no model', review_opus: 'no model' }, ['review', 'review_opus'], MO, 1],
+    // A run that reached its model is followed by nothing, verdict or not: no comment is posted or billed twice.
+    ['Fable reaches its model on the main token and stops without a verdict', true, { review: 'stopped' }, ['review'], MF, 1],
+    ['no backup token: Fable reaches its model and stops without a verdict', false, { review: 'stopped' }, ['review'], MF, 1],
+    ['Fable reaches its model on the backup token and stops without a verdict', true, { review: 'no model', review_backup: 'stopped' }, ['review', 'review_backup'], BF, 1],
+    ['Opus reaches its model on the main token and stops without a verdict', true, { review: 'no model', review_backup: 'no model', review_opus: 'stopped' }, ['review', 'review_backup', 'review_opus'], MO, 1],
+  ]
+  for (const [what, backup, does, started, by, status] of cases) {
+    const got = chain(backup, does)
+    assert.deepEqual(got.started, started, `${what}: the runs that started`)
+    assert.equal(got.by, by, `${what}: the run the result names`)
+    assert.equal(got.status, status, `${what}: ${status === 0 ? 'the verdict passes' : 'no verdict, the review is red'}`)
   }
 })
 
 test('REV-3 the result says which model and token gave the verdict, in the job summary and in the commit status', () => {
-  const runs = (r: [string, string, string, string]) => ({ RUN_MAIN_FABLE: r[0], RUN_MAIN_OPUS: r[1], RUN_BACKUP_FABLE: r[2], RUN_BACKUP_OPUS: r[3] })
-  const cases: [[string, string, string, string], string][] = [
-    [['success', 'skipped', 'skipped', 'skipped'], 'Fable 5.2 high on the main token'],
-    [['failure', 'success', 'skipped', 'skipped'], 'Opus 5.5 xhigh on the main token'],
-    [['failure', 'failure', 'success', 'skipped'], 'Fable 5.2 high on the backup token'],
-    [['failure', 'failure', 'failure', 'success'], 'Opus 5.5 xhigh on the backup token'],
+  type Outcomes = { mainFable: string; backupFable: string; mainOpus: string; backupOpus: string }
+  const runs = (o: Outcomes) => ({ RUN_MAIN_FABLE: o.mainFable, RUN_BACKUP_FABLE: o.backupFable, RUN_MAIN_OPUS: o.mainOpus, RUN_BACKUP_OPUS: o.backupOpus })
+  const cases: [Outcomes, string][] = [
+    [{ mainFable: 'success', backupFable: 'skipped', mainOpus: 'skipped', backupOpus: 'skipped' }, 'Fable 5.2 high on the main token'],
+    [{ mainFable: 'failure', backupFable: 'success', mainOpus: 'skipped', backupOpus: 'skipped' }, 'Fable 5.2 high on the backup token'],
+    [{ mainFable: 'failure', backupFable: 'failure', mainOpus: 'success', backupOpus: 'skipped' }, 'Opus 5.5 xhigh on the main token'],
+    // No backup token: Opus on the main token follows Fable on the main token.
+    [{ mainFable: 'failure', backupFable: 'skipped', mainOpus: 'success', backupOpus: 'skipped' }, 'Opus 5.5 xhigh on the main token'],
+    [{ mainFable: 'failure', backupFable: 'failure', mainOpus: 'failure', backupOpus: 'success' }, 'Opus 5.5 xhigh on the backup token'],
   ]
   for (const [outcomes, by] of cases) {
-    const temp = mkdtempSync(join(tmpdir(), 'foxagent-rev3-'))
-    writeFileSync(join(temp, 'claude-review-verdict'), 'pass\nevery file read')
-    const r = runScript('Enforce verdict', runs(outcomes), temp)
-    assert.equal(r.status, 0, r.out)
-    assert.match(r.outputs, new RegExp(`^by=${by}$`, 'm'), outcomes.join(' '))
-    assert.ok(r.summary.includes(`Reviewed by ${by}`), r.summary)
+    withTemp(temp => {
+      writeFileSync(join(temp, 'claude-review-verdict'), 'pass\nevery file read')
+      const r = runScript('Enforce verdict', runs(outcomes), temp)
+      assert.equal(r.status, 0, r.out)
+      assert.match(r.outputs, new RegExp(`^by=${by}$`, 'm'), JSON.stringify(outcomes))
+      assert.ok(r.summary.includes(`Reviewed by ${by}`), r.summary)
+    })
   }
-  // No verdict: the step fails and still says which run came last.
-  const temp = mkdtempSync(join(tmpdir(), 'foxagent-rev3-'))
-  const none = runScript('Enforce verdict', runs(['failure', 'failure', 'skipped', 'skipped']), temp)
-  assert.notEqual(none.status, 0)
-  assert.match(none.outputs, /^by=Opus 5\.5 xhigh on the main token$/m)
+  // No verdict: the step fails and still says which run came last (Opus on the main token reached its model).
+  withTemp(temp => {
+    const none = runScript('Enforce verdict', runs({ mainFable: 'failure', backupFable: 'failure', mainOpus: 'failure', backupOpus: 'skipped' }), temp)
+    assert.notEqual(none.status, 0)
+    assert.match(none.outputs, /^by=Opus 5\.5 xhigh on the main token$/m)
+    assert.match(none.out, /the last run: Opus 5\.5 xhigh on the main token/)
+  })
   // The job hands it to the report, which writes it into the status.
   assert.match(WORKFLOW, /^ {6}by: \$\{\{ steps\.verdict\.outputs\.by \}\}$/m, 'the job output')
   assert.match(stepBlock('Enforce verdict'), /^ {8}id: verdict$/m)
   const post = stepBlock('Post foxleague-agent/review')
   assert.match(post, /^ {10}BY: \$\{\{ needs\.claude-review\.outputs\.by \}\}$/m)
-  const bin = mkdtempSync(join(tmpdir(), 'foxagent-rev3-bin-'))
-  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${bin}/args"\n`)
-  chmodSync(join(bin, 'gh'), 0o755)
-  for (const [result, text] of [['success', 'Claude review: PASS by Opus 5.5 xhigh on the main token'], ['failure', 'Claude review: no PASS (failure) by Opus 5.5 xhigh on the main token']]) {
-    const r = runScript('Post foxleague-agent/review', { PATH: `${bin}:${process.env.PATH ?? ''}`, RESULT: result!, BY: 'Opus 5.5 xhigh on the main token', SHA: 'abc', RUN: 'https://example.invalid/run', GH_TOKEN: 'x', GITHUB_REPOSITORY: 'foxsyai/foxleague-agent' }, temp)
-    assert.equal(r.status, 0, r.out)
-    assert.ok(readFileSync(join(bin, 'args'), 'utf8').split('\n').includes(`description=${text}`), readFileSync(join(bin, 'args'), 'utf8'))
-  }
+  withTemp(temp => {
+    const bin = join(temp, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${bin}/args"\n`)
+    chmodSync(join(bin, 'gh'), 0o755)
+    for (const [result, text] of [['success', 'Claude review: PASS by Fable 5.2 high on the backup token'], ['failure', 'Claude review: no PASS (failure) by Fable 5.2 high on the backup token']]) {
+      const r = runScript('Post foxleague-agent/review', { PATH: `${bin}:${process.env.PATH ?? ''}`, RESULT: result!, BY: 'Fable 5.2 high on the backup token', SHA: 'abc', RUN: 'https://example.invalid/run', GH_TOKEN: 'x', GITHUB_REPOSITORY: 'foxsyai/foxleague-agent' }, temp)
+      assert.equal(r.status, 0, r.out)
+      assert.ok(readFileSync(join(bin, 'args'), 'utf8').split('\n').includes(`description=${text}`), readFileSync(join(bin, 'args'), 'utf8'))
+    }
+  })
 })
