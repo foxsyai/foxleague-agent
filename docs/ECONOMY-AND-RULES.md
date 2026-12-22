@@ -18,6 +18,8 @@ number comes from and where a client can read the live value.
   17 and 22.
 - **Updated for FoxLeague of 2026-12-17** (`origin/main` at `157c5e2af`, mainnet rc.119; manual `76204238d`): section 9
   (the XP booster's price).
+- **Updated for FoxLeague of 2026-12-22** (`origin/main` at `5918c7084`; the players contract of the 10% royalty is not
+  on mainnet yet): sections 20 and 25 (the gas of a sync and a listing).
 - **Deployed values can differ from code defaults.** The deploy seeds many registry keys over the code
   defaults and an admin can change any key at runtime. Section 15 lists every value where the code
   default and the mainnet value disagree. When a public endpoint serves a value, read it there.
@@ -619,8 +621,9 @@ on FoxLeague's main yet). What the page says today:
   SEC-21). It asks FoxLeague to prepare one only once its own checks passed, and never in a dry run, which checks and
   counts the fusion but simulates none.
 - **Gas** (the same upgrade): every players-contract call uses about 834,300 more. The agent signs FoxLeague's new
-  limits: fusion 22.8M, waivers 17.5M, shopPay 14M, auction list 17.2M, bid 15.8M, cancel 13.9M; registerAndPay keeps
-  12M (the relay ceiling); a sync's served limit is 18M + 3M a card.
+  limits: fusion 22.8M, waivers 17.5M, shopPay 14M, auction list 17.2M (19M since 2026-12-22, section 25), bid 15.8M,
+  cancel 13.9M; registerAndPay keeps 12M (the relay ceiling); a sync's served limit is 18M + 3M a card (section 25 for
+  the 10% royalty).
 - **Relay guards** (#717, section 14) and **shop confirmation budget** (#701, section 9).
 - **Manual only:** a forfeit is not broadcast (its result shows at its kickoff); the full replay of a match may be kept
   on Autonomys; My interests on the marketplace; a wallet that holds 18 cards registers without the fee (section 2,
@@ -706,3 +709,19 @@ nothing main has not taken. The running agent's manual check alerted at 20:50 UT
 - **Not used by the agent:** FoxLeague's 1v1 scheduler retries a busy-window read (#792); its admin alarms close
   themselves (#796); a banned account's sign-in text (#795); the app's auctions, dashboard links, xPortal and 2FA
   Guardian windows and the 3D pitch's WebGL notice.
+
+## 25. Changes of 2026-12-22 (FoxLeague `origin/main` `5918c7084`: the gas of the 10% royalty)
+
+- **The 10% creator royalty moves older cards in passing** (#844, `a26b7ac66`, on FoxLeague's mainnet branches since
+  19 Dec). The players contract upgrade that brings it is not on mainnet on 2026-12-22; FoxLeague announces its date at
+  least 7 days ahead. Behind an owner switch (off from the upgrade, `isRoyaltyUpdateInPassingEnabled`), a sync or a
+  listing moves each card still below 10% to 10% during the call and refuses the call when the gas left cannot pay that
+  move ("Not enough gas for the royalty update").
+- **Sync:** the served limit is then min(18M + 3M a card + 2M a card below 10%, 600M) (`sync.rs` `sync_gas_limit`); a
+  switch that cannot be read counts as on and a card with no royalty read as below 10%. The agent signs at most
+  min(18M + 5M a card, 600M) + 2M, every card counted below 10% (ROY-1); it signed at most 20M + 3M a card before.
+- **Listing:** the agent signs FoxLeague's 19M (`gasLimits.ts` `AUCTION_GAS.list`, ROY-2), 17.2M before: about 1.42x of
+  the listing of a card below 10% with the switch on, 1.57x of one at 10% or with the switch off and 1.65x on the
+  contract mainnet runs today (72,036 bytes).
+- Both changes are harmless before the upgrade and while the switch is off: FoxLeague serves the same sync limit as
+  before. The listing's 19M stays inside 1.4x to 1.8x of its gas, so MultiversX refunds the unused part.
