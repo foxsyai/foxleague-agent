@@ -3384,6 +3384,26 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The agent review runs Fable on both tokens before Opus (2026-12-22)
+
+The owner's choice: Claude Fable 5.2 reviews on the main token and then on the backup token before Claude Opus 5.5
+reviews on either. mvxsafe made the same change to its copy of this workflow (foxsyai/mvxsafe #60, read only); this
+change follows it. `test/review-workflow.test.ts` failed in 6 of its 12 tests on 9d19db4 (the order of the runs, the
+first check's NEXT, the output `retry=true`, the chain of runs, the run the verdict names and the order `AGENTS.md`
+names) and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-10 | design (the owner, 2026-12-22) | The review ran Opus on the main token before Fable on the backup token: once Fable's limit was used up on the main token, Opus reviewed while Fable could still be reached on the backup token | `.github/workflows/claude-review.yml` runs Fable on the main token, Fable on the backup token, Opus on the main token, Opus on the backup token. The backup Fable run and its check moved up; every step id stays. Each check writes `next=<token>` (empty when no run follows) instead of `retry=true`, so one check can start either of two runs: after Fable on the main token the backup token (the main token when no backup token is set, `IF_NO_BACKUP`), after Fable on the backup token the main token, after Opus on the main token the backup token. A run that reached its model is still followed by none; how a check tells that a run reached no model is REV-3's, unchanged. "Enforce verdict" reads the runs in the new order, so the summary and the status name the run that gave the verdict. The test walks the four runs and the three checks as GitHub would run them, each condition and each check's env read from the workflow. `AGENTS.md` names the order |
+
+Stays open:
+- How a check tells that a run reached no model is unchanged (an error, no cost, no model in its usage). mvxsafe's
+  #59 changed its own check to read the run's own model from the record. Not taken here: the owner's decision, in a
+  pull request of its own.
+- This pull request changes `.github/` and `AGENTS.md`, so the review fails it on purpose: the maintainer checks it by
+  hand and merges it with the bypass. The new order takes effect after the merge, as the review runs from `main`.
+- Production was not read for this change and nothing was deployed.
+
 ## FoxLeague's 10% royalty: sync and listing gas (2026-12-22)
 
 FoxLeague's #844 (next-foxleague `a26b7ac66`, on its mainnet branches since 19 Dec; read at `origin/main` `5918c7084`
