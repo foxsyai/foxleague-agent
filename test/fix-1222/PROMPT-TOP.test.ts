@@ -19,7 +19,7 @@ test('PROMPT-TOP the prompt no longer offers a range about 10 percent either way
   assert.doesNotMatch(SYSTEM_PROMPT, /null removes it for good/)
 })
 
-test('PROMPT-TOP the own open tournament takes only a top, the best XI OVR rounded up, and no minimum', () => {
+test('PROMPT-TOP the own open tournament takes only a top, the best XI OVR rounded up with no minimum', () => {
   const line = rangeLine()
   assert.ok(line, 'the OVR range line is in the prompt')
   assert.match(line, /On your own open tournament set only a top, exactly your best XI OVR rounded up \(the snapshot suggests it\), so only teams of your strength or weaker can enter; no minimum is needed; the top rises only as the snapshot's line for that tournament allows\./)
