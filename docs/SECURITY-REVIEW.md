@@ -3384,6 +3384,29 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The review's tokens in the environment review (2026-12-22)
+
+The owner's yes of 2026-12-22 to keep the review's tokens where only main reaches them, as foxsyai/mvxsafe c386e30 (its
+X-f8441267db, audit of 21 Dec 2026) and foxsyai/mvxvest #53 did (both read only). `test/review-workflow.test.ts` failed
+in 3 of its 5 REV-12 tests on 3939fcb (the job's environment, the missing-credential error and the setup comment; the
+other 2 are controls and passed before too) and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-12 | medium (the review, not a money path) | `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN_BACKUP` were repository secrets, which GitHub hands to a workflow run on any branch: anyone with write access (a collaborator has it) could push a branch whose own workflow reads them, as P5-2 found for the App's key | The `claude-review` job of `.github/workflows/claude-review.yml` runs in the environment `review`, whose deployment branches are main only, so its secrets reach only a job that runs for main. The review runs on `pull_request_target`, whose ref is main, so it keeps working, as the `report` job has in the environment `checks` since October; that job keeps it. The setup comment sets both tokens with `gh secret set ... --env review` and then deletes the repository secrets of those names; the "Require a credential" error names the environment and its command. An environment's secret wins over a repository secret of the same name, so nothing breaks whichever the owner changes first. The test also holds that no other job of any workflow names the review's credentials or runs in the environment `review` and that no workflow hands a job every secret (`toJSON(secrets)`, `secrets: inherit`). The review chain itself (its order, checks and conditions) is unchanged |
+
+Stays open:
+- The owner creates the environment `review` with its deployment branches limited to main (Settings, Environments),
+  sets both tokens there and then deletes the repository secrets of those names. Until then the job still reads the
+  repository secrets, which a workflow on any branch can read. Should the first run after the merge come before that,
+  GitHub creates the environment by itself with no branch rule: the rule must then be added to it.
+- The proof is the next labelled pull request's review passing "Require a credential" with no repository secret of
+  those names left.
+- `ANTHROPIC_API_KEY`, should it ever be used, belongs in the same environment.
+- This pull request changes `.github/`, so the review fails it on purpose: the maintainer checks it by hand and merges
+  it with the bypass. It takes effect after the merge, as the review runs from `main`.
+- Production was not read for this change and nothing was deployed.
+
 ## The top of the agent's own tournament range (2026-12-22)
 
 Production, as the main session read it on 22 Dec 2026 (this change read none): an agent sent
