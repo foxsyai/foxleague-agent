@@ -1,11 +1,11 @@
 // ROY-1 (FoxLeague's 10% royalty, 2026-12-22): FoxLeague's #844 (next-foxleague a26b7ac66, on its mainnet branches since
 // 19 Dec) prepares a 10% creator royalty on every card. Behind an owner switch (off from the players contract upgrade,
 // whose date is not announced), the upgraded contract moves a card still below 10% to 10% during a sync, one
-// ESDTMetaDataUpdate it gives 2M gas, and refuses the sync when the gas left cannot pay it ("Not enough gas for the
+// ESDTMetaDataUpdate it gives 2M gas. It refuses the sync when the gas left cannot pay it ("Not enough gas for the
 // royalty update"). The backend's limit (backend/src/routes/sync.rs `sync_gas_limit`) is then
 // min(18M + 3M per card + 2M per card below 10%, 600M); a failed switch read counts as on and a card with no royalty read
-// as below, so any number of the cards, up to all, may be counted. The agent signed at most 20M + 3M per card: once the
-// switch is on, a sync of 2 or more cards below 10% was refused, and the training gains of those cards never reached a
+// as below, so any number of the cards, up to all, may be counted. The agent signed at most 20M + 3M per card. Once the
+// switch is on, a sync of 2 or more cards below 10% was refused and the training gains of those cards never reached a
 // match. The cap now counts every card as below 10%, plus the 2M spare it had, never above FoxLeague's 600M plus it.
 
 import assert from 'node:assert/strict'
@@ -71,7 +71,7 @@ test('ROY-1: today\'s limits, no card counted below 10% (the switch off or no up
   }
 })
 
-test('ROY-1: still a cap: the most for n cards is signed, one gas more is not, and FoxLeague\'s 600M ceiling holds', () => {
+test('ROY-1: still a cap: the most for n cards is signed, one gas more is not; FoxLeague\'s 600M ceiling holds', () => {
   for (const n of [1, 2, 3, 15, 46, 93, 116, 117, 200]) {
     assert.equal(syncTx(ADDR, prepare(cards(n), most(n)), 10).spec.gasLimit, BigInt(most(n)), `${n} cards at the most`)
     assert.throws(() => syncTx(ADDR, prepare(cards(n), most(n) + 1), 10), /sync gas limit .* is above/, `${n} cards, one gas over`)

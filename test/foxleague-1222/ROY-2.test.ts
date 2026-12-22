@@ -1,5 +1,5 @@
 // ROY-2 (FoxLeague's 10% royalty, 2026-12-22): FoxLeague's #844 (next-foxleague a26b7ac66) raised the listing's gas in
-// its own app from 17.2M to 19M (frontend/src/lib/gasLimits.ts AUCTION_GAS.list), and its site signs 19M on mainnet
+// its own app from 17.2M to 19M (frontend/src/lib/gasLimits.ts AUCTION_GAS.list); its site signs 19M on mainnet
 // today. The upgraded players contract (75,471 bytes, 72,036 on mainnet today) reads its owner switch on every listing
 // (about 192k at depth 5 of its data trie) and, once the switch is on, moves a card below 10% to 10% while it is
 // escrowed: one ESDTMetaDataUpdate of about 1.29M (FoxLeague's testnet estimate). The agent's 17.2M is then about 1.29x
