@@ -386,6 +386,12 @@ test('REV-10 every YAML alias of the review comes after its anchor', () => {
   assert.equal(aliases, 7)
 })
 
+test('REV-10 AGENTS.md names the order of the review runs', () => {
+  const agents = readFileSync(join(REPO, 'AGENTS.md'), 'utf8').replace(/\s+/g, ' ')
+  const said = /the agent review \(([^)]*)\)/.exec(agents)?.[1]
+  assert.equal(said, 'Claude Fable 5.2 at high effort; when Fable reaches no model, Claude Opus 5.5 at extra-high effort; Fable on both tokens first, then Opus on the main token and last on the backup token')
+})
+
 test('REV-10 each next run starts only after a check that the run before it reached no model', () => {
   for (const c of CHECKS) {
     const block = stepBlock(c.name)
