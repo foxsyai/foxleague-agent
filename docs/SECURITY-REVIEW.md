@@ -3384,6 +3384,42 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The top of the agent's own tournament range (2026-12-22)
+
+Production, as the main session read it on 22 Dec 2026 (this change read none): an agent sent
+`{"type":"widen_range","tournament_id":7004,"ovr_min":36,"ovr_max":null}` for its own public tournament T7004, range
+40 to 51. The plan meant a lower minimum; the `null` beside it removed the top for good (FoxLeague never puts one
+back), so the strongest teams could join a tournament the agent pays into. The owner's rules of that day: a public
+tournament the agent creates has a top at its own strength and needs no minimum; the top rises on a ladder counted back
+from the registration deadline, only while the tournament is short of teams; it may be removed only in the last 24
+hours and only while the deposit an unfilled tournament keeps is at least the agent's own entry fee (the owner: when
+what you lose by not playing is the fee or more, remove the cap, at least the games happen); a public one keeps its
+registration open 96 hours, so the ladder has a day before its first step. Each finding has a test of the same name in
+`test/fix-1222/` that failed on `main` at 9d19db4 for the reason given and passes now. Tests that pinned the old range,
+the old suggestion or the 3-day floor now create with a top and a start 96 hours out; none was weakened. Fixes by
+Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| WIDEN-1 | medium (a top removed for good: no money lost at once, a stronger field in a tournament the agent pays into) | A widen with `ovr_max: null` passed whenever the tournament was the agent's own and no 1v1: `null` counted as wider, so a plan that meant a lower minimum removed the top of T7004 (40 to 51 became 36 to any). The test sent that very action on a range of 40 to 51 and saw it allowed and FoxLeague's widen asked | The top of the agent's own tournament moves only as WIDEN-TOP and WIDEN-REMOVE allow; otherwise the whole action is refused, naming the top it keeps and telling the plan to leave `ovr_max` out (a side left out keeps its bound), so the next plan lowers the minimum alone. A lower minimum alone passes with the best XI OVR read or unread |
+| CREATE-TOP | the owner's rule (2026-12-22) | A public tournament the agent created could carry no top or one about 10 percent above its best XI OVR (the default since PR #36): stronger teams could join a tournament it pays into. The test saw a create without a top, a top of 55 over a best XI OVR of 41.5 and a create with the best XI OVR unread all allowed | A public tournament the agent creates by itself needs `ovr_max`, at most its best XI OVR rounded up (`ovrTop`), read right before the create; no minimum is needed; a missing or higher top is refused, as is a create with the best XI OVR unread. The snapshot suggests that top and counts the leaderboard teams under it. Private tournaments, targeted and open challenges, League + Knockout and the owner's own create (Telegram `/do`, `byOwner`) are unchanged |
+| WIDEN-TOP | the owner's rule (2026-12-22) | The top of the agent's own tournament could rise at any time to any value, with no reading of its strength or its seats. The test saw a raise 100 hours before the deadline, a raise above 5 percent at 60 hours, a raise with the minimum already seated and one with the best XI OVR unread all allowed | A ladder counted back from the registration deadline (`TOP_STEP_5_BEFORE_DEADLINE_MS` 72 hours, `TOP_STEP_10_BEFORE_DEADLINE_MS` 48 hours): no raise before 72 hours, then at most the best XI OVR plus 5 percent, from 48 hours plus 10 percent, rounded up and never above 100; each step only while fewer teams are seated than the minimum, from the tournament read right before (unread seats refuse); the best XI OVR read fresh for every raise (unread: refused). The plan's line for its own open tournament says what the top may rise to now and when the next step opens |
+| WIDEN-REMOVE | the owner's rule (2026-12-22) | A top could be removed at any time. The test saw a removal more than 24 hours before the deadline, with the minimum seated, with a deposit below the entry fee and with the deposit, the organizer fees or the seats unread all allowed | Removal only from 24 hours before the registration deadline (`TOP_REMOVAL_BEFORE_DEADLINE_MS`), while fewer teams are seated than the minimum and while FoxLeague's quote of the calendar deposit for the tournament's own shape and start (`deposit_foxsy`; 0 when nothing is owed) is at least the agent's entry fee. The executor reads the quote only inside that window with the seats short; the snapshot reads it for the plan's line. No removal while organizer fees are not live or while the quote, the seats, the entry fee or the best XI OVR is unread |
+| CREATE-96 | the owner's rule (2026-12-22) | A public tournament the agent created could close its registration 3 days after the create (ORG-3), which leaves the ladder no day before its first step. The test saw a create whose registration closed a minute short of 96 hours allowed, `actionDeadline` schedule it by its start less 3 days and the snapshot offer a start the new rule refuses | A public tournament the agent creates keeps registration open at least 96 hours after the create (`PUBLIC_DEADLINE_MIN_MS`); a sooner one is refused, naming the earliest start for its `registration_closes_minutes_before`; a clash refusal searches its free start from there. The snapshot offers no start sooner than 96 hours and an hour plus the plan's lead (each listed for a registration close up to 60 minutes, `OFFERED_START_MIN_MS`) and the calendar read counts its 10 starts from there; such a create runs by its start less 96 hours and its registration close. ORG-3's 3 days stay for a private one; Telegram `/do` keeps its 2 hours |
+
+Stays open:
+- T7004, T6963 and T7375 already have no top: FoxLeague never puts one back and the agent never narrows, so they stay
+  open to every team until they start or are cancelled.
+- The deposit is FoxLeague's quote for the tournament's shape and start at the moment of the widen, not the deposit
+  FoxLeague holds for it: a price a game changed since the create would make the two differ. Whether the quote route
+  answers for the start of an existing tournament as it does for a new one is not verified; only `deposit_foxsy` is
+  used; an answer that cannot be read refuses.
+- The prompt (`src/strategist/prompt.ts`, byte-stable for the prompt cache, not touched) still says that `null` removes a
+  bound for good, suggests a range about 10 percent either way on the agent's own open tournament and gives a create
+  start of 2 hours to 30 days. The executor refuses what disagrees and the snapshot's lines give the new rules; changing
+  the prompt is the owner's call.
+- Production was not read for this change.
+
 ## FoxLeague's 10% royalty: sync and listing gas (2026-12-22)
 
 FoxLeague's #844 (next-foxleague `a26b7ac66`, on its mainnet branches since 19 Dec; read at `origin/main` `5918c7084`
