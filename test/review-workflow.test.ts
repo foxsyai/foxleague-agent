@@ -445,8 +445,8 @@ test('REV-10 the check names the token of the run it starts, only when the run b
 // the check said it reached the model: no further run and no verdict. The check now reads the run's own model from the
 // record's init message: the run reached its model only if that model wrote something (its outputTokens in
 // modelUsage). The record is the action's claude-execution-output.json, the SDK messages as they came: only the log of
-// the action hides the token counts (sanitizeModelUsage in the pinned claude-code-action, v1.0.248), and there the
-// init message names the same model id that keys modelUsage.
+// the action hides the token counts (sanitizeModelUsage in the pinned claude-code-action, v1.0.248). There the init
+// message names the same model id that keys modelUsage.
 const init = (model?: unknown) => ({ type: 'system', subtype: 'init', cwd: '/home/runner/work/x/x', session_id: 's', ...(model === undefined ? {} : { model }) })
 const INIT_FABLE = init('claude-fable-5-2')
 const INIT_OPUS = init('claude-opus-5-5')
@@ -498,7 +498,7 @@ test("REV-11 a failed run whose own model wrote nothing starts the next run, tho
   assert.deepEqual(got, want)
 })
 
-test("REV-11 a run whose own model wrote something is never followed by another, and a verdict still stops the chain first", () => {
+test("REV-11 a run whose own model wrote something is never followed by another; a verdict still stops the chain first", () => {
   const { got, want } = rev11([
     ['Fable on the main token wrote', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
     ['Fable on the main token wrote, no backup secret: no Opus run on the main token either', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'backup', ifNoBackup: 'main', backup: false }, ''],
@@ -510,7 +510,7 @@ test("REV-11 a run whose own model wrote something is never followed by another,
   assert.deepEqual(got, want)
 })
 
-test('REV-11 a record that names no model of its own is judged as before, and one the check cannot read starts nothing', () => {
+test('REV-11 a record that names no model of its own is judged as before; one the check cannot read starts nothing', () => {
   const cases: [string, Rev11, string][] = [
     ['no init message, a cost: judged as before', { record: records(ONLY_HAIKU), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
     ['no init message, no cost and no model in the usage: judged as before', { record: records(NOTHING), next: 'backup', ifNoBackup: 'main', backup: true }, 'backup'],
@@ -629,9 +629,9 @@ test('REV-10 a run starts only when the one before it reached no model: Fable on
   }
 })
 
-test('REV-11 the chain goes on when only Haiku answered before the first turn, and stops once a run\'s own model wrote', () => {
+test('REV-11 the chain goes on when only Haiku answered before the first turn and stops once a run\'s own model wrote', () => {
   // Each run's record as Claude Code writes it: the init message names the run's model, Haiku's side task always
-  // answered, and the run's own model wrote nothing or something.
+  // answered; the run's own model wrote nothing or something.
   const haiku = (model: string, what: Does) => records(init(model), what === 'no model' ? ONLY_HAIKU : wrote(model))
   const MF = 'Fable 5.2 high on the main token', BF = 'Fable 5.2 high on the backup token'
   const MO = 'Opus 5.5 xhigh on the main token', BO = 'Opus 5.5 xhigh on the backup token'
