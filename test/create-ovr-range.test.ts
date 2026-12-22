@@ -125,4 +125,7 @@ test('the snapshot suggests a top at the best XI OVR rounded up for the agent\'s
   assert.match(renderDigest(s), /Your best XI OVR \(what OVR ranges are checked against\): 31\.4; a public tournament you create takes ovr_max 32 \(your best XI OVR rounded up/)
   s.auth!.bestXiOvr = 99.5
   assert.match(renderDigest(s), /takes ovr_max 100 \(/, 'at most 100')
+  // The prompt still offers the old default (byte-stable for the prompt cache; changing it is the owner's call): kept
+  // pinned, so a change to it is seen. The executor refuses a create that follows it (CREATE-TOP).
+  assert.match(SYSTEM_PROMPT, /On your own open tournament set one by default, about 10 percent either way around your best XI OVR \(the snapshot suggests it\), so teams of your strength can enter; widen it when recent tournaments filled slowly/)
 })
