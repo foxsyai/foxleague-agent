@@ -68,7 +68,8 @@ the normal tick).
 - **Tournaments**: it joins Silver and Gold tournaments where the squad can compete and creates its own in a free
   platform time slot, sized from what recently filled. It names the start to the minute, 2 hours to 30 days ahead, so a
   narrow gap in a busy calendar can still hold a small tournament; a tournament it creates by itself starts at least 3
-  days ahead, so teams have days to see it and join before it closes (2 hours stay for one you ask for). It reads the free starts from FoxLeague's own
+  days ahead, so teams have days to see it and join before it closes; a public one keeps its registration open at
+  least 96 hours, so the top of its OVR range has a day before it may rise (2 hours stay for one you ask for). It reads the free starts from FoxLeague's own
   calendar. Its title is in Latin letters (accents are fine): one with letters of another alphabet is refused, as is one
   that imitates FoxLeague or its staff. Each of your agents is offered a start of its own, so two of them do not plan the same minute. Only starts
   its squad can carry are offered: while the squad still owes matches to another tournament, such as Champions
@@ -106,8 +107,14 @@ the normal tick).
   A tournament or a 1v1 with an OVR range is joined
   only when your team's best XI OVR, read from FoxLeague right before the payment, is inside it. It may set an OVR
   range on a tournament or a 1v1 it creates, so only teams of a strength it chooses can join; the range must hold its
-  own best XI OVR, read right before the create. On its own open tournament it sets one by default, about 10 percent
-  either way around its best XI OVR, wider when recent tournaments filled slowly. When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it (a lower minimum, a higher maximum or no bound on that side; on a 1v1 only a lower minimum); teams already seated stay. It widens only what it created itself, as its own record of the create says (never what the AI wrote as its reason): a range you set in FoxLeague stays yours. The plan sees how many 1v1s it played against each
+  own best XI OVR, read right before the create. A public tournament it creates always has a top, its best XI OVR
+  rounded up, so only teams of its strength or weaker can join; a minimum is optional. When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it (a lower minimum at any time; on a 1v1 only a lower minimum); teams already seated stay.
+  The top of its own tournament moves only near the registration deadline and only while fewer teams than its minimum
+  are seated: from 72 hours before registration closes it may rise to its best XI OVR plus 5 percent, from 48 hours plus
+  10 percent; from 24 hours it may remove the top, only when the organizer deposit it paid at that create (FoxLeague
+  keeps it when the tournament does not fill) is at least its own entry fee (losing the deposit would cost more than a
+  stronger team). The top stays when its best XI OVR or the seats cannot be read and when its own record of that
+  deposit is missing. It widens only what it created itself, as its own record of the create says (never what the AI wrote as its reason): a range you set in FoxLeague stays yours. The plan sees how many 1v1s it played against each
   team this week, how its own challenges to that team fared and when a limit frees; a team with its own challenge out is marked (it cannot accept another
   until that one ends). Every level may play a 1v1 three ways. A challenge to a named team is taken almost only
   when the two teams arranged it first, so the agent aims one only at a team of similar or lower strength that

@@ -9,7 +9,13 @@ import { lastMatchStarts } from '../../src/executor/match-starts.ts'
 import { retryPendingPayments } from '../../src/executor/pending.ts'
 import { renderDigest } from '../../src/snapshot/digest.ts'
 import { validateSettingsPatch } from '../../src/store/settings.ts'
-import { liveWallet, setup, snapshot, withLive } from '../fixtures.ts'
+import { liveWallet, setup as baseSetup, snapshot, withLive } from '../fixtures.ts'
+
+/**
+ * A public tournament the agent creates carries a top, its best XI OVR rounded up (CREATE-TOP, 22 Dec 2026), read right
+ * before the create: the fixture's eleven plays at 20, which a test that reads its own still overrides.
+ */
+const setup = (over: Parameters<typeof baseSetup>[0] = {}) => baseSetup({ ...over, fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }), ...over.fox } })
 
 const HOUR = 3600_000
 const at = (h: number) => new Date(Date.now() + h * HOUR).toISOString()
@@ -168,7 +174,7 @@ test('R51A-2: a create answered by an empty gateway error after the organizer pa
   const m = setup({ fox: { organizerFeeQuote: async () => OWED, createTournament, tournament: async () => tournament(55), joinTournament: async () => ({}) }, chain: { send: async () => `hash${calls.length}` } })
   const s = snapshot()
   s.config!.organizer_fees = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
-  const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 30 })
+  const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 })
   await withLive(m.store, async () => {
     const [r] = await m.exec.run(m.agent(), liveWallet, s, [{ action: cup, reason: '' }])
     assert.equal(r!.status, 'confirmed', r!.summary)

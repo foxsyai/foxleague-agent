@@ -34,10 +34,11 @@ const minute = (ms: number) => `${new Date(ms).toISOString().slice(0, 16)}Z`
 const iso = (ms: number) => new Date(ms).toISOString()
 
 /** The public Silver round robin of 3 of the organizer line, at a start of the action's own. */
-const trio = (start: Record<string, unknown>) => ({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, ...start })
+const trio = (start: Record<string, unknown>) => ({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20, ...start })
 
+/** A dry run with the fixture's best XI OVR of 20 read: the trio's top (CREATE-TOP, 22 Dec 2026). */
 async function dry(action: Action, s = snapshot()) {
-  const m = setup()
+  const m = setup({ fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }) } })
   const [r] = await m.exec.run(m.agent(), dryWallet, s, [{ action, reason: '' }])
   return r!
 }

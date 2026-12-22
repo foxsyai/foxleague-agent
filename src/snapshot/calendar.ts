@@ -29,7 +29,7 @@
 // of 11eaa8e an empty squad is told its cause: no eleven and bench saved or the saved cards gone (R125B-1).
 
 import type { FoxLeague } from '../foxleague/api.ts'
-import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
+import { CREATE_START_MAX_MS, OFFERED_REGISTRATION_CLOSE_MINUTES, OFFERED_START_MIN_MS, ORGANIZER_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } from '../executor/actions.ts'
 import { blockingWindow, ceilMinute, clash, estimateMinutes, planLeadMs, type SlotWindow } from '../executor/slots.ts'
 import { matchSquad, rosterUnread, runningLeagueKnockout, runningOwnCreation, scheduleRefusal } from '../executor/rules.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
@@ -127,10 +127,11 @@ export function joinRanges(ranges: { first: number; last: number }[]): { first: 
 }
 
 /**
- * The earliest start a read counts toward the 10 it needs: the latest first start a plan request can give (3 days after
- * the longest plan window, ORG-3) and an hour more, so the plan request finds at least as many starts as the read counted.
+ * The earliest start a read counts toward the 10 it needs: the latest first start a plan request can give (96 hours and
+ * 60 minutes after the longest plan window, CREATE-96; 3 days for ORG-3 before it) and an hour more, so the plan request
+ * finds at least as many starts as the read counted.
  */
-const READ_COUNT_FROM_MS = ORGANIZER_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES) + 3600_000
+const READ_COUNT_FROM_MS = OFFERED_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES) + 3600_000
 
 /**
  * Reads each shape's free starts over the agent's horizon, in windows of up to 14 days from `now` (FoxLeague answers no
@@ -386,6 +387,9 @@ export function judgeGaps(s: AgentSnapshot, gaps: Gap[], now: number, limit = 8)
   return { gaps: out, unread: null }
 }
 
+/** Why no start is offered sooner (CREATE-96 and ORG-3), as the digest's lines say it. */
+export const OFFERED_STARTS_WHY = `a public tournament keeps registration open at least ${PUBLIC_DEADLINE_MIN_MS / 3600_000} hours after its create, so each start listed takes registration_closes_minutes_before up to ${OFFERED_REGISTRATION_CLOSE_MINUTES} (a later close needs a later start); a private one may start from ${ORGANIZER_START_MIN_MS / 86_400_000} days ahead`
+
 /** The place of the agent's own start among k starts: its agent number n, n mod k; null without a number or a start. */
 export function ownStartIndex(k: number, agentIndex: number | null | undefined): number | null {
   return k > 0 && typeof agentIndex === 'number' && Number.isSafeInteger(agentIndex) && agentIndex >= 0 ? agentIndex % k : null
@@ -454,10 +458,11 @@ export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: numb
   if (unread.length) return [`Your own starts for a new tournament: none offered: ${andList(unread)} could not be read (unknown, not free), so no start can be judged for wear; the executor refuses every create until ${unread.length > 1 ? 'they are' : 'it is'} read`]
   const minute = (t: number) => `${new Date(t).toISOString().slice(0, 16)}Z`
   const days = CREATE_START_MAX_MS / 86_400_000
-  // Never sooner than 3 days ahead, whatever the caller passes (ORG-3): the executor refuses a sooner one.
-  const earliest = Math.max(o.earliest, o.now + ORGANIZER_START_MIN_MS)
+  // Never sooner than 96 hours and 60 minutes ahead, whatever the caller passes (CREATE-96; ORG-3's 3 days before it):
+  // the executor refuses a public create whose registration closes sooner than 96 hours from its run.
+  const earliest = Math.max(o.earliest, o.now + OFFERED_START_MIN_MS)
   const out = [
-    `Your own starts for a new tournament (FoxLeague's calendar of free starts, next ${days} days, every booking counted; picked by your agent number, which spreads the starts offered when the calendar has room; take yours, a next one only if yours is refused; none before ${minute(earliest)}: a public tournament needs days to fill; the starts are a booking apart; a start free for a shape in the calendar is free for every shape with a shorter estimate; each start listed passes the executor's schedule rule (wear) for your squad and tournaments, judged for every field from 3 teams up to the size named at one match every ${JUDGED_INTERVAL_MINUTES} min: a create with more teams, home and away or a shorter interval is judged again and can still be refused):`,
+    `Your own starts for a new tournament (FoxLeague's calendar of free starts, next ${days} days, every booking counted; picked by your agent number, which spreads the starts offered when the calendar has room; take yours, a next one only if yours is refused; none before ${minute(earliest)}: ${OFFERED_STARTS_WHY}; the starts are a booking apart; a start free for a shape in the calendar is free for every shape with a shorter estimate; each start listed passes the executor's schedule rule (wear) for your squad and tournaments, judged for every field from 3 teams up to the size named at one match every ${JUDGED_INTERVAL_MINUTES} min: a create with more teams, home and away or a shorter interval is judged again and can still be refused):`,
   ]
   const judge = wearJudge(s, o.now)
   const skips: string[] = []

@@ -118,6 +118,8 @@ abuse. The agent:
   cannot get otherwise and always carries an OVR range around your team's own best XI OVR, its top at that rating, so
   FoxLeague itself keeps every stronger team out; none while your starters are too tired for
   a fresh team of that rating);
+- creates a public tournament only with an OVR top at your team's own best XI OVR, so no stronger team can join one it
+  pays into; that top rises only in the last 72 hours before registration closes, while too few teams joined;
 - joins a private tournament only when your team is invited (every level may create one);
 - takes no part in FoxLeague's referral programme (Invite Friends): it registers without an invitation, shares or uses
   no invite link and uses no referral credit; your agents never invite one another.

@@ -12,7 +12,13 @@ import type { TournamentDetail } from '../../src/foxleague/types.ts'
 import { renderDigest } from '../../src/snapshot/digest.ts'
 import { LEVEL_SETTINGS } from '../../src/store/settings.ts'
 import { SYSTEM_PROMPT } from '../../src/strategist/prompt.ts'
-import { STRANGER, TEST_SETTINGS, card, dryWallet, liveWallet, rivalSquad, setup, snapshot, tournament, withLive } from '../fixtures.ts'
+import { STRANGER, TEST_SETTINGS, card, dryWallet, liveWallet, rivalSquad, setup as baseSetup, snapshot, tournament, withLive } from '../fixtures.ts'
+
+/**
+ * A public tournament the agent creates carries a top, its best XI OVR rounded up (CREATE-TOP, 22 Dec 2026), read right
+ * before the create: the fixture's eleven plays at 20, which a test that reads its own still overrides.
+ */
+const setup = (over: Parameters<typeof baseSetup>[0] = {}) => baseSetup({ ...over, fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }), ...over.fox } })
 
 const ctx = (more: Partial<RulesContext> = {}): RulesContext => ({ settings: { ...TEST_SETTINGS }, now: new Date(), ...more })
 const why = (a: unknown, more: Partial<RulesContext> = {}, s = snapshot()) => {
@@ -118,7 +124,7 @@ test('INTEG-2: a create FoxLeague left pending on chain after the organizer paym
   const fees = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
   const s = snapshot()
   s.config!.organizer_fees = fees
-  const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 30 })
+  const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 })
   const bodies: Record<string, unknown>[] = []
   const m = setup({
     fox: {

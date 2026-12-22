@@ -220,7 +220,9 @@ test('OP-5: the top of a 1v1\'s OVR range is never raised or removed', () => {
   assert.match(why(widen({ ovr_max: 45 }), { tournament: t(2), ownCreation: true }), /the top of a 1v1's range stays/)
   assert.match(why(widen({ ovr_max: null }), { tournament: t(2), ownCreation: true }), /the top of a 1v1's range stays/)
   assert.equal(why(widen({ ovr_min: 30 }), { tournament: t(2), ownCreation: true }), '', 'its minimum may be lowered')
-  assert.equal(why(widen({ ovr_max: 45 }), { tournament: t(8), ownCreation: true }), '', 'a tournament\'s maximum may still be raised')
+  // Since 2026-12-22 (WIDEN-TOP) a tournament's top rises only on a best XI OVR read fresh, by at most 10 percent from
+  // 48 hours before registration closes: 45 is within 41 + 10 percent; the fixture closes in 6 hours.
+  assert.equal(why(widen({ ovr_max: 45 }), { tournament: t(8), ownCreation: true, bestXiOvr: 41 }), '', 'a tournament\'s maximum may still be raised')
 })
 
 test('OP-6: every level may create a private tournament', () => {

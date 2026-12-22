@@ -25,7 +25,7 @@ import { createStartMs, describeAction, type Action, type PlannedAction } from '
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
 import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
-import { oneVOnesThisWeek, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
+import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
 import { holdRefusal } from './hold.ts'
 import {
@@ -668,12 +668,17 @@ export class Executor {
     // An OVR range: the best XI OVR read right now (null: unreadable, refused).
     const t1 = tournament?.tournament
     const createsRange = (a.type === 'create_tournament' || a.type === 'create_challenge') && (a.ovr_min !== undefined || a.ovr_max !== undefined)
-    if (createsRange || (a.type === 'join_tournament' && t1 && ((t1.ovr_min ?? null) !== null || (t1.ovr_max ?? null) !== null))) {
+    // A widen that moves the top of the agent's own range is measured on it (WIDEN-TOP, WIDEN-REMOVE); a lower minimum is not.
+    const movesTop = a.type === 'widen_range' && a.ovr_max !== undefined
+    if (createsRange || movesTop || (a.type === 'join_tournament' && t1 && ((t1.ovr_min ?? null) !== null || (t1.ovr_max ?? null) !== null))) {
       const best = await soft(() => fox.bestXiOvr(wallet))
       market.bestXiOvr = typeof best?.best_xi_ovr === 'number' && Number.isFinite(best.best_xi_ovr) ? best.best_xi_ovr : null
     }
     // Widening a range: only one this agent created itself (its own live create in its log), never the owner's.
     if (a.type === 'widen_range') market.ownCreation = ownCreations(store, agent.index, now).has(a.tournament_id)
+    // Removing the top (WIDEN-REMOVE, R140A-1): the organizer deposit this agent paid at the create, from that create's
+    // own row (null: no record, refused). Never FoxLeague's quote for a new tournament of that shape.
+    if (a.type === 'widen_range' && a.ovr_max === null) market.ownDepositFoxsy = ownCreationDeposits(store, agent.index, now).get(a.tournament_id) ?? null
     // A League + Knockout seat is paid only on an invitation read right now (null: unreadable, refused).
     if (a.type === 'join_tournament' && tournament?.tournament.format === 'league_knockout') {
       const pending = await soft(() => fox.leagueInvitations(wallet))
@@ -1577,8 +1582,12 @@ export class Executor {
         }
         if (organizerHash) store.resolvePending(organizerHash, 'done')
         store.retagSpend(booking.ids, 'join:new', `join:${created.id}`)
-        // Its row keeps the id it made, whatever comes after: what this agent created itself (ownCreations).
-        const done: typeof finish = (st, summary, cost, hash, extra) => finish(st, summary, cost, hash, { ...((extra as object) ?? {}), createdTournamentId: created.id })
+        // Its row keeps the id it made, whatever comes after: what this agent created itself (ownCreations). With it the
+        // organizer deposit this create paid, what an unfilled one keeps (R140A-1, ownCreationDeposits): the one the rules
+        // read when a payment went with the create, 0 when FoxLeague asked none (the fees not live, nothing owed or the
+        // create pressed first went through without one); left out when the rules could not read it.
+        const deposit = organizerHash ? (typeof v.facts.organizerDepositFoxsy === 'number' ? v.facts.organizerDepositFoxsy : undefined) : 0
+        const done: typeof finish = (st, summary, cost, hash, extra) => finish(st, summary, cost, hash, { ...((extra as object) ?? {}), createdTournamentId: created.id, ...(deposit !== undefined ? { organizerDepositFoxsy: deposit } : {}) })
         try {
           let detail: TournamentDetail | undefined
           for (let i = 0; i < 20; i++) {

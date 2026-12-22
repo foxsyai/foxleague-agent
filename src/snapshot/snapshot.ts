@@ -180,6 +180,8 @@ export interface AgentSnapshot {
     leagueSeats?: { tournamentId: number; seatsLockAt: string | null; accepted: number | null }[]
     /** Open tournaments this team created and holds no seat in (read from their seats; OPEN-8). */
     unseatedCreated?: number[]
+    /** Open tournaments this team created, read by id: the teams seated, which each step of their top waits on (WIDEN-TOP). */
+    createdSeats?: { tournamentId: number; seated: number }[]
   } | null
   market: MarketSummary
   /**
@@ -213,6 +215,11 @@ export interface AgentSnapshot {
   }
   /** The tournaments and 1v1s this agent created itself (its log, added by the service): the ones it may widen. */
   ownCreations?: number[]
+  /**
+   * The organizer deposit each of those paid at its create (its log, added by the service with rivals.ts
+   * ownCreationDeposits): what the removal of its top is weighed against (R140A-1). Null: no record.
+   */
+  ownCreationDeposits?: { tournamentId: number; depositFoxsy: number | null }[]
   /**
    * Planning snapshots only, while FoxLeague's ELO pair cap is live (MNT-3): per rival the plan can challenge, its
    * meetings with this team that moved ELO in the current game day (GET /api/matches/elo-pair; null: unread) and, at
@@ -817,11 +824,16 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   // flagged: the join would be refused (audit of PR #51, R52A-I3).
   if (auth && profile && wallet) {
     const unseated: number[] = []
+    const seatsRead: NonNullable<NonNullable<AgentSnapshot['auth']>['createdSeats']> = []
     for (const t of (auth.myTournaments?.active ?? []).filter(x => x.creator_user_id === profile.id && x.status === 'open' && x.max_teams !== 2).slice(0, 2)) {
       const d = await attempt(warnings, `created T${t.id}`, () => fox.tournament(t.id, wallet))
       if (d && Array.isArray(d.participants) && d.participants.length < t.max_teams && !d.participants.some(p => p.user_id === profile.id)) unseated.push(t.id)
+      // The seats each step of its top waits on (WIDEN-TOP), from this read. What is at stake if it does not fill is the
+      // deposit the agent paid at the create, from its own log (the service adds it, R140A-1): no quote is read for it.
+      if (d && Array.isArray(d.participants)) seatsRead.push({ tournamentId: t.id, seated: d.participants.length })
     }
     if (unseated.length) auth.unseatedCreated = unseated
+    if (seatsRead.length) auth.createdSeats = seatsRead
   }
   // Each invitation's tournament (its start and interval): from the open list, or read by its id.
   if (auth?.invitations?.length) {
