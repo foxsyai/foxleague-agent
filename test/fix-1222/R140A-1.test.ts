@@ -96,27 +96,40 @@ test('R140A-1 the executor reads the deposit from the create\'s own row and neve
   assert.deepEqual([none.sent, before.sent], [[], []])
 })
 
-test('R140A-1 the create\'s row records the organizer deposit it paid: the deposit part of the payment, 0 when it owed nothing', async () => {
-  const LIVE = { owed: true, games: 6, private_fee_foxsy: 40, deposit_foxsy: 150, total_foxsy: 190, grace_minutes: 60, no_free_cancel: false }
-  const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 })
-  const createWith = async (o: { fees: boolean; asks: boolean }) => {
-    const m = setup({
-      fox: {
-        bestXiOvr: async () => ({ best_xi_ovr: 20 }),
-        organizerFeeQuote: async () => LIVE,
-        createTournament: async (_w: unknown, body: Record<string, unknown>) => {
-          if (o.asks && !body.organizer_fee_tx_hash) throw new ApiRefusal('This tournament needs a payment of 190 FOXSY from its organizer before it is created.', 'organizer_fee_required')
-          return { id: 55 }
-        },
-        tournament: async () => tournament(55),
-        joinTournament: async () => ({ participant_id: 1 }),
+/** FoxLeague's quote once the organizer fees are live: a deposit of 150 and a private fee of 40, 190 in all. */
+const LIVE = { owed: true, games: 6, private_fee_foxsy: 40, deposit_foxsy: 150, total_foxsy: 190, grace_minutes: 60, no_free_cancel: false }
+const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 })
+/**
+ * A live create of the cup. `asks`: FoxLeague refuses a create without an organizer payment; `held`: a payment of an
+ * earlier run that no create used waits in the log (its total, 190, is the quote's). Gives the result, the create's row,
+ * the bodies FoxLeague got, the transactions sent and the organizer payments booked.
+ */
+const createWith = async (o: { fees: boolean; asks: boolean; held?: boolean }) => {
+  const bodies: Record<string, unknown>[] = []
+  const sends: string[] = []
+  const m = setup({
+    fox: {
+      bestXiOvr: async () => ({ best_xi_ovr: 20 }),
+      organizerFeeQuote: async () => LIVE,
+      createTournament: async (_w: unknown, body: Record<string, unknown>) => {
+        bodies.push(body)
+        if (o.asks && !body.organizer_fee_tx_hash) throw new ApiRefusal('This tournament needs a payment of 190 FOXSY from its organizer before it is created.', 'organizer_fee_required')
+        return { id: 55 }
       },
-    })
-    const s = o.fees ? live() : snapshot()
-    let r: { status: string; summary: string } | undefined
-    await withLive(m.store, async () => { r = (await m.exec.run(m.agent(), liveWallet, s, [{ action: cup, reason: '' }]))[0] })
-    return { r: r!, detail: JSON.parse(m.store.activity(0, 1)[0]!.detail ?? '{}') as Record<string, unknown> }
-  }
+      tournament: async () => tournament(55),
+      joinTournament: async () => ({ participant_id: 1 }),
+    },
+    chain: { send: async () => { sends.push('send'); return `hash${sends.length}` } },
+  })
+  if (o.held) m.store.addPending('hashheld', 0, 'organizer_fee', { total: 190 })
+  const s = o.fees ? live() : snapshot()
+  let r: { status: string; summary: string } | undefined
+  await withLive(m.store, async () => { r = (await m.exec.run(m.agent(), liveWallet, s, [{ action: cup, reason: '' }]))[0] })
+  const organizerPaid = m.store.db.prepare("SELECT count(*) n FROM spend WHERE agent_idx = 0 AND dry_run = 0 AND action = 'shop:organizer_fee'").get() as { n: number }
+  return { r: r!, detail: JSON.parse(m.store.activity(0, 1)[0]!.detail ?? '{}') as Record<string, unknown>, bodies, sends, organizerPaid: Number(organizerPaid.n), pending: m.store.pending(0) }
+}
+
+test('R140A-1 the create\'s row records the organizer deposit it paid: the deposit part of the payment, 0 when it owed nothing', async () => {
   const paid = await createWith({ fees: true, asks: true })
   assert.equal(paid.r.status, 'confirmed', paid.r.summary)
   assert.equal(paid.detail.createdTournamentId, 55)
@@ -129,6 +142,20 @@ test('R140A-1 the create\'s row records the organizer deposit it paid: the depos
   const off = await createWith({ fees: false, asks: false })
   assert.equal(off.r.status, 'confirmed', off.r.summary)
   assert.equal(off.detail.organizerDepositFoxsy, 0)
+})
+
+// R140B-1 (low, the agent review's second round of PR #140, test only): no test held the record on the path where the
+// create uses an organizer payment an earlier run made and no create used (the executor's pendingOrganizer): nothing is
+// signed for the organizer then, yet the deposit is at stake all the same.
+test('R140B-1 a create that uses a payment an earlier run held signs nothing for the organizer and records its deposit', async () => {
+  const held = await createWith({ fees: true, asks: true, held: true })
+  assert.equal(held.r.status, 'confirmed', held.r.summary)
+  assert.equal(held.organizerPaid, 0, 'nothing was signed or booked for the organizer')
+  assert.deepEqual(held.sends, ['send'], 'one transaction: the seat alone')
+  assert.deepEqual(held.bodies.map(b => b.organizer_fee_tx_hash), ['hashheld'], 'the create carried the held payment, once')
+  assert.deepEqual(held.pending.filter(p => p.kind === 'organizer_fee'), [], 'the held payment is used')
+  assert.equal(held.detail.createdTournamentId, 55)
+  assert.equal(held.detail.organizerDepositFoxsy, 150, 'the deposit part of the held payment, not the private fee nor the total')
 })
 
 test('R140A-1 the log gives each own creation its recorded deposit, null without a record; the owner\'s is not the agent\'s', () => {
