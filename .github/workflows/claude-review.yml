@@ -22,10 +22,16 @@
 #   - the code reviewed must be the head the label was put on (a push during the run fails it);
 #   - no review reuse (there are no release branches here).
 #
-# Setup (once, by a repo admin): gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo foxsyai/foxleague-agent
+# Setup (once, by a repo admin), in the environment "review", which only main may use (Settings > Environments >
+# review > Deployment branches and tags: Selected, main), never as repository secrets, which a workflow pushed on
+# any branch could read (REV-12, as foxsyai/mvxsafe's X-f8441267db):
+#   gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo foxsyai/foxleague-agent
 # (the token from `claude setup-token`, billed to the Claude subscription), or ANTHROPIC_API_KEY (API billing).
 # Optional backup, used only when the main credential reaches no model with Fable or Opus:
-# CLAUDE_CODE_OAUTH_TOKEN_BACKUP. The job summary and the status name the model and the token that gave the verdict.
+#   gh secret set CLAUDE_CODE_OAUTH_TOKEN_BACKUP --env review --repo foxsyai/foxleague-agent
+# Then delete the repository secrets of these names: the job reads both, the environment's first; a repository
+# secret left behind still reaches a workflow on any branch. The job summary and the status name the model and the
+# token that gave the verdict.
 name: claude-review
 
 on:
@@ -48,6 +54,10 @@ jobs:
   claude-review:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # The review's tokens are secrets of the environment "review", which only main may use, as the App's key is of
+    # "checks": a workflow on another branch cannot read them (REV-12). Under pull_request_target this job runs for
+    # main.
+    environment: review
     # Which run gave the verdict, for the status the report posts (REV-3).
     outputs:
       by: ${{ steps.verdict.outputs.by }}
@@ -67,7 +77,7 @@ jobs:
           OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [[ -z "$KEY" && -z "$OAUTH" ]]; then
-            echo "::error::Neither CLAUDE_CODE_OAUTH_TOKEN (subscription billing) nor ANTHROPIC_API_KEY (API billing) is set as a repository secret, so the agent review cannot run. A repo admin sets one with: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${{ github.repository }} (token from: claude setup-token)"
+            echo "::error::Neither CLAUDE_CODE_OAUTH_TOKEN (subscription billing) nor ANTHROPIC_API_KEY (API billing) is set in the environment review, so the agent review cannot run. A repo admin sets one with: gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo ${{ github.repository }} (token from: claude setup-token)"
             exit 1
           fi
 
