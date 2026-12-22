@@ -3384,6 +3384,39 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## FoxLeague's 10% royalty: sync and listing gas (2026-12-22)
+
+FoxLeague's #844 (next-foxleague `a26b7ac66`, on its mainnet branches since 19 Dec; read at `origin/main` `5918c7084`
+through git only, read only) prepares a 10% creator royalty on every card. The players contract upgrade that brings it
+is not on mainnet on 22 Dec 2026; FoxLeague announces its date at least 7 days ahead. Behind an owner switch, off from
+the upgrade, the upgraded contract moves a card still below 10% to 10% during a sync or a listing (one
+ESDTMetaDataUpdate it gives 2M gas) and refuses the call when the gas left cannot pay that move ("Not enough gas for the
+royalty update"). The owner wants the change on the server before the upgrade, so it must be harmless before and after
+it. Each finding has a test of the same name in `test/foxleague-1222/` that failed on `main` at 5fac2bd for the reason
+given and passes now. Fixes by Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| ROY-1 | medium (fails closed: no money lost, the training gains wait) | `syncTx` signed a served limit of at most 20M + 3M a card (FoxLeague's 18M + 3M a card and 2M to spare). Once the switch is on, FoxLeague serves min(18M + 3M a card + 2M a card below 10%, 600M) (`sync.rs` `sync_gas_limit`); a switch that cannot be read counts as on and a card with no royalty read as below 10%, so any number of the cards, up to all, may be counted. Every card minted before the upgrade carries 5%, so a sync of 2 or more of them was refused and their training gains never reached a match. The test saw a 2-card sync served 28M refused ("sync gas limit 28000000 is above 26000000"), its dry run end in an error and the most for one card (25M) refused (4 failed; today's limits, a guard, passed on both) | The cap counts every card below 10%, keeps the 2M spare and FoxLeague's ceiling: min(18M + 5M a card, 600M) + 2M. Still a cap: one gas over it, a limit that is no whole number and one of 0 or less are refused. Before the upgrade and while the switch is off FoxLeague serves the limit it serves today, signed as before. The second prepare is still held to the network fee booked from the first (SEC-17). SEC-20's fake prepare served 18M + 3M x 200 = 618M for 200 cards, above FoxLeague's 600M ceiling, which only the old cap let through; it now applies that ceiling as `sync.rs` does |
+| ROY-2 | low (gas band; no refusal on FoxLeague's figures) | The agent listed a card with 17.2M; FoxLeague's app lists with 19M since #844 and its site signs 19M on mainnet today. The upgraded contract (75,471 bytes, 72,036 today: about 343,500 more on every call) reads the owner switch on every listing (about 191,777 at depth 5 of its data trie) and, with the switch on, a card below 10% adds GetGasLeft and one move of about 1.29M. 17.2M is then about 1.29x of the gas a listing uses, under the 1.4x floor of the owner's band (`gasBand.test.ts` in FoxLeague: 1.4x to 1.8x, since MultiversX keeps the whole limit at 2x or more). On FoxLeague's figures such a listing still went through (about 5.1M left before the move, 3M needed), one upgrade or a heavier branch from failing. The test saw 17.2M and 1.287x (2 failed) | `GAS.auctionList` is 19M: 1.42x of a listing of a card below 10% with the switch on, 1.57x of one at 10% or with the switch off and 1.65x on the contract mainnet runs today, inside the band in each. `test/foxleague-1113/fl13-2-players-gas.test.ts` also holds every other players-contract limit of the agent inside the band on the upgraded contract (1.435x for shopPay to 1.56x for a waiver; only a sync and a listing make the move). SDK-1 signs its listing with the 17.2M its golden values were computed with on sdk-core 15.4.0 |
+
+Stays open:
+- FoxLeague's 1.29M for the move is a testnet estimate (its own note: re-measure once the upgraded contract runs). The
+  switch read is modelled at depth 5 of the data trie and the card's metadata read is not modelled (FoxLeague leaves
+  about 210,000 over the 1.4x floor for it). Read the gas used by the first listings and syncs after the upgrade and
+  again after the switch goes on.
+- The dates of the upgrade and of the owner switch are FoxLeague's: neither was announced on 22 Dec 2026.
+- The sync's cap is 2M a card looser than FoxLeague's formula while the switch is off. A FoxLeague that served more than
+  its own formula could have the agent sign that much more gas: at most 0.00002 EGLD a card at the protocol's 1/100
+  price for processing.
+- FoxLeague counts every card below 10% when its chain read fails (the DB-only fallback) or its switch read fails: for
+  cards already at 10% that limit is 2x or more of the gas used from 7 cards and MultiversX keeps all of it (FoxLeague's
+  accepted trade-off, about 0.0005 EGLD at 15 cards). The agent now signs such a limit, where it refused it before.
+- A sync prepared while the switch is off and sent after it goes on can be refused once by the contract (the network fee
+  is lost, the FOXSY stays); the next plan prepares again. A second prepare made after the switch went on serves a
+  higher limit than the first and is not signed (SEC-17): the next plan tries again.
+- Production was not read for this change and nothing was deployed.
+
 ## FoxLeague's sign-in code and request budget (2026-12-21)
 
 FoxLeague's security change of 21 Dec 2026: #931 (fa0a908c0, the one-time sign-in code and the signed irreversible
