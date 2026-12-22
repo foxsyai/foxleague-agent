@@ -440,12 +440,105 @@ test('REV-10 the check names the token of the run it starts, only when the run b
   }
 })
 
+// REV-11 (owner, 2026-12-22; foxsyai/mvxsafe #59, read only): Claude Code asks Haiku for a side task before the first
+// turn, so a run whose own model never answered (a used-up Fable limit) still has a cost and Haiku in its usage, and
+// the check said it reached the model: no further run and no verdict. The check now reads the run's own model from the
+// record's init message: the run reached its model only if that model wrote something (its outputTokens in
+// modelUsage). The record is the action's claude-execution-output.json, the SDK messages as they came: only the log of
+// the action hides the token counts (sanitizeModelUsage in the pinned claude-code-action, v1.0.248). There the init
+// message names the same model id that keys modelUsage.
+const init = (model?: unknown) => ({ type: 'system', subtype: 'init', cwd: '/home/runner/work/x/x', session_id: 's', ...(model === undefined ? {} : { model }) })
+const INIT_FABLE = init('claude-fable-5-2')
+const INIT_OPUS = init('claude-opus-5-5')
+// Only Haiku answered: mvxsafe's record of 22 Dec 2026 ($0.0003, Haiku alone).
+const ONLY_HAIKU = { type: 'result', subtype: 'success', is_error: true, total_cost_usd: 0.0003352, modelUsage: { 'claude-haiku-5-5': { inputTokens: 210, outputTokens: 12, costUSD: 0.0003352 } } }
+// Fable is in the usage but wrote nothing: mvxsafe's other record of that day.
+const FABLE_SILENT = {
+  type: 'result', subtype: 'success', is_error: true, total_cost_usd: 0.0387709,
+  modelUsage: { 'claude-haiku-5-5': { inputTokens: 30000, outputTokens: 400, costUSD: 0.0387709 }, 'claude-fable-5-2': { inputTokens: 0, outputTokens: 0, costUSD: 0 } },
+}
+const wrote = (model: string) => ({
+  type: 'result', subtype: 'error_max_turns', is_error: true, total_cost_usd: 1.19,
+  modelUsage: { 'claude-haiku-5-5': { inputTokens: 210, outputTokens: 12, costUSD: 0.0003 }, [model]: { inputTokens: 90000, outputTokens: 2500, costUSD: 1.19 } },
+})
+// The first run of PR #137's review (22 Dec 2026, this repository): its Fable reached no model and no Haiku call ran.
+const NOTHING = { type: 'result', subtype: 'success', is_error: true, total_cost_usd: 0, modelUsage: {} }
+const records = (...messages: object[]) => JSON.stringify(messages, null, 2)
+
+type Rev11 = { record: string; next: string; ifNoBackup?: string; backup: boolean; verdict?: string }
+/** Runs the check on each case; what comes back is each case with the token it named (`next=`) and whether the record is gone. */
+function rev11(cases: [string, Rev11, string][]): { got: string[]; want: string[] } {
+  const got: string[] = [], want: string[] = []
+  for (const [what, c, next] of cases) {
+    withTemp(temp => {
+      const record = join(temp, 'claude-execution-output.json')
+      writeFileSync(record, c.record)
+      if (c.verdict) writeFileSync(join(temp, 'claude-review-verdict'), c.verdict)
+      const env: Record<string, string> = { NEXT: c.next, HAS_BACKUP: String(c.backup) }
+      if (c.ifNoBackup) env.IF_NO_BACKUP = c.ifNoBackup
+      const r = runScript(CHECKS[0]!.name, env, temp)
+      assert.equal(r.status, 0, `${what}: ${r.out}`)
+      got.push(`${what}: ${r.outputs.trim()}${existsSync(record) ? '' : ', record removed'}`)
+      want.push(`${what}: next=${next}${next === '' ? '' : ', record removed'}`)
+    })
+  }
+  return { got, want }
+}
+
+test("REV-11 a failed run whose own model wrote nothing starts the next run, though Haiku answered before the first turn", () => {
+  const { got, want } = rev11([
+    ['Fable on the main token, only Haiku answered: Fable on the backup token next', { record: records(INIT_FABLE, ONLY_HAIKU), next: 'backup', ifNoBackup: 'main', backup: true }, 'backup'],
+    ['Fable on the main token, only Haiku answered, no backup secret: Opus on the main token next', { record: records(INIT_FABLE, ONLY_HAIKU), next: 'backup', ifNoBackup: 'main', backup: false }, 'main'],
+    ['Fable on the main token is in the usage but wrote nothing', { record: records(INIT_FABLE, FABLE_SILENT), next: 'backup', ifNoBackup: 'main', backup: true }, 'backup'],
+    ['Fable on the backup token, only Haiku answered: Opus on the main token next', { record: records(INIT_FABLE, ONLY_HAIKU), next: 'main', backup: true }, 'main'],
+    ['Opus on the main token is judged by what Opus wrote: Opus on the backup token next', { record: records(INIT_OPUS, ONLY_HAIKU), next: 'backup', backup: true }, 'backup'],
+    ['Opus wrote nothing although Fable is in the usage: the run is judged by its own model', { record: records(INIT_OPUS, wrote('claude-fable-5-2')), next: 'backup', backup: true }, 'backup'],
+    ['the old shape with its init message (no cost, no model in the usage) still reached no model', { record: records(INIT_FABLE, NOTHING), next: 'backup', ifNoBackup: 'main', backup: true }, 'backup'],
+  ])
+  assert.deepEqual(got, want)
+})
+
+test("REV-11 a run whose own model wrote something is never followed by another; a verdict still stops the chain first", () => {
+  const { got, want } = rev11([
+    ['Fable on the main token wrote', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['Fable on the main token wrote, no backup secret: no Opus run on the main token either', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'backup', ifNoBackup: 'main', backup: false }, ''],
+    ['Fable on the backup token wrote', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'main', backup: true }, ''],
+    ['Opus on the main token wrote', { record: records(INIT_OPUS, wrote('claude-opus-5-5')), next: 'backup', backup: true }, ''],
+    ['a verdict was recorded although only Haiku answered', { record: records(INIT_FABLE, ONLY_HAIKU), verdict: 'block\na finding', next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the run ended without an error', { record: records(INIT_FABLE, { ...FABLE_SILENT, is_error: false }), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+  ])
+  assert.deepEqual(got, want)
+})
+
+test('REV-11 a record that names no model of its own is judged as before; one the check cannot read starts nothing', () => {
+  const cases: [string, Rev11, string][] = [
+    ['no init message, a cost: judged as before', { record: records(ONLY_HAIKU), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['no init message, no cost and no model in the usage: judged as before', { record: records(NOTHING), next: 'backup', ifNoBackup: 'main', backup: true }, 'backup'],
+    ['an init message without a model, a cost', { record: records(init(), ONLY_HAIKU), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['an init message whose model is empty, a cost', { record: records(init(''), ONLY_HAIKU), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['an init message whose model is not a name, a cost', { record: records(init(5), ONLY_HAIKU), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the result lists no usage at all but a cost', { record: records(INIT_FABLE, { type: 'result', is_error: true, total_cost_usd: 1.19 }), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the result lists no usage at all and no cost: judged as before', { record: records(INIT_FABLE, { type: 'result', is_error: true, total_cost_usd: 0 }), next: 'backup', ifNoBackup: 'main', backup: true }, 'backup'],
+    // The shape the action prints to its log (sanitizeModelUsage): the model is listed without its token counts.
+    ['the run\'s model is listed without its token counts', { record: records(INIT_FABLE, { ...ONLY_HAIKU, modelUsage: { 'claude-haiku-5-5': { contextWindow: 1000000, maxOutputTokens: 128000 }, 'claude-fable-5-2': { contextWindow: 1000000, maxOutputTokens: 128000 } } }), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the run\'s model wrote a count that is not a number', { record: records(INIT_FABLE, { ...ONLY_HAIKU, modelUsage: { 'claude-fable-5-2': { outputTokens: '0' } } }), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the usage is not a list of models', { record: records(INIT_FABLE, { ...ONLY_HAIKU, modelUsage: ['claude-haiku-5-5'] }), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['no result message', { record: records(INIT_FABLE), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the record is not JSON', { record: '[{"type": "system", "subtype": "init", "model": "claude-fable-5-2"}, {"type": "result", "is_err', next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+    ['the record is empty', { record: '', next: 'backup', ifNoBackup: 'main', backup: true }, ''],
+  ]
+  const { got, want } = rev11(cases)
+  assert.deepEqual(got, want)
+})
+
 // The four runs and the three checks as GitHub would run them: each step's `if:` read from the workflow and decided on
 // the outcomes and outputs of the steps before it, each check run with bash with its own `env:` from the workflow, then
 // "Enforce verdict" with its own. A run either reaches no model (fails with REV-3's record of no model), records a
-// verdict or reaches its model and stops without one (a limit in the middle, a timeout).
+// verdict or reaches its model and stops without one (a limit in the middle, a timeout). `record` writes the record of
+// a run from its model and what it does (REV-11 gives the record of a run whose Haiku answered and its model did not).
 type Does = 'no model' | 'verdict' | 'stopped'
-function chain(backup: boolean, does: Record<string, Does>): { started: string[]; by: string; status: number | null } {
+const oldRecord = (_model: string, what: Does) => (what === 'no model' ? NO_MODEL : SOME_MODEL)
+function chain(backup: boolean, does: Record<string, Does>, record = oldRecord): { started: string[]; by: string; status: number | null } {
   const lines = WORKFLOW.split('\n')
   const first = lines.indexOf(`      - name: ${REVIEWS[0]!.name}`)
   const last = lines.indexOf(`      - name: ${REVIEWS[REVIEWS.length - 1]!.name}`)
@@ -477,7 +570,7 @@ function chain(backup: boolean, does: Record<string, Does>): { started: string[]
         started.push(id)
         // A run the case does not name records a verdict: a run that should not start shows in `started`.
         const what = does[id] ?? 'verdict'
-        writeFileSync(join(temp, 'claude-execution-output.json'), what === 'no model' ? NO_MODEL : SOME_MODEL)
+        writeFileSync(join(temp, 'claude-execution-output.json'), record(review(id).model, what))
         if (what === 'verdict') writeFileSync(join(temp, 'claude-review-verdict'), `pass\nread by ${id}\n`)
         outcome[id] = what === 'verdict' ? 'success' : 'failure'
         continue
@@ -534,6 +627,25 @@ test('REV-10 a run starts only when the one before it reached no model: Fable on
     assert.equal(got.by, by, `${what}: the run the result names`)
     assert.equal(got.status, status, `${what}: ${status === 0 ? 'the verdict passes' : 'no verdict, the review is red'}`)
   }
+})
+
+test('REV-11 the chain goes on when only Haiku answered before the first turn and stops once a run\'s own model wrote', () => {
+  // Each run's record as Claude Code writes it: the init message names the run's model, Haiku's side task always
+  // answered; the run's own model wrote nothing or something.
+  const haiku = (model: string, what: Does) => records(init(model), what === 'no model' ? ONLY_HAIKU : wrote(model))
+  const MF = 'Fable 5.2 high on the main token', BF = 'Fable 5.2 high on the backup token'
+  const MO = 'Opus 5.5 xhigh on the main token', BO = 'Opus 5.5 xhigh on the backup token'
+  const cases: [string, boolean, Record<string, Does>, string[], string, number][] = [
+    ['Fable gets no answer on the main token and answers on the backup token', true, { review: 'no model', review_backup: 'verdict' }, ['review', 'review_backup'], BF, 0],
+    ['Fable gets no answer on both tokens, Opus answers on the main token', true, { review: 'no model', review_backup: 'no model', review_opus: 'verdict' }, ['review', 'review_backup', 'review_opus'], MO, 0],
+    ['no run gets an answer from its model', true, { review: 'no model', review_backup: 'no model', review_opus: 'no model', review_backup_opus: 'no model' }, ['review', 'review_backup', 'review_opus', 'review_backup_opus'], BO, 1],
+    ['no backup token: Fable gets no answer, Opus answers on the main token', false, { review: 'no model', review_opus: 'verdict' }, ['review', 'review_opus'], MO, 0],
+    ['Fable writes on the main token and stops without a verdict', true, { review: 'stopped' }, ['review'], MF, 1],
+    ['Fable writes on the backup token and stops without a verdict', true, { review: 'no model', review_backup: 'stopped' }, ['review', 'review_backup'], BF, 1],
+    ['Opus writes on the main token and stops without a verdict', true, { review: 'no model', review_backup: 'no model', review_opus: 'stopped' }, ['review', 'review_backup', 'review_opus'], MO, 1],
+  ]
+  const got = cases.map(([what, backup, does]) => [what, chain(backup, does, haiku)])
+  assert.deepEqual(got, cases.map(([what, , , started, by, status]) => [what, { started, by, status }]))
 })
 
 test('REV-3 the result says which model and token gave the verdict, in the job summary and in the commit status', () => {
