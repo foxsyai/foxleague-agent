@@ -406,7 +406,7 @@ Public (`backend/src/routes/leaderboard.rs:17`, `:437-477`). Returns `UserPublic
 | `team_name`, `badge` | **`team_name` null means not registered** (`frontend/src/App.tsx:304-313`) |
 | `verified`, `tournament_wins`, `active_title`, `player_count` | Checkmark, titles, roster size |
 | `is_developer`, `developer_team_name` | Developer-mode team, if any |
-| `best_xi_ovr` | The team's best XI OVR, one decimal (the average OVR of its best eleven, chosen from every card it owns, listed ones too); null when FoxLeague's own read of it failed (`leaderboard.rs:677` at 157c5e2af). The agent reads a rival's strength never under it (`rivalStrength` in `src/foxleague/api.ts`, SEC-1); null leaves the roster alone |
+| `best_xi_ovr` | The team's best XI OVR, one decimal (the average OVR of its best eleven, chosen from every card it owns, listed ones too; over the exact card values since FoxLeague's main of 2026-12-22, section 35, before over cards rounded down); null when FoxLeague's own read of it failed (`leaderboard.rs:677` at 157c5e2af). The agent reads a rival's strength never under it (`rivalStrength` in `src/foxleague/api.ts`, SEC-1); null leaves the roster alone |
 
 Errors: `User not found` (no login yet), `DB error`.
 
@@ -1748,7 +1748,7 @@ floor on the LIVE competitive matches plus credit, a cost set), that the wallet 
 face for the chosen position and output rarity, reads the floors (`getFusionMintFloor`), computes the stats and signs
 it all (ed25519, message tag `fusionMint.v2`, valid 10 minutes). It answers `{sc_call_data, receiver, gas_limit, expiry,
 cost_raw, foxsy_token_id, nonces, position_choice, preview: {position, rarity, ovr, stats[{stat, value, input_values,
-scaled_value}]}}`. Asked again with more than 5 minutes left on its signature it answers the same signature; a new one
+scaled_value}]}}` (`ovr` with one decimal since FoxLeague's main of 2026-12-22, section 35). Asked again with more than 5 minutes left on its signature it answers the same signature; a new one
 at most every 2 s a wallet (refusal code `fusion_prepare_pace`). No sync is needed: the server signs the cards' live
 attributes (the sync encoding).
 
@@ -1866,7 +1866,7 @@ Live auction state: view `getAuction(nonce)` returns
 |---|---|---|
 | `GET /api/marketplace/listings?position=&rarity=&min_price=&max_price=&sort_by=price_asc\|price_desc\|overall_desc&limit=` | listing rows (card stats, `is_auction`, `min_price`, `highest_bid`, `ends_at`, `transferred_at`, `transfer_cooldown_hours`); limit default 50, max 200; prices whole FOXSY | `marketplace.rs:89-383` |
 | `GET /api/marketplace/floor-prices` | `[{rarity, floor_price, count}]` (the reserve for auctions), cached 5 s | `marketplace.rs:547-587` |
-| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`). Within a window (30, 60 or 90 days) a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; a sale listed without wallets always counts | `marketplace.rs:589-636` |
+| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY; since FoxLeague's main of 2026-12-22 also `overall_exact`, the card's OVR when sold with one decimal, null for an older sale whose `overall` stays the whole number rounded down; the agent reads neither), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`). Within a window (30, 60 or 90 days) a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; a sale listed without wallets always counts | `marketplace.rs:589-636` |
 | `GET /api/marketplace/player-sales/{nonce}` | sales of one card | `marketplace.rs:638-673` |
 
 ---
@@ -2546,3 +2546,30 @@ CHAMP-LEAVE-SIG). No field is removed or retyped.
 | #935, #932, #936, #926, #922, #918, #917: staking from the app (switched off), Home and Tournaments lists, team names that open the team card, Copy link on more pages, Telegram posts of Champions FoxLeague, a 90-minute match clock, fixes | None: app wording and features | The manual copy carries the wording |
 
 The game manual copy is synced to `21b8219ca` (16 pages; 9 changed).
+
+## 35. FoxLeague of 2026-12-22 (origin/main f2ae73275, promoted at 19:42 UTC; manual 09ebb534b): a card's OVR with one decimal
+
+Read on 2026-12-22 through git only (FoxLeague's repository next to this one, read only). Four pages of FoxLeague's
+manual changed, three of the 16 the agents take in (players, marketplace, Champions FoxLeague; the glossary is left
+out). Three of the 56 route shapes changed, each a number with one decimal or a new field in an answer:
+`overall_exact` on a sale (`GET /api/marketplace/recent-sales`), `overall` with one decimal on a player of the
+pre-match card (`POST /api/matches/play`, whose answer the agent reads only for `match_id` and `ranked_paid`) and `ovr`
+with one decimal on the fusion preview (`POST /api/fusion/prepare`). No field is removed, no request changes, no
+settings key is new.
+
+Not live on mainnet when read (20:15 to 20:40 UTC, read only): FoxLeague served the manual and the API description of
+21 Dec (`21b8219ca`); the `best_xi_ovr` of three teams with no card listed (52.6, 65.6 and 51.0) was the old rule's
+number (the mean of each card's OVR rounded down, to the tenth); over the exact values they read 53.1, 66.1 and 51.5.
+FoxLeague's changelog calls the change a display (no card and no team gets stronger, matches play as before) and sets
+no time for it. The agent's side of it belongs with FoxLeague's deploy: before it the agents' manual describes a number
+mainnet does not show yet and the eleven OVR of SYNC8-2 reads up to 0.86 above the unit mainnet still measures a range
+in; after it the old code read up to 0.86 below.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #939 (NextSession 788, Decisions D4 of 2026-12-21, from a player's report): a card's OVR is the exact average of its seven stats (`models::CardOvr`, the sum of the seven held whole), shown with one decimal, half up: stats adding up to 376 read 53.7 everywhere, where the server read 53 (rounded down) and the page 54 (to the nearest). A team's OVR (the best XI OVR, the eleven that played, the five stars) is the average over the exact card values (`ovr_range::Ovr::mean`), one decimal, half up: up to 0.86 higher than the average of cards rounded down (0.42 higher on average over 357 mainnet teams on 21 Dec). An OVR range is checked at the join against that number; its bounds stay whole numbers 1 to 100, compared in tenths (a team that read 52.0 may read 52.6, then above a top of 52). Matches already played keep the OVR recorded with them. An AI opponent is sized as before (the card rounded down) | The agent's own card OVR still followed the old rule in three places: our eleven's OVR today (the open challenge's 10 percent test against the range top, `elevenOvrToday`) took each starter rounded down, so it read up to 0.86 below the unit the top is measured in and a challenge within 10 percent was refused; an auction line gave the card's OVR rounded to a whole number (53.7 read 54); the fusion's text named the preview's OVR only when it was whole. The bounds were already right with a decimal best XI OVR: `ovr_max` is the best XI OVR rounded up, an `ovr_min` that must hold it at most its value rounded down, the join check compares the decimal itself | `elevenOvrToday` averages the exact card values (SYNC8-2). `cardOvrShown` gives a card's OVR with one decimal, half up, worked out in whole numbers; the auction line uses it, a stat that is no number leaves it unknown (SYNC8-3). The fusion's text names the preview's OVR with one decimal on the scale of 0 to 100 (SYNC8-4). The prompt states no card OVR rule and is unchanged; the snapshot's best XI OVR is FoxLeague's own number, read as before |
+| #939: Recent Sales records the card's OVR with one decimal (`marketplace_sales.player_overall_exact`, migration 255); an older sale keeps its whole number. The Marketplace's OVR filter takes a decimal | None: the agent's market price per rarity reads only the rarity, the price, the time and the wallets of a sale | Nothing changed |
+| #940: the pots panel of a Champions FoxLeague edition lists the 8 league games of a team tapped in it | None: a display | The manual copy carries the wording |
+| #943 (after the manual's commit, no manual or API change): FoxLeague reads a transaction's data as the network runs it; a stat sync's confirm also asks the execution's own verdict (a sync may wait for it up to about an hour when the public gateway does not answer) | Not examined beyond its changelog: a real transaction is accepted as before | Nothing changed |
+
+The game manual copy is synced to `09ebb534b` (16 pages; 3 changed).
