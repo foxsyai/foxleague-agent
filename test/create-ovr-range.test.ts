@@ -73,7 +73,9 @@ test('the manual describes creating with an OVR range', async () => {
   const { readFileSync } = await import('node:fs')
   const plays = readFileSync(new URL('../site/src/content/docs/play/how-it-plays.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(plays, /It may set an OVR range on a tournament or a 1v1 it creates, so only teams of a strength it chooses can join; the range must hold its own best XI OVR/)
-  assert.match(plays, /On its own open tournament it sets one by default, about 10 percent either way around its best XI OVR/)
+  // Since 2026-12-22 (CREATE-TOP) a public tournament the agent creates always has a top at its own strength.
+  assert.match(plays, /A public tournament it creates always has a top, its best XI OVR rounded up, so only teams of its strength or weaker can join; a minimum is optional/)
+  assert.doesNotMatch(plays, /either way around its best XI OVR/)
   assert.match(plays, /An open challenge can be taken by any team inside its OVR range, often within minutes: its range tops out at your team's own best XI OVR/)
 })
 

@@ -1186,9 +1186,11 @@ binaries; out of scope).
   sends the start of its action (since 2026-11-15): `starts_at`, a whole UTC minute 2 hours to 30 days after the create
   runs (30 days since 2026-11-16, 72 hours before), or the older `starts_in_hours`, whole hours from that moment; the deadline is that start less
   `registration_closes_minutes_before`. A tournament the agent creates by itself starts at least 3 days after the create
-  runs (`ORGANIZER_START_MIN_MS`, ORG-3, the owner's rule of 2026-11-19): the snapshot offers no sooner start and the
-  executor refuses one, naming the earliest start allowed; the 2 hours stay for a create the owner asks for (Telegram
-  `/do`). The time slot, the schedule and the organizer quote are checked at that same
+  runs (`ORGANIZER_START_MIN_MS`, ORG-3, the owner's rule of 2026-11-19); a public one keeps its registration open
+  at least 96 hours after the create (`PUBLIC_DEADLINE_MIN_MS`, CREATE-96, the owner's rule of 2026-12-22), so the top of
+  its OVR range has a day before it may rise: the snapshot offers no sooner start (none before 96 hours and an hour,
+  each for a registration close up to 60 minutes) and the executor refuses one, naming the earliest start allowed; the
+  2 hours stay for a create the owner asks for (Telegram `/do`). The time slot, the schedule and the organizer quote are checked at that same
   instant.
 - Round interval 30 to 1,440 minutes: `Round interval must be 30-1440 minutes` (`tournaments.rs:2421`, `:2482-2484`).
 - **Platform-wide slot**: a standard tournament's window (`starts_at - 1 h` to the estimated end + 1 h,
@@ -2169,8 +2171,11 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   `creator_check`, before any payment); the agent always takes its seat, so the rule refuses a range that does not hold
   its best XI OVR, read right before the create (unreadable: no range), and never sets one on a targeted challenge or a
   private tournament (it could only lock out the teams chosen). Since PR #36 the prompt makes a range the default on
-  its own open tournament, about 10 percent either way around its best XI OVR (the snapshot suggests `ovr_min` and
-  `ovr_max`); the plan may widen it when recent tournaments filled slowly. Since 2026-11-06 an open challenge, at every
+  its own open tournament, about 10 percent either way around its best XI OVR. Since 2026-12-22 (CREATE-TOP, the
+  owner's rule) the executor asks it of every public tournament the agent creates by itself: `ovr_max` its best XI OVR
+  rounded up and no higher, a minimum optional (the snapshot suggests that top and counts the leaderboard teams under
+  it); without the top, with a higher one or with the best XI OVR unread the create is refused. A private tournament,
+  a targeted challenge and the owner's own create (Telegram `/do`) are unchanged. Since 2026-11-06 an open challenge, at every
   level, must carry a range whose maximum is at most its best XI OVR rounded up (FoxLeague's join check then keeps
   every team stronger by OVR out), and the maximum of a 1v1's range is never raised or removed.
 
@@ -2198,7 +2203,18 @@ Checked read-only on 2026-10-26, after the owner upgraded mainnet:
   the team, so the agent widens only what it created itself (the id of a live create, kept in its activity row): a range
   the owner set with the same team, in FoxLeague or through Telegram /do, stays the owner's. The plan sees each of its
   own open creations with a range and how many joined (the seat count from the public list, since `/tournaments/my`
-  carries none).
+  carries none). Since 2026-12-22 (the owner's rule) the top of a tournament the agent created moves only on a ladder
+  counted back from its deadline, each step only while fewer teams are seated than its minimum (the seats of the
+  tournament read right before): no raise more than 72 hours before; from 72 hours up to its best XI OVR plus 5
+  percent, rounded up; from 48 hours plus 10 percent (WIDEN-TOP); from 24 hours the top may be removed, only while the
+  calendar deposit an unfilled tournament keeps is at least the agent's own entry fee (WIDEN-REMOVE). That deposit is
+  `deposit_foxsy` of `POST /api/tournaments/organizer-fee/quote` for the tournament's own shape and start, read right
+  before the widen and by the plan's snapshot, only inside those 24 hours with organizer fees live; it is FoxLeague's
+  price for that shape now, not a record of the deposit paid at the create (the same while FoxLeague keeps its price a
+  game). The best XI OVR is read fresh for every raise or removal; anything unread keeps the top and the refusal tells
+  the plan to leave `ovr_max` out, so a lower minimum alone still goes through (WIDEN-1: the whole action is refused
+  when its top cannot move). The plan's line for its own open tournament says what the top may rise to now, when the
+  next step opens and whether removal is open.
 - **Manual** synced to 4e42b94c9: "when a match ends" wording, the best XI OVR on the leaderboard, the one-signature
   challenge, widening a range.
 
@@ -2425,8 +2441,8 @@ others). `sync-manual` reads `origin/main`; the 54 route shapes and the game set
 Also with this change (from the agents' own production of 18 and 19 Nov): a plan's training or match start that the
 day has no room for waits for the reset plus 2 minutes (RESET-1; FoxLeague counts the day's sessions and starts at each
 request from the reset hour, shop.rs `used_today` and matches.rs `DAILY_MATCH_COUNT_SQL`), a tournament the agent
-creates starts at least 3 days ahead (ORG-3) and only what the executor wrote with a create (`byOwner`) decides whose
-it is (OWN-1).
+creates starts at least 3 days ahead (ORG-3; a public one keeps its registration open 96 hours since 2026-12-22,
+CREATE-96) and only what the executor wrote with a create (`byOwner`) decides whose it is (OWN-1).
 
 The game manual copy is synced to `1ab9de65d` (16 pages; the busy-card rule on four).
 

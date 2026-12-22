@@ -92,6 +92,9 @@ test('the manual describes widening', async () => {
   const { readFileSync } = await import('node:fs')
   const plays = readFileSync(new URL('../site/src/content/docs/play/how-it-plays.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(plays, /When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it/)
+  // The ladder of its top since 2026-12-22 (WIDEN-TOP, WIDEN-REMOVE).
+  assert.match(plays, /from 72 hours before registration closes it may rise to its best XI OVR plus 5 percent, from 48 hours plus 10 percent; from 24 hours it may remove the top, only when the deposit FoxLeague keeps from an unfilled tournament is at least its own entry fee/)
+  assert.doesNotMatch(plays, /no bound on that side/)
 })
 
 // Agent review of PR #38 (medium): the creator check matched the team, so the agent could widen for good a range the
