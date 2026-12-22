@@ -5,6 +5,8 @@
 // an uncaught TypeError in a microtask, which ends a Node process.
 //   DEP-3            the lockfile names axios 1.21.0 or later, from the registry with an integrity and no install
 //                    script; so do the packages it depends on; npm ci installed that version;
+//   DEP-3 versions   (control) the check DEP-3 uses takes 1.21.0 to 1.x only: neither 1.7.5 nor 1.0.0 (outside the
+//                    advisory but below sdk-core's ^1.20.0) nor 2.x;
 //   DEP-3 gadget     the advisory's own proof (a local data: URL, the fetch adapter, a real AbortSignal and a polluted
 //                    Object.prototype.unsubscribe) against the axios sdk-core loads, in a process of its own: no
 //                    uncaught error and the inherited function is never called;
@@ -33,11 +35,14 @@ function parts(version: string): [number, number, number] {
   return [Number(m[1]), Number(m[2]), Number(m[3])]
 }
 
-/** The advisory's range: 1.7.6 up to, not including, 1.21.0. */
-function inAdvisoryRange(version: string): boolean {
-  const [a, b, c] = parts(version)
-  const n = a * 1e6 + b * 1e3 + c
-  return n >= 1_007_006 && n < 1_021_000
+/**
+ * A version DEP-3 takes: at least 1.21.0 (the first release outside GHSA-6746-99mh-37fc, which holds 1.7.6 to 1.20.0)
+ * and inside sdk-core's ^1.20.0 (below 2.0.0). Being outside the advisory is not enough: 1.7.5 is too, but it is older
+ * than what sdk-core asks for (the review of PR #142).
+ */
+function taken(version: string): boolean {
+  const [major, minor] = parts(version)
+  return major === 1 && minor >= 21
 }
 
 function files(dir: string, suffix: string): string[] {
@@ -51,8 +56,7 @@ test('DEP-3 the lockfile names axios 1.21.0 or later (GHSA-6746-99mh-37fc), from
   assert.equal(copies.length, 1, 'one axios in the lockfile, the one sdk-core asks for')
   const [path, entry] = copies[0]!
   const version = String(entry.version)
-  assert.equal(inAdvisoryRange(version), false, `${path} ${version} is outside GHSA-6746-99mh-37fc (1.7.6 to 1.20.0)`)
-  assert.equal(parts(version)[0], 1, `${path} stays in sdk-core's range ^1.20.0`)
+  assert.equal(taken(version), true, `${path} ${version} is 1.21.0 or later (outside GHSA-6746-99mh-37fc) and inside sdk-core's ^1.20.0`)
   assert.equal(entry.resolved, `https://registry.npmjs.org/axios/-/axios-${version}.tgz`, `${path} comes from the registry`)
   assert.match(String(entry.integrity), /^sha512-[A-Za-z0-9+/]{86}==$/, `${path} carries a sha512 integrity`)
   assert.equal(entry.hasInstallScript, undefined, `${path} runs no install script`)
@@ -65,6 +69,17 @@ test('DEP-3 the lockfile names axios 1.21.0 or later (GHSA-6746-99mh-37fc), from
   }
   const installed = (createRequire(join(SDK, 'package.json'))('axios/package.json') as { version: string }).version
   assert.equal(installed, version, 'npm ci installed what the lockfile names, where sdk-core finds it')
+})
+
+test('DEP-3 versions (control) only 1.21.0 or later inside sdk-core\'s ^1.20.0 is taken', () => {
+  const asked = (JSON.parse(readFileSync(join(SDK, 'package.json'), 'utf8')) as { optionalDependencies: Record<string, string> }).optionalDependencies.axios
+  assert.equal(asked, '^1.20.0', 'sdk-core asks for axios ^1.20.0 (a new range means a new look at this test)')
+  for (const version of ['1.7.5', '1.0.0', '1.7.6', '1.20.0', '1.20.9', '0.30.0', '2.0.0', '2.21.0']) {
+    assert.equal(taken(version), false, `${version} is not taken`)
+  }
+  for (const version of ['1.21.0', '1.21.1', '1.22.0', '1.23.0']) {
+    assert.equal(taken(version), true, `${version} is taken`)
+  }
 })
 
 test('DEP-3 gadget the advisory\'s proof no longer reaches the inherited unsubscribe of a real AbortSignal', () => {
