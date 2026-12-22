@@ -134,6 +134,8 @@ test('WIDEN-TOP the plan sees what the top of its own tournament may rise to now
   const deadline = NOW + 100 * H
   s.auth!.myTournaments = { active: [{ ...own(deadline).tournament, participant_count: 1, title: 'Winter Cup' }], completed: [] } as never
   s.ownCreations = [7100]
+  // The organizer deposit its create paid, from its own log (R140A-1): without it removal stays closed.
+  s.ownCreationDeposits = [{ tournamentId: 7100, depositFoxsy: 1000 }]
   const line = (at: number) => {
     s.takenAt = iso(at)
     return renderDigest(s).split('\n').find(l => l.startsWith('Your open T7100')) ?? ''
@@ -141,7 +143,7 @@ test('WIDEN-TOP the plan sees what the top of its own tournament may rise to now
   const early = line(NOW)
   assert.match(early, /OVR range 36 to 40, 1 of 4 seated/)
   assert.match(early, /its top \(each step only while fewer than 3 teams are seated\): no raise before 2026-12-23 16:00 UTC \(72 hours before registration closes\); up to 42 from 2026-12-23 16:00 UTC \(your best XI OVR 40 \+ 5 percent, rounded up\); up to 44 from 2026-12-24 16:00 UTC \(\+ 10 percent\)/)
-  assert.match(early, /removing the top \(ovr_max null\) opens at 2026-12-25 16:00 UTC \(the last 24 hours\) and only if the deposit it keeps unfilled is at least your entry fee of 1000 FOXSY/)
+  assert.match(early, /removing the top \(ovr_max null\) opens at 2026-12-25 16:00 UTC \(the last 24 hours\) and only if fewer than 3 teams are seated then/)
   assert.match(early, /to keep the top, leave ovr_max out/)
   const mid = line(deadline - 60 * H)
   assert.match(mid, /its top \(each step only while fewer than 3 teams are seated\): it may rise now to at most 42 \(your best XI OVR 40 \+ 5 percent, rounded up\); up to 44 from 2026-12-24 16:00 UTC \(\+ 10 percent\)/)

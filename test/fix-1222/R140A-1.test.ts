@@ -1,10 +1,10 @@
 // R140A-1 (low, the agent review of PR #140): WIDEN-REMOVE took the deposit at stake from FoxLeague's quote for a new
 // tournament of that shape today, not from the deposit this tournament holds. A tournament created with no organizer
-// payment (nothing owed at the create, organizer fees not live yet, or FoxLeague asking none) whose quote later read a
+// payment (nothing owed at the create, organizer fees not live yet or FoxLeague asking none) whose quote later read a
 // deposit of the entry fee or more opened the removal with nothing at stake; and whether the quote route answers for a
 // tournament that exists as for a new one is FoxLeague's behaviour, not verified. Now the amount at stake is the
 // organizer deposit the agent paid at the create, from its own record: the create's row keeps it next to the
-// tournament it made (0 when the create owed nothing), and the removal reads that row. No record (every tournament
+// tournament it made (0 when the create owed nothing); the removal reads that row. No record (every tournament
 // created before this change) or a deposit below the fee: the top stays. No quote is read for a removal.
 
 import { test } from 'node:test'
@@ -58,7 +58,7 @@ test('R140A-1 a recorded deposit equal to the entry fee opens it, with the other
   assert.match(checkAction(remove, snapshot(), ctx({ ownDepositFoxsy: 1000 })).refusal!, /organizer fees are not live/)
 })
 
-test('R140A-1 no record, or one that cannot be read, refuses: every tournament created before this change', () => {
+test('R140A-1 a record that is missing or cannot be read refuses: every tournament created before this change', () => {
   for (const d of [undefined, null, '1000', -1, 1.5, Number.NaN]) {
     const v = checkAction(remove, live(), ctx({ ownDepositFoxsy: d, organizerQuote: quote(1000) }))
     assert.equal(v.ok, false, String(d))
@@ -143,7 +143,7 @@ test('R140A-1 the log gives each own creation its recorded deposit, null without
   assert.deepEqual([...got.entries()].sort((a, b) => a[0] - b[0]), [[7200, 1000], [7201, null], [7202, null]])
 })
 
-test('R140A-1 the plan reads that removal stays closed without a record, and why; with one equal to the fee it is open', async () => {
+test('R140A-1 the plan reads that removal stays closed without a record and why; with one equal to the fee it is open', async () => {
   const at = (deadline: number, deposits?: { tournamentId: number; depositFoxsy: number | null }[]) => {
     const s = live()
     s.auth!.bestXiOvr = 40

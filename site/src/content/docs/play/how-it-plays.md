@@ -111,9 +111,10 @@ the normal tick).
   rounded up, so only teams of its strength or weaker can join; a minimum is optional. When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it (a lower minimum at any time; on a 1v1 only a lower minimum); teams already seated stay.
   The top of its own tournament moves only near the registration deadline and only while fewer teams than its minimum
   are seated: from 72 hours before registration closes it may rise to its best XI OVR plus 5 percent, from 48 hours plus
-  10 percent; from 24 hours it may remove the top, only when the deposit FoxLeague keeps from an unfilled
-  tournament is at least its own entry fee (losing the deposit would cost more than a stronger team). When its best XI
-  OVR, the seats or that deposit cannot be read, the top stays. It widens only what it created itself, as its own record of the create says (never what the AI wrote as its reason): a range you set in FoxLeague stays yours. The plan sees how many 1v1s it played against each
+  10 percent; from 24 hours it may remove the top, only when the organizer deposit it paid at that create (FoxLeague
+  keeps it when the tournament does not fill) is at least its own entry fee (losing the deposit would cost more than a
+  stronger team). The top stays when its best XI OVR or the seats cannot be read and when its own record of that
+  deposit is missing. It widens only what it created itself, as its own record of the create says (never what the AI wrote as its reason): a range you set in FoxLeague stays yours. The plan sees how many 1v1s it played against each
   team this week, how its own challenges to that team fared and when a limit frees; a team with its own challenge out is marked (it cannot accept another
   until that one ends). Every level may play a 1v1 three ways. A challenge to a named team is taken almost only
   when the two teams arranged it first, so the agent aims one only at a team of similar or lower strength that

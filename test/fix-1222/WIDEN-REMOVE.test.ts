@@ -2,9 +2,10 @@
 // be removed (ovr_max null) only when all of these hold: the last 24 hours before its registration deadline, fewer
 // teams seated than its minimum and the calendar deposit FoxLeague keeps when it does not start at least the agent's
 // own entry fee in it. The owner: if what you lose by not playing is the fee or more, remove the cap, at least the
-// games happen. The deposit is FoxLeague's quote for the tournament's own shape (`/api/tournaments/organizer-fee/quote`,
-// `deposit_foxsy`), read right before the widen. A deposit that cannot be read, organizer fees that are not live, seats
-// or a best XI OVR that cannot be read: no removal (fail closed). Before, a null top always passed.
+// games happen. The deposit is the one the agent paid at the create, from that create's row in its own log (R140A-1,
+// test/fix-1222/R140A-1.test.ts; FoxLeague's quote for the shape until then). A deposit not on record, organizer fees
+// that are not live, seats or a best XI OVR that cannot be read: no removal (fail closed). Before, a null top always
+// passed.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -30,7 +31,10 @@ const live = () => {
   s.config!.organizer_fees = { ...FEES }
   return s
 }
-const ctx = (t: TournamentDetail, more: Partial<RulesContext> = {}): RulesContext => ({ settings: TEST_SETTINGS, now: new Date(NOW), tournament: t, ownCreation: true, bestXiOvr: 40, organizerQuote: quote(1000), ...more })
+const ctx = (t: TournamentDetail, more: Partial<RulesContext> = {}): RulesContext => ({ settings: TEST_SETTINGS, now: new Date(NOW), tournament: t, ownCreation: true, bestXiOvr: 40, ownDepositFoxsy: 1000, ...more })
+/** The row of the agent's own live create of T7200, with the organizer deposit it paid. */
+const createdRow = (store: ReturnType<typeof setup>['store'], deposit: number) =>
+  store.log({ agentIndex: 0, kind: 'create_tournament', status: 'confirmed', summary: 'create (T7200)', detail: { action: { type: 'create_tournament' }, reason: '', createdTournamentId: 7200, organizerDepositFoxsy: deposit } })
 const remove = parseAction({ type: 'widen_range', tournament_id: 7200, ovr_max: null })
 
 test('WIDEN-REMOVE the window is the last 24 hours before the registration deadline', () => {
@@ -44,7 +48,7 @@ test('WIDEN-REMOVE all three hold (exactly 24 hours left, 2 of a minimum of 3 se
     assert.deepEqual(v.facts, { min: 36, max: null })
   }
   // A deposit above the fee too; also with the minimum lowered in the same action.
-  assert.equal(checkAction(remove, live(), ctx(own(NOW + 10 * H), { organizerQuote: quote(1200) })).ok, true)
+  assert.equal(checkAction(remove, live(), ctx(own(NOW + 10 * H), { ownDepositFoxsy: 1200 })).ok, true)
   assert.equal(checkAction(parseAction({ type: 'widen_range', tournament_id: 7200, ovr_min: 30, ovr_max: null }), live(), ctx(own(NOW + 10 * H))).ok, true)
 })
 
@@ -63,20 +67,20 @@ test('WIDEN-REMOVE seated at its minimum or above: it is played, the top stays',
 })
 
 test('WIDEN-REMOVE a deposit one below the entry fee is refused', () => {
-  const r = checkAction(remove, live(), ctx(own(NOW + 10 * H), { organizerQuote: quote(999) }))
+  const r = checkAction(remove, live(), ctx(own(NOW + 10 * H), { ownDepositFoxsy: 999 }))
   assert.equal(r.ok, false)
-  assert.match(r.refusal!, /the deposit it keeps unfilled \(999 FOXSY\) is below your entry fee of 1000 FOXSY/)
-  // A tournament FoxLeague holds no deposit for keeps nothing.
-  assert.match(checkAction(remove, live(), ctx(own(NOW + 10 * H), { organizerQuote: quote(1000, { owed: false }) })).refusal!, /\(0 FOXSY\) is below your entry fee of 1000 FOXSY/)
+  assert.match(r.refusal!, /the organizer deposit you paid at its create \(999 FOXSY\) is below your entry fee of 1000 FOXSY/)
+  // A create that owed nothing keeps nothing at stake.
+  assert.match(checkAction(remove, live(), ctx(own(NOW + 10 * H), { ownDepositFoxsy: 0 })).refusal!, /\(0 FOXSY\) is below your entry fee of 1000 FOXSY/)
 })
 
 test('WIDEN-REMOVE unknown is never a removal: deposit, organizer fees, seats, entry fee and best XI OVR', () => {
   const t = own(NOW + 10 * H)
   const why = (s: ReturnType<typeof snapshot>, c: RulesContext) => { const v = checkAction(remove, s, c); assert.equal(v.ok, false); return v.refusal! }
-  assert.match(why(live(), ctx(t, { organizerQuote: null })), /the deposit it keeps unfilled could not be read/)
-  assert.match(why(live(), ctx(t, { organizerQuote: undefined })), /the deposit it keeps unfilled could not be read/)
-  assert.match(why(live(), ctx(t, { organizerQuote: quote(1000, { deposit_foxsy: '1000' as never }) })), /the deposit it keeps unfilled could not be read/)
-  assert.match(why(live(), ctx(t, { organizerQuote: quote(1000, { deposit_foxsy: Number.NaN }) })), /the deposit it keeps unfilled could not be read/)
+  assert.match(why(live(), ctx(t, { ownDepositFoxsy: null })), /the organizer deposit you paid at its create is not on record/)
+  assert.match(why(live(), ctx(t, { ownDepositFoxsy: undefined })), /the organizer deposit you paid at its create is not on record/)
+  assert.match(why(live(), ctx(t, { ownDepositFoxsy: '1000' as never })), /the organizer deposit you paid at its create is not on record/)
+  assert.match(why(live(), ctx(t, { ownDepositFoxsy: Number.NaN })), /the organizer deposit you paid at its create is not on record/)
   assert.match(why(snapshot(), ctx(t)), /no organizer deposit is at stake \(FoxLeague's organizer fees are not live\)/)
   const off = live()
   off.config!.organizer_fees = { ...FEES, live: false, live_from: null }
@@ -89,55 +93,56 @@ test('WIDEN-REMOVE unknown is never a removal: deposit, organizer fees, seats, e
 
 test('WIDEN-REMOVE unchanged: a 1v1 keeps its top; the owner\'s own widen removes as before', () => {
   assert.match(checkAction(remove, live(), ctx(own(NOW + 10 * H, 1, { max_teams: 2, min_teams: 2 }))).refusal!, /the top of a 1v1's range stays at 40/)
-  assert.equal(checkAction(remove, snapshot(), ctx(own(NOW + 100 * H, 3), { byOwner: true, ownCreation: false, organizerQuote: null, bestXiOvr: null })).ok, true)
+  assert.equal(checkAction(remove, snapshot(), ctx(own(NOW + 100 * H, 3), { byOwner: true, ownCreation: false, ownDepositFoxsy: null, bestXiOvr: null })).ok, true)
 })
 
-test('WIDEN-REMOVE the executor asks FoxLeague\'s quote for the tournament\'s own shape, then removes only when the deposit is at least the fee', async () => {
-  const quotes: Record<string, unknown>[] = []
+test('WIDEN-REMOVE the executor reads the deposit from the create\'s own row, then removes only when it is at least the fee', async () => {
+  let quotes = 0
   const sent: Record<string, unknown>[] = []
-  let deposit = 1000
   const deadline = Date.now() + 10 * H
   const fox = {
     tournament: async () => own(deadline),
     bestXiOvr: async () => ({ best_xi_ovr: 40 }),
-    organizerFeeQuote: async (_w: unknown, body: Record<string, unknown>) => { quotes.push(body); return quote(deposit) },
+    organizerFeeQuote: async () => { quotes++; return quote(1000) },
     widenOvrRange: async (_w: unknown, id: number, body: Record<string, unknown>) => { sent.push({ id, ...body }); return body },
   }
   const m = setup({ fox })
-  m.store.log({ agentIndex: 0, kind: 'create_tournament', status: 'confirmed', summary: 'create (T7200)', detail: { action: { type: 'create_tournament' }, reason: '', createdTournamentId: 7200 } })
+  createdRow(m.store, 1000)
+  const n = setup({ fox })
+  createdRow(n.store, 999)
   await withLive(m.store, async () => {
     const [r] = await m.exec.run(m.agent(), liveWallet, live(), [{ action: remove, reason: '' }])
     assert.equal(r!.status, 'confirmed', r!.summary)
-    deposit = 999
-    const [n] = await m.exec.run(m.agent(), liveWallet, live(), [{ action: remove, reason: '' }])
-    assert.equal(n!.status, 'refused', n!.summary)
-    assert.match(n!.summary, /below your entry fee of 1000 FOXSY/)
+  })
+  await withLive(n.store, async () => {
+    const [r] = await n.exec.run(n.agent(), liveWallet, live(), [{ action: remove, reason: '' }])
+    assert.equal(r!.status, 'refused', r!.summary)
+    assert.match(r!.summary, /below your entry fee of 1000 FOXSY/)
   })
   assert.deepEqual(sent, [{ id: 7200, ovr_max: null }])
-  assert.deepEqual(quotes[0], { format: 'round_robin', max_teams: 8, home_and_away: false, has_third_place_match: false, private: false, developer_mode: false, starts_at: iso(deadline + H) })
-  assert.equal(quotes.length, 2)
-  // Outside the window nothing is quoted: the time alone refuses.
+  // Outside the window: the time alone refuses.
   const far = setup({ fox: { ...fox, tournament: async () => own(Date.now() + 100 * H) } })
-  far.store.log({ agentIndex: 0, kind: 'create_tournament', status: 'confirmed', summary: 'create (T7200)', detail: { action: { type: 'create_tournament' }, reason: '', createdTournamentId: 7200 } })
+  createdRow(far.store, 1000)
   const [f] = await far.exec.run(far.agent(), dryWallet, live(), [{ action: remove, reason: '' }])
   assert.equal(f!.status, 'refused', f!.summary)
-  assert.equal(quotes.length, 2, 'no quote outside the last 24 hours')
+  assert.equal(quotes, 0, 'no quote is read for a removal')
 })
 
-test('WIDEN-REMOVE the plan sees whether removing the top is open, from the deposit the snapshot read', async () => {
+test('WIDEN-REMOVE the plan sees whether removing the top is open, from the deposit its create recorded', async () => {
   const { takeSnapshot } = await import('../../src/snapshot/snapshot.ts')
   const deadline = Date.now() + 10 * H
-  const created = { ...own(deadline).tournament, participant_count: 2 }
+  // Listed with 1 seated: the line takes the 2 of the read by id.
+  const created = { ...own(deadline).tournament, participant_count: 1 }
   const cfg = live().config!
-  const quotes: Record<string, unknown>[] = []
-  const base = (deposit: number) => {
+  let quotes = 0
+  const base = () => {
     const fox: Record<string, unknown> = {
       config: async () => cfg, user: async (a: string) => (a === ADDR ? snapshot().profile : null), team: async () => snapshot().team,
       players: async () => [], tournaments: async () => [], leaderboard: async () => ({ users: [], total: 0, limit: 200, offset: 0 }), listings: async () => [],
       floorPrices: async () => [], shopStatus: async () => snapshot().auth!.shop, dailyAllowance: async () => snapshot().auth!.allowance, activeMatch: async () => null,
       myTournaments: async () => ({ active: [created], completed: [] }), upcomingMatches: async () => ({ lead_minutes: 30, my_team_name: 'Agent', matches: [] }), challengesForMe: async () => [],
       tournament: async (id: number) => (id === 7200 ? own(deadline) : assert.fail(`T${id}`)),
-      organizerFeeQuote: async (_w: unknown, body: Record<string, unknown>) => { quotes.push(body); return quote(deposit) },
+      organizerFeeQuote: async () => { quotes++; return quote(1000) },
       bestXiOvr: async () => ({ best_xi_ovr: 40 }),
       matchHistory: async () => [], matchFormations: async () => null,
     }
@@ -145,12 +150,12 @@ test('WIDEN-REMOVE the plan sees whether removing the top is open, from the depo
     return { chain, fox } as never
   }
   const line = async (deposit: number) => {
-    const s = await takeSnapshot(base(deposit), { wallet: dryWallet })
+    const s = await takeSnapshot(base(), { wallet: dryWallet })
     s.ownCreations = [7200]
+    s.ownCreationDeposits = [{ tournamentId: 7200, depositFoxsy: deposit }]
     return renderDigest(s).split('\n').find(l => l.startsWith('Your open T7200')) ?? ''
   }
-  assert.match(await line(1000), /removing the top \(ovr_max null\) is open now: 2 of its minimum 3 seated, the deposit it keeps unfilled \(1000 FOXSY\) is at least your entry fee of 1000 FOXSY/)
-  assert.match(await line(999), /removing the top \(ovr_max null\) is closed: the deposit it keeps unfilled \(999 FOXSY\) is below your entry fee of 1000 FOXSY/)
-  assert.equal(quotes.length, 2, 'one quote a snapshot')
-  assert.equal(quotes[0]!.max_teams, 8)
+  assert.match(await line(1000), /removing the top \(ovr_max null\) is open now: 2 of its minimum 3 seated, the organizer deposit you paid at its create \(1000 FOXSY\) is at least your entry fee of 1000 FOXSY/)
+  assert.match(await line(999), /removing the top \(ovr_max null\) is closed: the organizer deposit you paid at its create \(999 FOXSY\) is below your entry fee of 1000 FOXSY/)
+  assert.equal(quotes, 0, 'no quote is read for it')
 })

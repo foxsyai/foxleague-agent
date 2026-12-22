@@ -65,6 +65,11 @@ export interface RulesContext {
   bestXiOvr?: number | null
   /** For widening an OVR range: this agent created the tournament or 1v1 itself (its own create in its log), not the owner. */
   ownCreation?: boolean
+  /**
+   * For removing the top of the agent's own tournament range (WIDEN-REMOVE, R140A-1): the organizer deposit it paid at
+   * the create, from that create's row in its own log (0 when the create owed nothing); null or absent: no record.
+   */
+  ownDepositFoxsy?: number | null
   /** For a join of a standard tournament: each seated team's lineup strength and ELO, null when unread. */
   field?: { userId: number; strength: number | null; elo: number | null }[]
   /** 1v1s this agent already played or entered against that opponent in the last 7 days. */
@@ -99,10 +104,7 @@ export interface RulesContext {
   rankedTicket?: RankedTicketView | null
   /** A ticket payment still waits for FoxLeague's confirmation. */
   pendingTicket?: boolean
-  /**
-   * A tournament create once the organizer fees are live: what it owes, null when unread. For removing the top of the
-   * agent's own tournament range (WIDEN-REMOVE): the quote of that tournament's shape, whose deposit an unfilled one keeps.
-   */
+  /** A tournament create once the organizer fees are live: what it owes, null when unread. */
   organizerQuote?: OrganizerFeeQuote | null
   /** A tournament create: FoxLeague's calendar for its shape from its start (ORG-2), null when unread. */
   startCalendar?: unknown
@@ -606,12 +608,27 @@ export function topSeatsRefusal(t: Pick<Tournament, 'min_teams'>, seated: unknow
 }
 
 /**
- * Why the top of the agent's own tournament may not be removed now, null when it may (WIDEN-REMOVE): the last 24
- * hours before its registration deadline, fewer teams seated than its minimum and the calendar deposit FoxLeague keeps
- * when it does not start (its quote for the tournament's shape) at least the agent's entry fee in it. Then a game
- * against a stronger team costs less than the deposit lost. Anything unread refuses (rule 4).
+ * Why the organizer deposit the agent paid at its create does not make the top of its tournament worth removing, null
+ * when it does (WIDEN-REMOVE, R140A-1): the deposit from its own record, at least its entry fee in it. No record (a
+ * tournament created before the record was kept) or one that cannot be read refuses (rule 4); a create that owed
+ * nothing recorded 0, nothing at stake. Never FoxLeague's quote for a new tournament of that shape: what the agent paid
+ * is what an unfilled one keeps.
  */
-export function topRemovalRefusal(t: Pick<Tournament, 'deadline' | 'min_teams' | 'entry_fee_foxsy'>, seated: unknown, quote: OrganizerFeeQuote | null | undefined, feesLive: boolean, nowMs: number): string | null {
+export function topDepositRefusal(t: Pick<Tournament, 'entry_fee_foxsy'>, deposit: unknown): string | null {
+  const fee = t.entry_fee_foxsy
+  if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee < 0) return 'its entry fee could not be read'
+  if (typeof deposit !== 'number' || !Number.isSafeInteger(deposit) || deposit < 0) return 'the organizer deposit you paid at its create is not on record (a tournament created before the record was kept has none)'
+  if (deposit < fee) return `the organizer deposit you paid at its create (${deposit} FOXSY) is below your entry fee of ${fee} FOXSY: a stronger team would cost more than the deposit`
+  return null
+}
+
+/**
+ * Why the top of the agent's own tournament may not be removed now, null when it may (WIDEN-REMOVE): the last 24
+ * hours before its registration deadline, fewer teams seated than its minimum, FoxLeague's organizer fees live and the
+ * organizer deposit the agent paid at the create (its own record) at least its entry fee in it (topDepositRefusal).
+ * Then a game against a stronger team costs less than the deposit lost. Anything unread refuses (rule 4).
+ */
+export function topRemovalRefusal(t: Pick<Tournament, 'deadline' | 'min_teams' | 'entry_fee_foxsy'>, seated: unknown, deposit: unknown, feesLive: boolean, nowMs: number): string | null {
   const deadline = Date.parse(t.deadline)
   if (!Number.isFinite(deadline)) return 'its registration deadline could not be read'
   if (deadline - nowMs > TOP_REMOVAL_BEFORE_DEADLINE_MS) return `the top can be removed only in the last 24 hours before registration closes, from ${at16(deadline - TOP_REMOVAL_BEFORE_DEADLINE_MS)}`
@@ -620,17 +637,7 @@ export function topRemovalRefusal(t: Pick<Tournament, 'deadline' | 'min_teams' |
   const fee = t.entry_fee_foxsy
   if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee < 0) return 'its entry fee could not be read'
   if (!feesLive) return "no organizer deposit is at stake (FoxLeague's organizer fees are not live)"
-  if (!quote || typeof quote !== 'object') return 'the deposit it keeps unfilled could not be read'
-  // A tournament FoxLeague asks no organizer payment for keeps nothing.
-  const deposit = quote.owed === false ? 0 : quote.owed === true ? quote.deposit_foxsy : null
-  if (typeof deposit !== 'number' || !Number.isSafeInteger(deposit) || deposit < 0) return 'the deposit it keeps unfilled could not be read'
-  if (deposit < fee) return `the deposit it keeps unfilled (${deposit} FOXSY) is below your entry fee of ${fee} FOXSY: a stronger team would cost more than the deposit`
-  return null
-}
-
-/** The body of FoxLeague's organizer fee quote for a tournament that exists: what an unfilled one keeps (WIDEN-REMOVE). */
-export function depositQuoteBody(t: Tournament): { format: string; max_teams: number; home_and_away: boolean; has_third_place_match: boolean; private: boolean; developer_mode: boolean; starts_at: string } {
-  return { format: t.format, max_teams: t.max_teams, home_and_away: t.home_and_away === true, has_third_place_match: t.has_third_place_match === true, private: t.is_private === true, developer_mode: t.developer_mode === true, starts_at: t.starts_at }
+  return topDepositRefusal(t, deposit)
 }
 
 /** Our League + Knockout that has started and is not over: no other standard tournament meanwhile (FoxLeague's option C). */
@@ -1736,7 +1743,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (seats) return refuse(`the top of T${t.id} stays at ${cur.max}: ${seats}; ${keep}`)
         const best = `your best XI OVR ${ctx.bestXiOvr}`
         if (next.max === null) {
-          const why = topRemovalRefusal(t, seated, ctx.organizerQuote, organizerFeesLive(cfg, ctx.now), ctx.now.getTime())
+          const why = topRemovalRefusal(t, seated, ctx.ownDepositFoxsy, organizerFeesLive(cfg, ctx.now), ctx.now.getTime())
           if (why) return refuse(`the top of T${t.id} stays at ${cur.max}: ${why}; ${keep}${room.now ? `; it may rise to ${room.now.max} now` : ''}`)
         } else if (!room.now) {
           const [five, ten] = room.ahead
@@ -1854,6 +1861,9 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       // What the organizer owes: one payment, once FoxLeague asks for it at the create; nothing on a tournament it exempts.
       let organizerFoxsy = 0
       let organizerHash: string | undefined
+      // The deposit part of that payment (not the private fee), which the create's row keeps as what is at stake when
+      // the tournament does not fill (R140A-1); 0 when nothing is owed; left out when FoxLeague's quote cannot be read.
+      let organizerDepositFoxsy: number | undefined = 0
       const organizerNotes: string[] = held && 'note' in held ? [held.note] : []
       if (organizerFeesLive(cfg, ctx.now)) {
         const q = ctx.organizerQuote
@@ -1865,12 +1875,13 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
           if (held && held.total !== q.total_foxsy) return refuse(`an organizer payment of ${held.total} FOXSY waits to be used or returned (this tournament owes ${q.total_foxsy}): not paying a second one; a tournament that owes ${held.total} can use it`)
           if (held) organizerHash = held.hash
           else organizerFoxsy = q.total_foxsy
+          organizerDepositFoxsy = Number.isSafeInteger(q.deposit_foxsy) && q.deposit_foxsy >= 0 ? q.deposit_foxsy : undefined
           organizerNotes.push(`organizer payment ${q.total_foxsy} FOXSY (deposit ${q.deposit_foxsy}${q.private_fee_foxsy > 0 ? `, private fee ${q.private_fee_foxsy}` : ''}, ${q.games} games): the deposit is kept if too few teams join by the deadline`)
           if (q.no_free_cancel) organizerNotes.push('this time slot has no free cancel')
         }
       }
       const total = a.entry_fee_foxsy + organizerFoxsy
-      return needFoxsy(total, allow(total, { fee: a.entry_fee_foxsy, organizerFoxsy, startsAt: startIso, ...(organizerHash ? { organizerHash } : {}), ...(a.invite_user_ids?.length ? { invites } : {}) }, 'play', organizerNotes))
+      return needFoxsy(total, allow(total, { fee: a.entry_fee_foxsy, organizerFoxsy, startsAt: startIso, ...(organizerDepositFoxsy !== undefined ? { organizerDepositFoxsy } : {}), ...(organizerHash ? { organizerHash } : {}), ...(a.invite_user_ids?.length ? { invites } : {}) }, 'play', organizerNotes))
     }
 
     case 'create_challenge': {

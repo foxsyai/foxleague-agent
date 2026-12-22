@@ -6,7 +6,7 @@ import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } fro
 import { OFFERED_STARTS_WHY, calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
-import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
+import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
 import { agentName } from '../names.ts'
@@ -290,7 +290,8 @@ const at16 = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T
 /**
  * What the top of the agent's own open tournament may do now (WIDEN-TOP, WIDEN-REMOVE, the owner's rule of 22 Dec 2026),
  * from the rules' own functions: the step open now, the steps ahead, when removal opens or whether it is open, from the
- * deposit the snapshot read for it (snapshot.ts topDeposits). The plan never has to guess what the rule takes.
+ * organizer deposit it paid at the create, from its own log (snapshot.ts ownCreationDeposits, R140A-1): with no record
+ * or one below the entry fee, removal stays closed and the line says why. The plan never has to guess what the rule takes.
  */
 function ownTopWords(s: AgentSnapshot, t: Tournament, listedSeats: unknown): string {
   const cur = typeof t.ovr_max === 'number' ? t.ovr_max : null
@@ -300,8 +301,9 @@ function ownTopWords(s: AgentSnapshot, t: Tournament, listedSeats: unknown): str
   const best = s.auth?.bestXiOvr
   const room = ownTopRoom(best, deadline, now)
   if (!room) return '; your best XI OVR could not be read: its top stays where it is (lower the minimum only)'
-  const read = s.auth?.topDeposits?.find(x => x.tournamentId === t.id)
+  const read = s.auth?.createdSeats?.find(x => x.tournamentId === t.id)
   const seated = read ? read.seated : listedSeats
+  const deposit = s.ownCreationDeposits?.find(x => x.tournamentId === t.id)?.depositFoxsy ?? null
   const seats = topSeatsRefusal(t, seated)
   if (seats) return `; its top stays at ${cur}: ${seats}`
   const parts: string[] = []
@@ -309,10 +311,11 @@ function ownTopWords(s: AgentSnapshot, t: Tournament, listedSeats: unknown): str
   else parts.push(`no raise before ${at16(room.ahead[0]!.at)} (72 hours before registration closes)`)
   for (const [i, step] of room.ahead.entries()) parts.push(`up to ${step.max} from ${at16(step.at)} (${!room.now && i === 0 ? `your best XI OVR ${best} + ${step.pct} percent, rounded up` : `+ ${step.pct} percent`})`)
   const opens = deadline - TOP_REMOVAL_BEFORE_DEADLINE_MS
-  if (now < opens) parts.push(`removing the top (ovr_max null) opens at ${at16(opens)} (the last 24 hours) and only if the deposit it keeps unfilled is at least your entry fee of ${known(t.entry_fee_foxsy)} FOXSY`)
+  const short = topDepositRefusal(t, deposit)
+  if (now < opens) parts.push(short ? `removing the top (ovr_max null) stays closed: ${short}` : `removing the top (ovr_max null) opens at ${at16(opens)} (the last 24 hours) and only if fewer than ${known(t.min_teams)} teams are seated then`)
   else {
-    const why = topRemovalRefusal(t, seated, read?.quote ?? null, organizerFeesLive(s.config, new Date(now)), now)
-    parts.push(why ? `removing the top (ovr_max null) is closed: ${why}` : `removing the top (ovr_max null) is open now: ${known(seated)} of its minimum ${known(t.min_teams)} seated, the deposit it keeps unfilled (${known(read?.quote?.deposit_foxsy)} FOXSY) is at least your entry fee of ${known(t.entry_fee_foxsy)} FOXSY`)
+    const why = topRemovalRefusal(t, seated, deposit, organizerFeesLive(s.config, new Date(now)), now)
+    parts.push(why ? `removing the top (ovr_max null) is closed: ${why}` : `removing the top (ovr_max null) is open now: ${known(seated)} of its minimum ${known(t.min_teams)} seated, the organizer deposit you paid at its create (${known(deposit)} FOXSY) is at least your entry fee of ${known(t.entry_fee_foxsy)} FOXSY`)
   }
   return `; its top (each step only while fewer than ${known(t.min_teams)} teams are seated): ${parts.join('; ')}; to keep the top, leave ovr_max out (a side left out keeps its bound)`
 }
