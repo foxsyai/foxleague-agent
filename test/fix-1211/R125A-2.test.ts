@@ -12,7 +12,7 @@
 
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../../src/executor/actions.ts'
+import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS } from '../../src/executor/actions.ts'
 import { freeGaps, planLeadMs, SMALLEST_ESTIMATE_MIN, type SlotWindow } from '../../src/executor/slots.ts'
 import { createsClosed } from '../../src/snapshot/calendar.ts'
 import { renderDigest } from '../../src/snapshot/digest.ts'
@@ -67,14 +67,17 @@ const profile = () => snapshot().profile
 /** The team as FoxLeague answers it: its lineup to its own session only, anyone else's hidden (api.ts team). */
 const team = async (_addr: string, wallet?: unknown) => (wallet ? snapshot().team : { ...snapshot().team, formation: '', lineup: [], substitutes: [], team_overall: 0, hidden: true })
 
-/** The gaps line exactly as 8e8f056 wrote it (digest.ts), from the same clock and slots. */
+/**
+ * The gaps line exactly as 8e8f056 wrote it (digest.ts), from the same clock and slots, with the earliest start and its
+ * words of CREATE-96 (22 Dec 2026: a public tournament the agent creates keeps registration open 96 hours).
+ */
 function gapsLineOf8e8f056(slots: SlotWindow[], now: number): string {
-  const earliest = ceilMin(now + ORGANIZER_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES))
+  const earliest = ceilMin(now + OFFERED_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES))
   const gaps = freeGaps(slots.filter(w => w.end > now), now + H, now + CREATE_START_MAX_MS)
     .map(g => ({ start: ceilMin(g.start), end: floorMin(g.end) }))
     .map(g => ({ ...g, first: Math.max(g.start + H, earliest) }))
     .filter(g => g.end - g.first >= H + SMALLEST_ESTIMATE_MIN * MIN)
-  return `Free for a new tournament's whole window (next ${CREATE_START_MAX_MS / DAY} days; a start fits a gap when its window, from 1 h before it to 1 h after its estimated end, is inside; no start is given before ${minute(earliest)}, ${ORGANIZER_START_MIN_MS / DAY} days after the latest moment this plan's actions run: a public tournament needs days to fill): ${gaps.slice(0, 8).map(g => `${minute(g.start)} to ${minute(g.end)} (starts_at from ${minute(g.first)} to ${minute(g.end - H)} less the estimate)`).join('; ') || 'none'}`
+  return `Free for a new tournament's whole window (next ${CREATE_START_MAX_MS / DAY} days; a start fits a gap when its window, from 1 h before it to 1 h after its estimated end, is inside; no start is given before ${minute(earliest)}, 96 hours and an hour after the latest moment this plan's actions run: a public tournament keeps registration open at least 96 hours after its create, so each start listed takes registration_closes_minutes_before up to 60 (a later close needs a later start); a private one may start from 3 days ahead): ${gaps.slice(0, 8).map(g => `${minute(g.start)} to ${minute(g.end)} (starts_at from ${minute(g.first)} to ${minute(g.end - H)} less the estimate)`).join('; ') || 'none'}`
 }
 
 const gapsLine = (d: string) => d.split('\n').find(l => l.startsWith("Free for a new tournament's whole window")) ?? ''

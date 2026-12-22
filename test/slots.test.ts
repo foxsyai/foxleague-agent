@@ -55,24 +55,27 @@ test('slots: free gaps between windows', () => {
 })
 
 test('slots: a create that clashes is refused before FoxLeague is asked, with the first free start', async () => {
-  const m = setup({ fox: { user: async () => null } })
+  // A best XI OVR read at the create: a public tournament the agent creates takes a top since 2026-12-22 (CREATE-TOP).
+  const m = setup({ fox: { user: async () => null, bestXiOvr: async () => ({ best_xi_ovr: 20 }) } })
   const s = snapshot()
   const now = Date.now()
   s.market.recentStandard = [{ id: 1, tier: 'silver', format: 'knockout', max_teams: 8, seated: 8, fee: 1000, status: 'completed', starts_at: new Date(now - 24 * H).toISOString() }]
-  // Four days out: the agent's own create starts 3 days ahead or more (ORG-3).
+  // Four days out: the agent's own create starts 3 days ahead or more (ORG-3); a public one keeps registration open 96
+  // hours (CREATE-96), so its first start is 97 hours out with registration closing an hour before it.
   const D = 96 * H
   s.market.slots = [{ id: 65, title: 'OTAN', start: now + D + 10 * H, end: now + D + 17 * H }]
   const create = (hours: number): PlannedAction[] => [{
-    action: { type: 'create_tournament', title: 'Fox Cup', format: 'knockout', tier: 'silver', max_teams: 8, min_teams: 8, entry_fee_foxsy: 1000, starts_in_hours: hours, registration_closes_minutes_before: 60, round_interval_minutes: 30 },
+    action: { type: 'create_tournament', title: 'Fox Cup', format: 'knockout', tier: 'silver', max_teams: 8, min_teams: 8, entry_fee_foxsy: 1000, starts_in_hours: hours, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 },
     reason: '',
   }]
   const [r] = await m.exec.run(m.agent(), dryWallet, s, create(96 + 12))
   assert.equal(r!.status, 'refused')
   assert.match(r!.summary, /time slot taken by T65/)
   // The first free start as the minute itself (whole hours until 2026-11-15): the agent's floor (3 days since ORG-3, 2
-  // hours before it) from now plus the time until the next plan's create can run (R74A-1: the floor itself is about an
-  // hour ahead by then), rounded up to the minute.
-  const floor = 72 * H + nextPlanLeadMs(TEST_SETTINGS)
+  // hours before it; for a public one since 2026-12-22 96 hours of registration and its close of 60 minutes, CREATE-96)
+  // from now plus the time until the next plan's create can run (R74A-1: the floor itself is about an hour ahead by
+  // then), rounded up to the minute.
+  const floor = 97 * H + nextPlanLeadMs(TEST_SETTINGS)
   const free = Date.parse(/starts_at (\S+)/.exec(r!.summary)?.[1] ?? '')
   assert.ok(free % 60_000 === 0 && free >= now + floor && free <= Date.now() + floor + 60_000, `a start well before OTAN fits: ${r!.summary}`)
   const [ok] = await m.exec.run(m.agent(), dryWallet, s, create(96 + 19))

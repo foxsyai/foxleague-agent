@@ -24,7 +24,7 @@ import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
 import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, SHOP_REFUNDED, confirmShop, creditShopPayment } from './pending.ts'
-import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
+import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, TOP_REMOVAL_BEFORE_DEADLINE_MS, XP_BOOSTER_RENEW_HOURS, checkAction, depositQuoteBody, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
 import { holdRefusal } from './hold.ts'
@@ -668,12 +668,21 @@ export class Executor {
     // An OVR range: the best XI OVR read right now (null: unreadable, refused).
     const t1 = tournament?.tournament
     const createsRange = (a.type === 'create_tournament' || a.type === 'create_challenge') && (a.ovr_min !== undefined || a.ovr_max !== undefined)
-    if (createsRange || (a.type === 'join_tournament' && t1 && ((t1.ovr_min ?? null) !== null || (t1.ovr_max ?? null) !== null))) {
+    // A widen that moves the top of the agent's own range is measured on it (WIDEN-TOP, WIDEN-REMOVE); a lower minimum is not.
+    const movesTop = a.type === 'widen_range' && a.ovr_max !== undefined
+    if (createsRange || movesTop || (a.type === 'join_tournament' && t1 && ((t1.ovr_min ?? null) !== null || (t1.ovr_max ?? null) !== null))) {
       const best = await soft(() => fox.bestXiOvr(wallet))
       market.bestXiOvr = typeof best?.best_xi_ovr === 'number' && Number.isFinite(best.best_xi_ovr) ? best.best_xi_ovr : null
     }
     // Widening a range: only one this agent created itself (its own live create in its log), never the owner's.
     if (a.type === 'widen_range') market.ownCreation = ownCreations(store, agent.index, now).has(a.tournament_id)
+    // Removing the top (WIDEN-REMOVE): the deposit an unfilled one keeps, FoxLeague's quote for its own shape, read only
+    // when the time and the seats already allow it (null: unread, refused).
+    if (a.type === 'widen_range' && a.ovr_max === null && t1 && t1.max_teams > 2 && organizerFeesLive(snap.config, now)) {
+      const left = Date.parse(t1.deadline) - now.getTime()
+      const seated = Array.isArray(tournament?.participants) ? tournament.participants.length : null
+      if (left > 0 && left <= TOP_REMOVAL_BEFORE_DEADLINE_MS && seated !== null && seated < t1.min_teams) market.organizerQuote = await soft(() => fox.organizerFeeQuote(wallet, depositQuoteBody(t1)))
+    }
     // A League + Knockout seat is paid only on an invitation read right now (null: unreadable, refused).
     if (a.type === 'join_tournament' && tournament?.tournament.format === 'league_knockout') {
       const pending = await soft(() => fox.leagueInvitations(wallet))

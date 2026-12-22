@@ -25,7 +25,13 @@ import { parseAction } from '../../src/executor/actions.ts'
 import { retryPendingPayments } from '../../src/executor/pending.ts'
 import { ApiRefusal, FoxLeague, NotSent } from '../../src/foxleague/api.ts'
 import { wholeToAtomic } from '../../src/util/encoding.ts'
-import { ADDR, liveWallet, setup, signInCode, snapshot, tournament, withLive } from '../fixtures.ts'
+import { ADDR, liveWallet, setup as baseSetup, signInCode, snapshot, tournament, withLive } from '../fixtures.ts'
+
+/**
+ * A public tournament the agent creates carries a top, its best XI OVR rounded up (CREATE-TOP, 22 Dec 2026), read right
+ * before the create: the fixture's eleven plays at 20, which a test that reads its own still overrides.
+ */
+const setup = (over: Parameters<typeof baseSetup>[0] = {}) => baseSetup({ ...over, fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }), ...over.fox } })
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const ok = (data: unknown) => json({ success: true, data })
@@ -187,7 +193,7 @@ test('R135C-1 a name check that could not sign in leaves the name unchecked, nev
 
 const LIVE_FEES = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
 const OWED = { owed: true, games: 6, private_fee_foxsy: 0, deposit_foxsy: 150, total_foxsy: 150, grace_minutes: 60, no_free_cancel: false }
-const SILVER_CUP = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 30 })
+const SILVER_CUP = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 })
 const HELD = 'login failed: fetch failed; the sign-in is asked again from 2026-12-21T18:00:20Z'
 
 /** A create after its organizer payment whose asks with the payment's hash fail as `asks` says, in order. */

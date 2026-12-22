@@ -11,7 +11,7 @@
 
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../../src/executor/actions.ts'
+import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS } from '../../src/executor/actions.ts'
 import { scheduleRefusal } from '../../src/executor/rules.ts'
 import { estimateMinutes, freeGaps, planLeadMs, SMALLEST_ESTIMATE_MIN } from '../../src/executor/slots.ts'
 import { CALENDAR_SHAPES } from '../../src/snapshot/calendar.ts'
@@ -113,8 +113,9 @@ test('WEAR4-5 guard: an agent that owes nothing is shown the very gaps of 8e8f05
     // Ten slots, two days apart from 4 days ahead: more gaps than the 8 listed.
     s.market.slots = Array.from({ length: 10 }, (_, i) => ({ id: 880 + i, title: `Slot ${i}`, start: ceilMin(now + (4 + 2 * i) * DAY), end: ceilMin(now + (4 + 2 * i) * DAY) + 3 * H }))
     const d = renderDigest(s)
-    // The gaps as 8e8f056 computed them (digest.ts), from the same clock.
-    const earliest = ceilMin(now + ORGANIZER_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES))
+    // The gaps as 8e8f056 computed them (digest.ts), from the same clock, from the earliest start of CREATE-96 (22 Dec
+    // 2026: a public tournament the agent creates keeps registration open 96 hours).
+    const earliest = ceilMin(now + OFFERED_START_MIN_MS + planLeadMs(MAX_TICK_MINUTES))
     const before = freeGaps(s.market.slots, now + H, now + CREATE_START_MAX_MS)
       .map(g => ({ start: ceilMin(g.start), end: floorMin(g.end) }))
       .map(g => ({ ...g, first: Math.max(g.start + H, earliest) }))

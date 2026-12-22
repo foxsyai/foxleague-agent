@@ -2,13 +2,13 @@
 // Public routes and the agent's own authed routes only (README guardrail "public information only").
 
 import { slotWindows, type SlotWindow } from '../executor/slots.ts'
-import { supportedFormat, type FieldSeat } from '../executor/rules.ts'
+import { TOP_REMOVAL_BEFORE_DEADLINE_MS, depositQuoteBody, supportedFormat, type FieldSeat } from '../executor/rules.ts'
 import { MAINNET } from '../config.ts'
 import type { Chain } from '../chain/gateway.ts'
 import { PAIR_PAUSED, poolState } from '../chain/xexchange.ts'
 import { b64ToBigInt } from '../util/encoding.ts'
 import { rivalStrength, type FoxLeague } from '../foxleague/api.ts'
-import { banTimeLive, cardBansLive, eloPairCapLive } from '../foxleague/levels.ts'
+import { banTimeLive, cardBansLive, eloPairCapLive, organizerFeesLive } from '../foxleague/levels.ts'
 import { winChance } from './winchance.ts'
 import { LEAGUE_DAYS, LEAGUE_READS_PER_TICK, LEAGUE_TEAMS, LEAGUE_TEAMS_PER_TICK, summariseFormations, type FormationMatch, type FormationRecord, type LeagueCache, type LeagueTable } from './formations.ts'
 import { marketPrices, MARKET_WINDOWS, type MarketPrice, type MarketSalesCache } from './market.ts'
@@ -57,6 +57,7 @@ import {
   type FloorPrice,
   type MatchFormations,
   type MatchHistoryRow,
+  type OrganizerFeeQuote,
 } from '../foxleague/types.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
 
@@ -180,6 +181,11 @@ export interface AgentSnapshot {
     leagueSeats?: { tournamentId: number; seatsLockAt: string | null; accepted: number | null }[]
     /** Open tournaments this team created and holds no seat in (read from their seats; OPEN-8). */
     unseatedCreated?: number[]
+    /**
+     * Open tournaments this team created whose top the time and the seats let it remove now (WIDEN-REMOVE): the seats
+     * read and FoxLeague's quote for the tournament's shape, whose deposit an unfilled one keeps (null: unread).
+     */
+    topDeposits?: { tournamentId: number; seated: number; quote: OrganizerFeeQuote | null }[]
   } | null
   market: MarketSummary
   /**
@@ -817,11 +823,20 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   // flagged: the join would be refused (audit of PR #51, R52A-I3).
   if (auth && profile && wallet) {
     const unseated: number[] = []
+    const deposits: NonNullable<NonNullable<AgentSnapshot['auth']>['topDeposits']> = []
     for (const t of (auth.myTournaments?.active ?? []).filter(x => x.creator_user_id === profile.id && x.status === 'open' && x.max_teams !== 2).slice(0, 2)) {
       const d = await attempt(warnings, `created T${t.id}`, () => fox.tournament(t.id, wallet))
       if (d && Array.isArray(d.participants) && d.participants.length < t.max_teams && !d.participants.some(p => p.user_id === profile.id)) unseated.push(t.id)
+      // Its top may go in the last 24 hours below its minimum when the deposit kept unfilled is at least the entry fee
+      // (WIDEN-REMOVE): the deposit is read only then, so the plan is told whether removal is open, not left to guess.
+      const left = Date.parse(t.deadline) - now.getTime()
+      const seated = d && Array.isArray(d.participants) ? d.participants.length : null
+      if (typeof t.ovr_max === 'number' && left > 0 && left <= TOP_REMOVAL_BEFORE_DEADLINE_MS && seated !== null && seated < t.min_teams && organizerFeesLive(config, now)) {
+        deposits.push({ tournamentId: t.id, seated, quote: await attempt(warnings, `organizer deposit of T${t.id}`, () => fox.organizerFeeQuote(wallet, depositQuoteBody(t))) })
+      }
     }
     if (unseated.length) auth.unseatedCreated = unseated
+    if (deposits.length) auth.topDeposits = deposits
   }
   // Each invitation's tournament (its start and interval): from the open list, or read by its id.
   if (auth?.invitations?.length) {

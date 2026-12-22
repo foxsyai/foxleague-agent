@@ -99,9 +99,11 @@ test('WEAR6-3 the free gaps line invites no create when there is no card to fiel
 
 test('WEAR6-4 guard: the executor refuses a create at any start on such a squad, as on 8e8f056 (the schedule rule first)', async () => {
   for (const players of [[], others()]) {
-    for (const days of [3.5, 5, 12, 29]) {
-      const create = parseAction({ type: 'create_tournament', title: 'Evening Cup', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 60, starts_at: minute(Date.now() + days * DAY) })
-      const m = setup()
+    // From 4.5 days: a public create keeps registration open 96 hours since 22 Dec 2026 (CREATE-96), so 3.5 days is
+    // refused for that first; its top is the fixture's best XI OVR of 20, read at the create (CREATE-TOP).
+    for (const days of [4.5, 5, 12, 29]) {
+      const create = parseAction({ type: 'create_tournament', title: 'Evening Cup', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 60, starts_at: minute(Date.now() + days * DAY), ovr_max: 20 })
+      const m = setup({ fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }) } })
       const [r] = await m.exec.run(m.agent(), dryWallet, agentSees(players), [{ action: create, reason: '' }])
       assert.equal(r!.status, 'refused', `${players.length} cards, ${days} days: ${r!.summary}`)
       assert.match(r!.summary, /: the schedule would wear the squad down: .*the squad has ~0 above 30 /, r!.summary)

@@ -12,7 +12,7 @@
 
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS, parseAction } from '../../src/executor/actions.ts'
+import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS, parseAction } from '../../src/executor/actions.ts'
 import { scheduleRefusal } from '../../src/executor/rules.ts'
 import { firstFreeStart, nextPlanLeadMs } from '../../src/executor/slots.ts'
 import type { AgentSnapshot } from '../../src/snapshot/snapshot.ts'
@@ -52,7 +52,8 @@ const CREATES: { name: string; a: Create }[] = [
   { name: 'knockout of 8 with its third place match, 30 min', a: { format: 'knockout', max_teams: 8, min_teams: 8, round_interval_minutes: 30 } },
   { name: 'groups and knockout of 8 from 6 teams, 45 min', a: { format: 'groups_knockout', max_teams: 8, min_teams: 6, round_interval_minutes: 45 } },
 ]
-const action = (a: Create, at: number) => parseAction({ type: 'create_tournament', title: 'Evening Cup', tier: 'silver', entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, ...a, starts_at: minute(at) })
+// Its top is the fixture's best XI OVR of 20, read at the create (CREATE-TOP, 22 Dec 2026).
+const action = (a: Create, at: number) => parseAction({ type: 'create_tournament', title: 'Evening Cup', tier: 'silver', entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, ...a, starts_at: minute(at), ovr_max: 20 })
 /** The create as the schedule rule judges it (rules.ts, the create case). */
 const judged = (a: Create, at: number) => ({ format: a.format, max_teams: a.max_teams, min_teams: a.min_teams, home_and_away: false, has_third_place_match: a.format === 'knockout', round_interval_minutes: a.round_interval_minutes, starts_at: iso(at) })
 
@@ -64,7 +65,7 @@ const held = (start: number, free: { first: number; last: number }[]) => ({
 
 /** A dry-run create on `s`; FoxLeague's calendar for its start answers `calendar` (unread when not given). */
 async function run(s: AgentSnapshot, a: Create, at: number, calendar?: () => Promise<unknown>) {
-  const m = setup(calendar ? { fox: { tournamentAvailability: calendar } as never } : {})
+  const m = setup({ fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }), ...(calendar ? { tournamentAvailability: calendar } : {}) } as never })
   const [r] = await m.exec.run(m.agent(), dryWallet, s, [{ action: action(a, at), reason: '' }])
   return r!
 }
@@ -184,7 +185,9 @@ test('WEAR3-6 guard: a squad that owes nothing is named the very start it was na
     for (const k of CREATES) {
       for (const at of [AT(), now + 9.5 * DAY]) {
         const r = await run(world(false, slots), k.a, at)
-        const before = firstFreeStart(slots, k.a.format, k.a.max_teams, false, now, ORGANIZER_START_MIN_MS + nextPlanLeadMs(TEST_SETTINGS), CREATE_START_MAX_MS)
+        // From the floor of a public create since CREATE-96 (22 Dec 2026): registration open 96 hours, closing 60 minutes
+        // before the start; it was 3 days (ORG-3).
+        const before = firstFreeStart(slots, k.a.format, k.a.max_teams, false, now, PUBLIC_DEADLINE_MIN_MS + 60 * MIN + nextPlanLeadMs(TEST_SETTINGS), CREATE_START_MAX_MS)
         assert.equal(named(r.summary), before, `${k.name} at ${minute(at)}: ${r.summary}`)
         assert.doesNotMatch(r.summary, /schedule rule/, r.summary)
       }

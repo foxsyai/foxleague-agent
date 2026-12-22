@@ -7,7 +7,13 @@ import { parseAction } from '../../src/executor/actions.ts'
 import { ApiRefusal } from '../../src/foxleague/api.ts'
 import type { Store } from '../../src/store/db.ts'
 import { wholeToAtomic } from '../../src/util/encoding.ts'
-import { liveWallet, setup, snapshot, tournament, withLive } from '../fixtures.ts'
+import { liveWallet, setup as baseSetup, snapshot, tournament, withLive } from '../fixtures.ts'
+
+/**
+ * A public tournament the agent creates carries a top, its best XI OVR rounded up (CREATE-TOP, 22 Dec 2026), read right
+ * before the create: the fixture's eleven plays at 20, which a test that reads its own still overrides.
+ */
+const setup = (over: Parameters<typeof baseSetup>[0] = {}) => baseSetup({ ...over, fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }), ...over.fox } })
 
 const JOIN = [{ action: { type: 'join_tournament', tournament_id: 570 } as const, reason: '' }]
 
@@ -53,7 +59,7 @@ test('SEC-10 control: with the mode unchanged the payment is signed once and the
 
 const LIVE_FEES = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
 const OWED = { owed: true, games: 6, private_fee_foxsy: 0, deposit_foxsy: 150, total_foxsy: 150, grace_minutes: 60, no_free_cancel: false }
-const CUP = parseAction({ type: 'create_tournament', title: 'Winter Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 30 })
+const CUP = parseAction({ type: 'create_tournament', title: 'Winter Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 })
 
 async function createWhile(at: 'organizer payment' | 'create') {
   const withHash: unknown[] = []

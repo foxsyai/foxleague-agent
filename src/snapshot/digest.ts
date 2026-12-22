@@ -2,11 +2,11 @@
 
 import { banTimeLive, cardBansLive, eloPairCapLive, fusionMode, leaveLockLive, levelsLive, organizerFeesLive, referralLive, shopDiscountLive } from '../foxleague/levels.ts'
 import { SMALLEST_ESTIMATE_MIN, ceilMinute, floorMinute, freeGaps, planLeadMs } from '../executor/slots.ts'
-import { CREATE_START_MAX_MS, ORGANIZER_START_MIN_MS } from '../executor/actions.ts'
-import { calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
+import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } from '../executor/actions.ts'
+import { OFFERED_STARTS_WHY, calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
-import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD } from '../executor/rules.ts'
+import { auctionMinRaisePercent, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
 import { agentName } from '../names.ts'
@@ -285,6 +285,38 @@ function ownChallengeOut(s: AgentSnapshot, userId: number): string {
   return out ? `, has a 1v1 out until ${new Date(Date.parse(out.deadline)).toISOString().slice(0, 16)} UTC: cannot accept yours before` : ''
 }
 
+const at16 = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+/**
+ * What the top of the agent's own open tournament may do now (WIDEN-TOP, WIDEN-REMOVE, the owner's rule of 22 Dec 2026),
+ * from the rules' own functions: the step open now, the steps ahead, when removal opens or whether it is open, from the
+ * deposit the snapshot read for it (snapshot.ts topDeposits). The plan never has to guess what the rule takes.
+ */
+function ownTopWords(s: AgentSnapshot, t: Tournament, listedSeats: unknown): string {
+  const cur = typeof t.ovr_max === 'number' ? t.ovr_max : null
+  if (cur === null) return '; it has no top (FoxLeague never puts one back): only the minimum can go lower'
+  const now = Date.parse(s.takenAt)
+  const deadline = Date.parse(t.deadline)
+  const best = s.auth?.bestXiOvr
+  const room = ownTopRoom(best, deadline, now)
+  if (!room) return '; your best XI OVR could not be read: its top stays where it is (lower the minimum only)'
+  const read = s.auth?.topDeposits?.find(x => x.tournamentId === t.id)
+  const seated = read ? read.seated : listedSeats
+  const seats = topSeatsRefusal(t, seated)
+  if (seats) return `; its top stays at ${cur}: ${seats}`
+  const parts: string[] = []
+  if (room.now) parts.push(`it may rise now to at most ${room.now.max} (your best XI OVR ${best} + ${room.now.pct} percent, rounded up)${cur >= room.now.max ? `, so it stays at ${cur}` : ''}`)
+  else parts.push(`no raise before ${at16(room.ahead[0]!.at)} (72 hours before registration closes)`)
+  for (const [i, step] of room.ahead.entries()) parts.push(`up to ${step.max} from ${at16(step.at)} (${!room.now && i === 0 ? `your best XI OVR ${best} + ${step.pct} percent, rounded up` : `+ ${step.pct} percent`})`)
+  const opens = deadline - TOP_REMOVAL_BEFORE_DEADLINE_MS
+  if (now < opens) parts.push(`removing the top (ovr_max null) opens at ${at16(opens)} (the last 24 hours) and only if the deposit it keeps unfilled is at least your entry fee of ${known(t.entry_fee_foxsy)} FOXSY`)
+  else {
+    const why = topRemovalRefusal(t, seated, read?.quote ?? null, organizerFeesLive(s.config, new Date(now)), now)
+    parts.push(why ? `removing the top (ovr_max null) is closed: ${why}` : `removing the top (ovr_max null) is open now: ${known(seated)} of its minimum ${known(t.min_teams)} seated, the deposit it keeps unfilled (${known(read?.quote?.deposit_foxsy)} FOXSY) is at least your entry fee of ${known(t.entry_fee_foxsy)} FOXSY`)
+  }
+  return `; its top (each step only while fewer than ${known(t.min_teams)} teams are seated): ${parts.join('; ')}; to keep the top, leave ovr_max out (a side left out keeps its bound)`
+}
+
 /** A tournament's or a 1v1's OVR range, as FoxLeague checks it at the join (numbers only). */
 function ovrRange(t: { ovr_min?: number | null; ovr_max?: number | null }): string {
   const lo = typeof t.ovr_min === 'number' ? t.ovr_min : null
@@ -469,7 +501,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
       // FoxLeague's /tournaments/my carries no seat count; the public list does.
       const listed = [...s.market.openStandard, ...s.market.openChallenges].find(x => x.id === t.id)
       const seated = typeof t.participant_count === 'number' ? t.participant_count : listed?.participant_count
-      out.push(`Your open T${known(t.id)} (${t.max_teams === 2 ? 'a 1v1' : `a ${word(t.format)} of ${known(t.max_teams)}, min ${known(t.min_teams)}`}):${ovrRange(t).slice(1)}, ${known(seated, '?')} of ${known(t.max_teams)} seated, deadline ${when(t.deadline)}: widen_range lets more teams in (only wider)`)
+      out.push(`Your open T${known(t.id)} (${t.max_teams === 2 ? 'a 1v1' : `a ${word(t.format)} of ${known(t.max_teams)}, min ${known(t.min_teams)}`}):${ovrRange(t).slice(1)}, ${known(seated, '?')} of ${known(t.max_teams)} seated, deadline ${when(t.deadline)}: widen_range lets more teams in (only wider)${t.max_teams > 2 ? ownTopWords(s, t, seated) : ''}`)
     }
     // A targeted 1v1 of ours that waits holds the eleven to the bar of its create (SEC-14): the plan is told before it
     // proposes what the rules then refuse (R1220A-1). The bar itself is code (rules.ts, waitingTargetRefusal).
@@ -552,19 +584,19 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
 
   const m = s.market
   if (typeof s.auth?.bestXiOvr === 'number') {
-    // The default range for what the agent creates (owner, 2026-10-24): about 10 percent either way, whole numbers 1 to 100.
+    // The top of a public tournament the agent creates (CREATE-TOP, the owner, 22 Dec 2026): its best XI OVR rounded up, no
+    // minimum needed (until then about 10 percent either way, PR #36). The create rule asks the same function.
     const ovr = s.auth.bestXiOvr
-    const lo = Math.max(1, Math.floor(ovr * 0.9))
-    const hi = Math.min(100, Math.ceil(ovr * 1.1))
+    const hi = ovrTop(ovr, 0)
     // How many teams it lets in, from the leaderboard's best XI OVRs (FoxLeague, 2026-10-26).
-    const inside = (v: number[]) => v.filter(x => x >= lo && x <= hi).length
+    const inside = (v: number[]) => v.filter(x => x <= hi).length
     const b = s.market.boardOvrs
-    const count = b?.all.length ? ` (inside it: ${inside(b.all)} of the ${b.all.length} leaderboard teams read, ${inside(b.takers)} of the ${b.takers.length} that took a 1v1 in 7 days they had not arranged)` : ''
+    const count = b?.all.length ? ` (under its top: ${inside(b.all)} of the ${b.all.length} leaderboard teams read, ${inside(b.takers)} of the ${b.takers.length} that took a 1v1 in 7 days they had not arranged)` : ''
     // An open challenge tops out at the team's own best XI OVR, rounded up so the creator fits its own range (OP-4), and
     // waits while that top is more than 10 percent above our eleven at today's condition (R54A-1).
     const today = elevenOvrToday(s)
     const eleven = today === null ? '; your eleven today could not be read, so no open challenge' : `; your eleven today: OVR ${today.toFixed(1)} at today's condition, ${today * MAX_1V1_STRENGTH_RATIO < Math.ceil(ovr) ? 'so an open challenge waits until it is within 10 percent of the top' : 'within 10 percent of the top'}`
-    out.push(`Your best XI OVR (what OVR ranges are checked against): ${ovr}; a range about 10 percent either way for your own open tournament: ovr_min ${lo}, ovr_max ${hi}${count}; a targeted challenge or a private tournament takes none; for an open challenge: ovr_max ${Math.ceil(ovr)} (no stronger team can take it), no other value (a lower top and FoxLeague refuses you as its creator), and any ovr_min up to ${Math.floor(ovr)}${eleven}`)
+    out.push(`Your best XI OVR (what OVR ranges are checked against): ${ovr}; a public tournament you create takes ovr_max ${hi} (your best XI OVR rounded up: only teams of your strength or weaker can join), no ovr_min needed${count}; its top may rise only in the last 72 hours before registration closes, while it is below its minimum (your open tournament's line says when); a targeted challenge or a private tournament takes none; for an open challenge: ovr_max ${Math.ceil(ovr)} (no stronger team can take it), no other value (a lower top and FoxLeague refuses you as its creator), and any ovr_min up to ${Math.floor(ovr)}${eleven}`)
   }
   out.push(`Open tournaments: ${m.openStandard.length ? '' : 'none'}`)
   // A planning snapshot reads the field of FIELD_TOURNAMENTS of them (readFields): every other one the field rule judges
@@ -621,10 +653,11 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   for (const w of slots.slice(0, 20)) out.push(`  T${known(w.id)} "${txt(w.title, 40)}" ${hm(w.start)} to ${hm(ceilMinute(w.end))}`)
   const minute = (t: number) => `${new Date(t).toISOString().slice(0, 16)}Z`
   // Each gap with the starts that fit it, as starts_at takes them: from its first minute plus the hour before a kickoff,
-  // to its last minute less the hour after the estimate. No start is given before 3 days after the latest moment the
-  // plan's create can run (R74A-2; ORG-3, a tournament the agent creates needs days to fill): a gap open now begins its
-  // starts there, and a gap too short for the smallest tournament (3 matches) from its first start is left out.
-  const earliest = ceilMinute(now + ORGANIZER_START_MIN_MS + planLeadMs(o.tickMinutes ?? MAX_TICK_MINUTES))
+  // to its last minute less the hour after the estimate. No start is given before 96 hours and 60 minutes after the
+  // latest moment the plan's create can run (R74A-2; CREATE-96, a public tournament keeps registration open 96 hours;
+  // ORG-3's 3 days before it): a gap open now begins its starts there, and a gap too short for the smallest tournament
+  // (3 matches) from its first start is left out.
+  const earliest = ceilMinute(now + OFFERED_START_MIN_MS + planLeadMs(o.tickMinutes ?? MAX_TICK_MINUTES))
   const gaps = freeGaps(slots, now + 3600_000, now + CREATE_START_MAX_MS)
     .map(g => ({ start: ceilMinute(g.start), end: floorMinute(g.end) }))
     .map(g => ({ ...g, first: Math.max(g.start + 3600_000, earliest) }))
@@ -635,7 +668,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   // snapshot and an agent not registered get the gaps unjudged, as before WEAR-4.
   const closed = createsClosed(s)
   const judged = slots.length && !closed && ownTeamJudged(s) ? judgeGaps(s, gaps, now) : null
-  const head = `Free for a new tournament's whole window (next ${CREATE_START_MAX_MS / 86_400_000} days; a start fits a gap when its window, from 1 h before it to 1 h after its estimated end, is inside; no start is given before ${minute(earliest)}, ${ORGANIZER_START_MIN_MS / 86_400_000} days after the latest moment this plan's actions run: a public tournament needs days to fill`
+  const head = `Free for a new tournament's whole window (next ${CREATE_START_MAX_MS / 86_400_000} days; a start fits a gap when its window, from 1 h before it to 1 h after its estimated end, is inside; no start is given before ${minute(earliest)}, ${PUBLIC_DEADLINE_MIN_MS / 3600_000} hours and an hour after the latest moment this plan's actions run: ${OFFERED_STARTS_WHY}`
   const toEnd = (g: { end: number }) => `${minute(g.end - 3600_000)} less the estimate`
   const run = (g: { end: number }, r: GapRun) => (r.toEnd ? `from ${minute(r.first)} to ${toEnd(g)}` : r.first === r.last ? minute(r.first) : `from ${minute(r.first)} to ${minute(r.last)}`)
   if (slots.length && closed) out.push(`Free for a new tournament's whole window: none: ${closed}`)
