@@ -363,12 +363,12 @@ jobs:
       # Who reviews next (owner, 2026-12-22: Fable on both tokens before Opus): when a run reached no model (a weekly
       # limit used up, no credit left, a token expired or revoked), Fable on the backup token, then the main token with
       # Claude Opus 5.5 at extra-high effort, last the backup token with Opus. Without a backup token, Opus on the main
-      # token follows Fable on the main token. Only a run's own record that proves it reached no model starts the next
-      # one: a run that reached the model is never followed by another, so no comment is posted or billed twice
-      # (next-foxleague, owner 2026-10-08). Claude Code's --fallback-model cannot do this: billing and rate limit
-      # errors never trigger its switch. The same check runs after each run but the last. NEXT names the token of the
-      # run it may start; IF_NO_BACKUP names the token to use instead when NEXT is the backup token and none is set;
-      # the output next names the token of the run it starts (empty when none starts).
+      # token follows Fable on the main token. Only a run's own record that proves its model wrote nothing starts the
+      # next one (since 2026-12-22, REV-11): a run whose model wrote something is never followed by another, so no
+      # comment is posted or billed twice (next-foxleague, owner 2026-10-08). Claude Code's --fallback-model cannot do
+      # this: billing and rate limit errors never trigger its switch. The same check runs after each run but the last.
+      # NEXT names the token of the run it may start; IF_NO_BACKUP names the token to use instead when NEXT is the
+      # backup token and none is set; the output next names the token of the run it starts (empty when none starts).
       - name: Did the review reach the model
         id: started
         if: ${{ steps.review.outcome == 'failure' }}
@@ -387,13 +387,25 @@ jobs:
             echo "the review recorded a verdict: no further run"
           elif [[ -z "$token" ]]; then
             echo "no CLAUDE_CODE_OAUTH_TOKEN_BACKUP secret: no further run"
-          elif used=$(jq -rs '[.[] | if type == "array" then .[] else . end
-                               | select(type == "object" and .type == "result")] | last
-                             | if . == null then "unknown"
-                               elif .is_error == true and (.total_cost_usd // 0) == 0
-                                    and ((.modelUsage // {}) | length) == 0 then "none"
+          # A failed run reached its model only if that model wrote something (2026-12-22, REV-11, as foxsyai/mvxsafe
+          # #59): the model the record's init message names, by its outputTokens in modelUsage. Claude Code also asks
+          # Haiku for a side task before the first turn, so a cost or a model in the usage proves nothing; a model that
+          # is not in the usage or wrote 0 tokens posted nothing. A record whose init message names no model or whose
+          # result lists no usage is judged as before (no cost and no model in the usage). The run's model listed
+          # without a count of 0 starts no further run, nor does a record jq cannot read.
+          elif used=$(jq -rs '[.[] | if type == "array" then .[] else . end | select(type == "object")] as $all
+                             | ($all | map(select(.type == "result")) | last) as $result
+                             | ($all | map(select(.type == "system" and .subtype == "init") | .model)
+                                | map(select(type == "string" and . != "")) | last) as $model
+                             | if $result == null then "unknown"
+                               elif $result.is_error != true then "some"
+                               elif $model == null or $result.modelUsage == null then
+                                 if ($result.total_cost_usd // 0) == 0
+                                    and (($result.modelUsage // {}) | length) == 0 then "none" else "some" end
+                               elif ($result.modelUsage | has($model) | not) then "none"
+                               elif $result.modelUsage[$model].outputTokens == 0 then "none"
                                else "some" end' "$record" 2>/dev/null) && [[ "$used" == "none" ]]; then
-            echo "::warning::This run of the review reached no model (its weekly limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $token token."
+            echo "::warning::This run of the review got no answer from its model (its limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $token token."
             # The next run writes its own record: the check after it must read that one, never this one.
             rm -f "$record"
             next="$token"
