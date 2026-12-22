@@ -259,16 +259,22 @@ processing part, MultiversX keeps the whole limit (`frontend/src/lib/gasLimits.t
 | `shopPay` (every shop product, the transfer-cooldown waiver, the paid badge) | 14,000,000 (12,864,100 from the upgrade of 2026-10-26 to 2026-11-13, 12,000,000 before) | `gasLimits.ts` `SHOP_PAY_GAS_LIMIT` |
 | `joinTournament` (every tournament and 1v1 seat) | 11,500,000 since FoxLeague's audit of 2026-11-22 (#813, live on mainnet 2026-11-25; section 31), 8,400,000 before (7,000,000 before the League + Knockout upgrade of the contract, live on mainnet 2026-10-24; a mainnet join used at most 7,278,069 after the private fee upgrade of 2026-11-02 and 7,448,067 after the tiered prize upgrade of 2026-11-04) | `gasLimits.ts:32` |
 | `claimRefund` | 10,100,000 since FoxLeague's audit of 2026-11-22 (#813; section 31), 6,500,000 before | `gasLimits.ts` `CLAIM_REFUND_GAS_LIMIT` |
-| `auctionList` / `auctionBid` / `auctionSettle` / `auctionCancel` | 17,200,000 / 15,800,000 / 15,000,000 / 13,900,000 (15,000,000 / 13,500,000 / 13,500,000 / 12,000,000 before 2026-11-13) | `gasLimits.ts` `AUCTION_GAS` |
+| `auctionList` / `auctionBid` / `auctionSettle` / `auctionCancel` | 19,000,000 / 15,800,000 / 15,000,000 / 13,900,000 (the listing 17,200,000 until FoxLeague's #844 and the agent's change of 2026-12-22, ROY-2; 15,000,000 / 13,500,000 / 13,500,000 / 12,000,000 before 2026-11-13) | `gasLimits.ts` `AUCTION_GAS` |
 | `registerAndPay` (relayed) | `min(12,000,000, relayer_max_gas_limit)`: about 1.26x on the fusionMint contract, bound by the relay ceiling (12,500,000 served) | `gasLimits.ts` `registerAndPayGasLimit` |
-| `syncMyStats` | served by `/api/sync/prepare` as `gas_limit`: 18,000,000 + 3,000,000 per player since the fusionMint upgrade (15,000,000 base before), at most 600,000,000; the agent signs at most 20,000,000 + 3,000,000 per player | `backend/src/routes/sync.rs` `SYNC_BASE_GAS` |
+| `syncMyStats` | served by `/api/sync/prepare` as `gas_limit`: 18,000,000 + 3,000,000 per player since the fusionMint upgrade (15,000,000 base before) + 2,000,000 per player below the 10% royalty once the players contract of FoxLeague's #844 runs with its owner switch on, at most 600,000,000 (section 7.1); the agent signs at most min(18,000,000 + 5,000,000 per player, 600,000,000) + 2,000,000 (ROY-1; 20,000,000 + 3,000,000 per player before 2026-12-22) | `backend/src/routes/sync.rs` `sync_gas_limit` |
 | EGLD path swap (`composeTasks`) / WEGLD path swap | 40,000,000 / 24,000,000 | `frontend/src/lib/xexchangeSwapTx.ts:18-85` |
 
 Every contract upgrade adds about 100 gas per byte of wasm to every call, so these margins shrink
 after an upgrade (`gasLimits.ts:9-11`). The players contract's fusionMint upgrade (mainnet 2026-11-13 21:32:50 UTC,
 72,036 bytes, 63,693 before) adds about 834,300 to every players call; the limits above are FoxLeague's for it, each
 about 1.5x of the gas used (`test/foxleague-1113/fl13-2-players-gas.test.ts` holds the agent's inside 1.4x to 1.8x). The settle limit was sized before any mainnet settle was
-measured (`gasLimits.ts:36-41`).
+measured (`gasLimits.ts:36-41`). The players contract of FoxLeague's 10% royalty (#844, 75,471 bytes, not on mainnet
+on 2026-12-22; its date is to be announced at least 7 days ahead) adds about 343,500 to every players call. A listing
+also reads the contract's owner switch (about 192,000) and, once the switch is on, a sync or a listing moves each card
+below 10% to 10% during the call (one update of about 1,290,000, FoxLeague's testnet estimate; the contract gives it
+2,000,000 and refuses the call when the gas left cannot pay it). The listing's 19,000,000 covers that move (ROY-2) and
+the sync's served limit pays 2,000,000 a card for it (ROY-1); the agent's other limits stay inside 1.4x to 1.8x on that
+contract too (`fl13-2-players-gas.test.ts`).
 
 ### 1.8 Where live values come from
 
@@ -846,7 +852,14 @@ Response (`sync.rs:80-102`, `:697-706`):
   the attributes hex of at most 500 bytes (their length is not documented; FoxLeague's test card takes 41, so this is an assumed margin). The
   payload is prepared again right before the signature: one that costs more network fee than the first, the one booked,
   is not signed and the next plan tries again.
-- `gas_limit` = 15,000,000 + 3,000,000 per card, capped at 600,000,000 (`sync.rs:36-38`, `:655`).
+- `gas_limit` = min(18,000,000 + 3,000,000 per card + 2,000,000 per card below 10%, 600,000,000) (`sync.rs`
+  `sync_gas_limit`; a base of 15,000,000 before the fusionMint upgrade of 2026-11-13). A card counts below 10% only on
+  the players contract of FoxLeague's 10% royalty (#844, not on mainnet on 2026-12-22) while its owner switch reads on;
+  a switch that cannot be read counts as on and a card whose royalty was not read as below, so any number of the cards,
+  up to all, may be counted. While the switch is off and on today's contract the term is 0. The contract refuses a
+  sync whose gas left cannot pay the move of a card below 10% ("Not enough gas for the royalty update"). The agent
+  signs at most min(18,000,000 + 5,000,000 per card, 600,000,000) + 2,000,000: every card counted below 10% and
+  2,000,000 to spare (`src/executor/tx.ts` `syncTx`, ROY-1).
 - `wait_seconds` (0 to 8): sleep this long before signing, so a card received moments ago has
   propagated across shards (`sync.rs:40-56`, `:658-693`).
 - The agent asks twice: once for its checks (the rules, the caps, the EGLD for the fee, the booking) and once right before
@@ -2487,7 +2500,7 @@ answer of `POST /api/tournaments/challenges/{id}/confirm` (not called: the agent
 | #897 and #902 (NextSession 745): `GET /api/tournaments/{id}` with `wallet_address` answers `viewer_join_refusal` (the sentence a join would refuse now, before anything is paid: private, an incomplete lineup, a card not owned, a transfer cooldown, a started Champions FoxLeague edition and the other join gates) and `viewer_join_refusal_code` (`squad_not_rested` or `squad_unfit_even_rested` for a 1v1); the tournament and 1v1 pages grey the Join button with it. On mainnet on 10 and 11 Dec three wallets paid a standard entry while in a started edition and were refunded | None: the agent's own rules refuse first: `runningLeagueKnockout` for a join and a create (until the edition ends, stricter than FoxLeague's until the team is out), `squadLegal` (11 and 7, owned, not listed, no transfer cooldown) and `matchFit` for accepting or creating a 1v1 | Nothing changed. Reading `viewer_join_refusal` as one more check before an entry is paid stays open (an executor change) |
 | #902 and the create's seat check: `POST /api/tournaments` checks the creator's seat before anything is created or signed (11 and 7, owned, not listed, no transfer cooldown, 18 unlisted cards; a 1v1's squad fit to play); new route `GET /api/tournaments/creator-seat` asks the same | None: the create rule refuses on `squadLegal` (and `matchFit` for a 1v1) before the organizer's payment or the stake; the agent never lists below 18 unlisted cards | Nothing changed; the agent does not call creator-seat |
 | Tournaments page: the create works "one of two ways, as FoxLeague sets it" (it said the one-signature create was off) | None: `tournament_defaults.standard_create_and_join` gates only `POST /api/tournaments/challenges/authorize` (`create_and_join.rs`); the two-step `POST /api/tournaments` stays open | The agent keeps the two-step create |
-| #844 (owner 2026-11-27): the creator royalty is 10 percent on every card minted after the players contract upgrade, 5 percent on an older card until it is moved; paid only on sales outside FoxLeague. A sync carries at most 93 players a transaction (46 once older cards move in passing) | None for play: the agent uses only FoxLeague's marketplace; an agent holds far fewer than 93 cards; the executor syncs the nonces the prepare answers and pays no more than the rule allowed | The gas of the move in passing (sync and auction listing) is a separate change |
+| #844 (owner 2026-11-27): the creator royalty is 10 percent on every card minted after the players contract upgrade, 5 percent on an older card until it is moved; paid only on sales outside FoxLeague. A sync carries at most 93 players a transaction (46 once older cards move in passing) | None for play: the agent uses only FoxLeague's marketplace; an agent holds far fewer than 93 cards; the executor syncs the nonces the prepare answers and pays no more than the rule allowed | The gas of the move in passing came with the change of 2026-12-22: the sync's cap counts every card below 10% (ROY-1) and a listing signs FoxLeague's 19M (ROY-2) |
 | #909: `wallet_tx_match_mode` (`block` unless FoxLeague sets another value): what FoxLeague's web app does with a wallet answer that is not the transaction it asked for | None: the agent builds and signs its own transactions. A text, not a block with a switch, so no snapshot line and no owner notice (SYNC6-2) | The settings record carries the key |
 | #895, #915, #904, #906, #891 and the Tactics marks: a featured tournament heads the list, Copy link on a match card, match sounds, panel fixes, 1v1 Pay now wording | None: app wording and features | The manual copy carries the wording |
 

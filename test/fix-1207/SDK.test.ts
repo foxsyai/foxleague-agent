@@ -210,7 +210,8 @@ function specs(): tx.TxSpec[] {
     tx.swapWegldTx(1000n * E18, E18 / 10n),
     tx.fusionTx(alice.address, 5n * E18, [11, 12, 13], 1),
     tx.fusionWaiverTx(alice.address, 11, 3n * E18, 'payFusionCooldownWaiver'),
-    tx.auctionListTx(alice.address, 11, 500),
+    // The gas limit the golden values were computed with on 15.4.0; the agent lists with 19M since ROY-2 (2026-12-22).
+    { ...tx.auctionListTx(alice.address, 11, 500), gasLimit: 17_200_000n },
     tx.auctionBidTx(11, 600),
     tx.auctionCancelTx(11),
   ]

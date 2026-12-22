@@ -166,8 +166,12 @@ const MAX_ATTRS_HEX = 1_000
  * the MultiESDTNFTTransfer inside targets (sync.rs:83-84); the transaction itself goes from the agent to
  * the agent (Squad.tsx:246-256). The payload is decoded and signed only if it is exactly a sync: one
  * FOXSY transfer of the per-card fee times the cards, the listed cards once each, syncMyStats, and a
- * gas limit within the backend's formula with 2M to spare (18M + 3M per card since the fusionMint upgrade of
- * 2026-11-13, sync.rs SYNC_BASE_GAS; 15M before). Every byte is paid at the full gas price, so no part is longer than its
+ * gas limit within the backend's formula with 2M to spare. The backend serves min(18M + 3M per card + 2M per card
+ * below 10%, 600M) (sync.rs `sync_gas_limit`; an 18M base since the fusionMint upgrade of 2026-11-13, 15M before). The
+ * 2M pays the move of a card to FoxLeague's 10% royalty, which the upgraded players contract makes during a sync once
+ * its owner switch is on and without which it refuses the sync. A failed switch read counts as on and a card with no
+ * royalty read as below 10%, so any number of the cards may be counted: the cap counts them all, min(18M + 5M per card,
+ * 600M) + 2M (ROY-1). Every byte is paid at the full gas price, so no part is longer than its
  * place takes and nothing follows the last one (SEC-20): after syncMyStats a timestamp, a 64-byte signature and for each
  * card its nonce and attributes (docs 7.1). A field cut short is left to the contract, which refuses it. Returns the
  * FOXSY it pays.
@@ -201,7 +205,7 @@ export function syncTx(agentAddress: string, prep: SyncPrep, perCardFoxsy: numbe
   updates.forEach((x, i) => {
     if (i % 2 === 0 ? !/^[0-9a-f]{1,16}$/i.test(x) || !updated.delete(parseInt(x, 16)) : x.length > MAX_ATTRS_HEX || !/^([0-9a-f]{2})+$/i.test(x)) throw new Error('sync payload updates a card that is not in its list or carries unreadable attributes')
   })
-  const maxGas = 15_000_000 + 3_000_000 * n + 5_000_000
+  const maxGas = Math.min(18_000_000 + 5_000_000 * n, 600_000_000) + 2_000_000
   if (!Number.isInteger(prep.gas_limit) || prep.gas_limit <= 0 || prep.gas_limit > maxGas) throw new Error(`sync gas limit ${prep.gas_limit} is above ${maxGas}`)
   return { spec: { label: 'syncMyStats', receiver: agentAddress, value: 0n, data: prep.sc_call_data, gasLimit: BigInt(prep.gas_limit), version: 1 }, foxsy }
 }
