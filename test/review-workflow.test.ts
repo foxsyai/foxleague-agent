@@ -692,3 +692,124 @@ test('REV-3 the result says which model and token gave the verdict, in the job s
     }
   })
 })
+
+// REV-12 (owner, 2026-12-22; as foxsyai/mvxsafe c386e30 and foxsyai/mvxvest #53, read only): the review tokens were
+// repository secrets, which GitHub hands to a workflow run on any branch, so anyone with write access could push a
+// branch whose own workflow reads them. Secrets of an environment whose deployment branches are main only reach only a
+// job that runs for main, as the App's key in the environment "checks" does (P5-2). The review runs on
+// pull_request_target, whose ref is main, so its job runs in the environment "review". An environment's secret wins
+// over a repository secret of the same name: the job keeps working whichever the owner sets or deletes first.
+const WORKFLOW_DIR = join(REPO, '.github/workflows')
+const WORKFLOW_FILES = readdirSync(WORKFLOW_DIR).filter(f => /\.ya?ml$/.test(f)).sort()
+const CREDENTIAL_STEP = 'Require a credential (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)'
+
+/** Each line of a workflow with the job it belongs to: null above `jobs:` (the file's comment and settings). */
+function jobLines(text: string): { job: string | null; text: string }[] {
+  let job: string | null = null, inJobs = false
+  return text.split('\n').map(l => {
+    if (/^jobs:\s*$/.test(l)) inJobs = true
+    else if (/^[^\s#]/.test(l)) { inJobs = false; job = null }
+    else if (inJobs) job = /^ {2}([\w-]+):\s*$/.exec(l)?.[1] ?? job
+    return { job, text: l }
+  })
+}
+
+/** The lines of a job above its steps: where it runs and with what. */
+function jobHead(job: string, text = WORKFLOW): string {
+  const lines = text.split('\n')
+  const at = lines.indexOf(`  ${job}:`)
+  const steps = lines.findIndex((l, i) => i > at && l === '    steps:')
+  assert.ok(at > 0 && steps > at, `the workflow has a job ${job} with steps`)
+  return lines.slice(at + 1, steps).join('\n')
+}
+
+/** The environment of every job of every workflow that names one, as `<file> <job>`. */
+function environments(files: Record<string, string>): Record<string, string> {
+  const found: Record<string, string> = {}
+  for (const [file, text] of Object.entries(files)) {
+    const lines = jobLines(text)
+    for (const [i, l] of lines.entries()) {
+      const m = /^ {4}environment:(.*)$/.exec(l.text)
+      if (!m) continue
+      const name = m[1]!.trim() || (/^ {6}name: (.*)$/.exec(lines[i + 1]?.text ?? '')?.[1] ?? '(no name)')
+      found[`${file} ${l.job}`] = name.trim().replace(/^(['"])(.*)\1$/, '$2')
+    }
+  }
+  return found
+}
+
+/** Where a workflow names the review's credentials: in a job, in a comment above the jobs or in a setting there. */
+function credentialPlaces(file: string, text: string): string[] {
+  const at = jobLines(text).filter(l => /CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY/.test(l.text)).map(l =>
+    l.job !== null ? `${file} job ${l.job}` : `${file} ${/^\s*#/.test(l.text) ? 'comment' : 'setting'} above the jobs`)
+  return [...new Set(at)]
+}
+
+const ALL_WORKFLOWS = Object.fromEntries(WORKFLOW_FILES.map(f => [f, readFileSync(join(WORKFLOW_DIR, f), 'utf8')]))
+
+test('REV-12 the review job runs in the environment review, which only main may use; no other job does', () => {
+  assert.deepEqual(environments(ALL_WORKFLOWS), {
+    'claude-review.yml claude-review': 'review',
+    'claude-review.yml report': 'checks',
+    'report-ci.yml report': 'checks',
+  }, 'the environment of each job that names one')
+  assert.match(jobHead('claude-review'), /^ {4}environment: review$/m, 'the job itself, so every run of the review reads the tokens from there')
+})
+
+test("REV-12 the report jobs keep the App's key in the environment checks", () => {
+  assert.match(jobHead('report'), /^ {4}environment: checks$/m, 'claude-review.yml')
+  assert.match(jobHead('report', ALL_WORKFLOWS['report-ci.yml'] ?? ''), /^ {4}environment: checks$/m, 'report-ci.yml')
+  const env = environments(ALL_WORKFLOWS)
+  for (const [file, text] of Object.entries(ALL_WORKFLOWS)) {
+    for (const l of jobLines(text).filter(x => /secrets\.CHECKS_APP_PRIVATE_KEY/.test(x.text))) {
+      assert.equal(env[`${file} ${l.job}`], 'checks', `${file}: the job ${l.job} reads the App's key in the environment checks`)
+    }
+  }
+})
+
+test('REV-12 no job but the review names its credentials in any workflow; none takes every secret at once', () => {
+  // The check sees a credential named in another job or in a setting of the workflow.
+  const other = 'env:\n  X: ${{ secrets.ANTHROPIC_API_KEY }}\njobs:\n  a:\n    steps:\n      - run: echo\n  b:\n    # the CLAUDE_CODE_OAUTH_TOKEN\n    steps: []\n'
+  assert.deepEqual(credentialPlaces('x.yml', other), ['x.yml setting above the jobs', 'x.yml job b'])
+  const found = Object.entries(ALL_WORKFLOWS).flatMap(([file, text]) => credentialPlaces(file, text))
+  assert.deepEqual(found.sort(), ['claude-review.yml comment above the jobs', 'claude-review.yml job claude-review'],
+    'only the setup comment and the review job name CLAUDE_CODE_OAUTH_TOKEN, its backup or ANTHROPIC_API_KEY')
+  for (const [file, text] of Object.entries(ALL_WORKFLOWS)) {
+    assert.doesNotMatch(text, /toJSON\(\s*secrets\s*\)|secrets:\s*inherit/i, `${file} hands no job every secret without naming them`)
+  }
+})
+
+test('REV-12 a missing credential says the token is set in the environment review, with the command that sets it there', () => {
+  // GitHub fills in the expression before the shell sees the script.
+  const script = stepScript(CREDENTIAL_STEP, WORKFLOW.replaceAll('${{ github.repository }}', 'foxsyai/foxleague-agent'))
+  withTemp(temp => {
+    const file = join(temp, 'credential.sh')
+    writeFileSync(file, script)
+    const run = (env: Record<string, string>) => {
+      const r = spawnSync('bash', ['--noprofile', '--norc', '-e', file], { cwd: temp, encoding: 'utf8', timeout: 60_000, env: { ...CLEAN_ENV, ...env } })
+      return { status: r.status, said: r.stdout + r.stderr }
+    }
+    const none = run({ KEY: '', OAUTH: '' })
+    assert.equal(none.status, 1, none.said)
+    assert.match(none.said, /is set in the environment review, so the agent review cannot run/, none.said)
+    assert.ok(none.said.includes('gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo foxsyai/foxleague-agent'), none.said)
+    assert.doesNotMatch(none.said, /repository secret|gh secret set \S+ --repo/, 'no word of a repository secret')
+    // Either credential lets the review go on, as before.
+    assert.equal(run({ KEY: '', OAUTH: 'set' }).status, 0)
+    assert.equal(run({ KEY: 'set', OAUTH: '' }).status, 0)
+  })
+})
+
+test('REV-12 the setup sets both tokens in the environment review, then deletes the repository secrets of their names', () => {
+  const head = WORKFLOW.slice(0, WORKFLOW.indexOf('\nname: claude-review\n'))
+  const folded = head.split('\n').map(l => l.replace(/^#/, '').trim()).join(' ')
+  const setup = folded.slice(folded.indexOf('Setup (once'))
+  assert.ok(setup.startsWith('Setup (once'), 'the comment at the top of the workflow holds the setup')
+  for (const token of ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP']) {
+    assert.ok(setup.includes(`gh secret set ${token} --env review --repo foxsyai/foxleague-agent`), `${token} is set in the environment review: ${setup}`)
+  }
+  assert.doesNotMatch(setup, /gh secret set \S+ --repo/, 'no token is set as a repository secret')
+  assert.match(setup, /the environment "review", which only main may use/)
+  assert.match(setup, /delete the repository secrets of these names/)
+  assert.match(setup, /the job reads both, the environment's first/)
+})
