@@ -2208,10 +2208,11 @@ Checked read-only on 2026-10-26, after the owner upgraded mainnet:
   tournament read right before): no raise more than 72 hours before; from 72 hours up to its best XI OVR plus 5
   percent, rounded up; from 48 hours plus 10 percent (WIDEN-TOP); from 24 hours the top may be removed, only while the
   calendar deposit an unfilled tournament keeps is at least the agent's own entry fee (WIDEN-REMOVE). That deposit is
-  `deposit_foxsy` of `POST /api/tournaments/organizer-fee/quote` for the tournament's own shape and start, read right
-  before the widen and by the plan's snapshot, only inside those 24 hours with organizer fees live; it is FoxLeague's
-  price for that shape now, not a record of the deposit paid at the create (the same while FoxLeague keeps its price a
-  game). The best XI OVR is read fresh for every raise or removal; anything unread keeps the top and the refusal tells
+  the one the agent paid at the create, as its own row of that create records it (`organizerDepositFoxsy`: the
+  `deposit_foxsy` part of the organizer payment, not the private fee; 0 when FoxLeague asked no payment), with organizer
+  fees live (R140A-1). FoxLeague's quote is not read for it: the quote prices a new tournament of that shape today, and
+  whether it answers for one that already exists is not known. A tournament created before the agent kept that record
+  has none, so its top stays. The best XI OVR is read fresh for every raise or removal; anything unread keeps the top and the refusal tells
   the plan to leave `ovr_max` out, so a lower minimum alone still goes through (WIDEN-1: the whole action is refused
   when its top cannot move). The plan's line for its own open tournament says what the top may rise to now, when the
   next step opens and whether removal is open.

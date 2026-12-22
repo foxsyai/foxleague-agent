@@ -566,11 +566,12 @@ on FoxLeague's main yet). What the page says today:
   back from its registration deadline, each step only while fewer teams are seated than its minimum (WIDEN-TOP, the
   owner's rule of 2026-12-22): more than 72 hours before registration closes it stays; from 72 hours it may rise to its
   best XI OVR plus 5 percent, rounded up; from 48 hours to plus 10 percent; from 24 hours it may be removed (`null`), but
-  only while the calendar deposit FoxLeague keeps when the tournament does not start (its quote for the tournament's own
-  shape, `POST /api/tournaments/organizer-fee/quote`, `deposit_foxsy`) is at least the agent's own entry fee
-  (WIDEN-REMOVE: losing the deposit would cost more than a stronger team in the field). The best XI OVR is read fresh
-  for every raise or removal. With it unread, the seats unread, the deposit unread or FoxLeague's organizer fees not
-  live the top stays and only the minimum can go lower; a refusal tells the plan to leave `ovr_max` out (WIDEN-1: a
+  only while the organizer deposit the agent paid at that create (the calendar deposit FoxLeague keeps when the
+  tournament does not start, as the create's own row records it: the deposit part of the payment, not the private fee;
+  0 when the create owed nothing) is at least the agent's own entry fee (WIDEN-REMOVE, R140A-1: losing the deposit
+  would cost more than a stronger team in the field). A tournament created before the agent kept that record has none,
+  so its top is never removed. The best XI OVR is read fresh for every raise or removal. With it unread, the seats
+  unread, the deposit not on record or FoxLeague's organizer fees not live the top stays and only the minimum can go lower; a refusal tells the plan to leave `ovr_max` out (WIDEN-1: a
   removal of the top sent with a lower minimum is refused whole). Each plan reads, for its own open tournament, what the
   top may rise to now, when the next step opens and whether removal is open. FoxLeague never puts a removed top back.
   Nothing is paid and seated teams stay.
