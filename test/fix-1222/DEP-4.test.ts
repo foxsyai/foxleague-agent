@@ -1,0 +1,144 @@
+// vite 7.3.8 or later in the site's lockfile (23 Dec 2026). GHSA-p4f5-76q4-ffq7 (critical, published 16 Dec 2026,
+// CVE-2026-140097): a request to a Vite dev server reachable from the network could inject code into the virtual
+// modules `__vite-browser-external:<suffix>` and `__vite-optional-peer-dep:<suffix>`, which embedded the id from the
+// URL without escaping: it could read files outside the serving allow list and run code on the developer's computer.
+// It holds vite 4.0.0 to 6.4.5, 7.0.0 to 7.3.7 and parts of the 8 line. site/package-lock.json named vite 7.3.6, which
+// astro 6.0.1 asks for (`"vite": "^7.3.1"`). Only the dev server (`astro dev`) is exposed and only when it listens on
+// the network (`--host` or `server.host`); the published site is static files built with `npm run build`.
+//   DEP-4            the site's lockfile names one vite, outside every range of the advisory and inside astro's own
+//                    vite range, from the registry with a sha512 integrity and no install script; the packages vite
+//                    depends on come from the registry with a sha512 integrity;
+//   DEP-4 versions   (control) the check DEP-4 uses refuses 7.0.0 to 7.3.7 (7.3.1 to 7.3.7 are inside astro's range),
+//                    6.4.5, 8.x and anything outside astro's range; it takes 7.3.8 and later 7.x;
+//   DEP-4 advisory   (control) the pure function holds every range of the advisory and none of its first patched
+//                    versions;
+//   DEP-4 unreached  (control, passes before and after) the dev server is not put on the network: no script of
+//                    site/package.json passes --host and astro.config.mjs sets no server; the site is built with
+//                    `npm run build` and served as static files.
+// No install is needed: the test reads the lockfile only.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const REPO = resolve(import.meta.dirname, '..', '..')
+const SITE = join(REPO, 'site')
+type Entry = Record<string, unknown> & { version?: string, dependencies?: Record<string, string>, optionalDependencies?: Record<string, string> }
+const LOCK = JSON.parse(readFileSync(join(SITE, 'package-lock.json'), 'utf8')) as { packages: Record<string, Entry> }
+
+type Version = [number, number, number]
+
+/** "7.3.8" as [7, 3, 8]; a version with a pre-release tag is never one we take. */
+function parts(version: string): Version {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
+  assert.ok(m, `${version} is a plain release`)
+  return [Number(m[1]), Number(m[2]), Number(m[3])]
+}
+
+function compare(a: Version, b: Version): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+}
+
+/** Every range of GHSA-p4f5-76q4-ffq7 for the npm package vite, as [from, below): from is held, below is the fix. */
+const ADVISORY: Array<[Version, Version]> = [
+  [[4, 0, 0], [6, 4, 6]],
+  [[7, 0, 0], [7, 3, 8]],
+  [[8, 0, 0], [8, 1, 7]],
+  [[8, 2, 0], [8, 2, 5]],
+  [[8, 3, 0], [8, 3, 7]],
+]
+
+/** True when the advisory holds this version. */
+function held(version: string): boolean {
+  const v = parts(version)
+  return ADVISORY.some(([from, below]) => compare(v, from) >= 0 && compare(v, below) < 0)
+}
+
+/** True when the version satisfies a caret range `^X.Y.Z` with X above 0; any other form of range fails the test. */
+function inCaret(version: string, range: string): boolean {
+  const m = /^\^(\d+\.\d+\.\d+)$/.exec(range)
+  assert.ok(m, `${range} is a caret range this check reads`)
+  const low = parts(m[1]!)
+  assert.ok(low[0] > 0, `${range} has a major above 0`)
+  const v = parts(version)
+  return compare(v, low) >= 0 && v[0] === low[0]
+}
+
+/**
+ * A version DEP-4 takes: outside every range of GHSA-p4f5-76q4-ffq7 and inside the range astro asks for. Being
+ * outside the advisory is not enough: 6.4.6 and 8.3.7 are too, but astro 6.0.1 asks for ^7.3.1 (the lesson of R142A-1).
+ */
+function taken(version: string, astroRange: string): boolean {
+  return !held(version) && inCaret(version, astroRange)
+}
+
+function astroAsks(): string {
+  const astro = LOCK.packages['node_modules/astro']
+  assert.ok(astro, 'astro is in the site\'s lockfile')
+  const range = astro.dependencies?.vite
+  assert.ok(range, 'astro asks for vite')
+  return range
+}
+
+test('DEP-4 the site\'s lockfile names vite 7.3.8 or later (GHSA-p4f5-76q4-ffq7), inside astro\'s range, from the registry with an integrity and no install script', () => {
+  const copies = Object.entries(LOCK.packages).filter(([path]) => /(^|\/)node_modules\/vite$/.test(path))
+  assert.equal(copies.length, 1, 'one vite in the site\'s lockfile, the one astro asks for')
+  const [path, entry] = copies[0]!
+  const version = String(entry.version)
+  const range = astroAsks()
+  assert.equal(held(version), false, `${path} ${version} is outside every range of GHSA-p4f5-76q4-ffq7 (7.3.8 or later on the 7 line)`)
+  assert.equal(inCaret(version, range), true, `${path} ${version} is inside astro's ${range}`)
+  assert.equal(taken(version, range), true, `${path} ${version} is taken`)
+  assert.equal(entry.resolved, `https://registry.npmjs.org/vite/-/vite-${version}.tgz`, `${path} comes from the registry`)
+  assert.match(String(entry.integrity), /^sha512-[A-Za-z0-9+/]{86}==$/, `${path} carries a sha512 integrity`)
+  assert.equal(entry.hasInstallScript, undefined, `${path} runs no install script`)
+  const deps = { ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) }
+  assert.ok(Object.keys(deps).length > 0, 'vite depends on packages')
+  for (const name of Object.keys(deps)) {
+    const dep = LOCK.packages[`node_modules/${name}`]
+    assert.ok(dep, `${name}, which vite depends on, is in the site's lockfile`)
+    assert.equal(dep.resolved, `https://registry.npmjs.org/${name}/-/${name}-${String(dep.version)}.tgz`, `${name} comes from the registry`)
+    assert.match(String(dep.integrity), /^sha512-/, `${name} carries a sha512 integrity`)
+  }
+})
+
+test('DEP-4 versions (control) only 7.3.8 or later inside astro\'s ^7.3.1 is taken', () => {
+  assert.equal(astroAsks(), '^7.3.1', 'astro asks for vite ^7.3.1 (a new range means a new look at this test)')
+  for (const version of ['7.3.7', '7.3.6', '7.3.1', '7.3.0', '7.0.0', '7.2.9', '6.4.5', '6.4.6', '8.3.6', '8.3.7', '8.4.5', '5.4.21', '3.2.11']) {
+    assert.equal(taken(version, '^7.3.1'), false, `${version} is not taken`)
+  }
+  for (const version of ['7.3.8', '7.3.9', '7.4.0', '7.9.12']) {
+    assert.equal(taken(version, '^7.3.1'), true, `${version} is taken`)
+  }
+  assert.throws(() => taken('7.3.8', '~7.3.1'), /caret range/, 'a range this check cannot read fails the test')
+  assert.throws(() => taken('7.3.8-beta.1', '^7.3.1'), /plain release/, 'a pre-release fails the test')
+})
+
+test('DEP-4 advisory (control) every range of GHSA-p4f5-76q4-ffq7 is held and every first patched version is not', () => {
+  for (const version of ['4.0.0', '5.4.21', '6.4.5', '7.0.0', '7.3.6', '7.3.7', '8.0.0', '8.1.6', '8.2.0', '8.2.4', '8.3.0', '8.3.6']) {
+    assert.equal(held(version), true, `${version} is held`)
+  }
+  for (const version of ['3.2.11', '6.4.6', '7.3.8', '7.4.0', '8.1.7', '8.1.9', '8.2.5', '8.3.7', '8.4.5']) {
+    assert.equal(held(version), false, `${version} is not held`)
+  }
+})
+
+test('DEP-4 unreached (control) the site\'s dev server is not put on the network and the site is served as static files', () => {
+  const pkg = JSON.parse(readFileSync(join(SITE, 'package.json'), 'utf8')) as { scripts: Record<string, string>, overrides?: unknown }
+  assert.equal(pkg.scripts.dev, 'astro dev', 'the dev script runs astro dev with no options')
+  for (const [name, script] of Object.entries(pkg.scripts)) {
+    assert.doesNotMatch(script, /--host\b/, `the ${name} script does not pass --host`)
+  }
+  assert.equal(pkg.overrides, undefined, 'site/package.json overrides no dependency')
+  const config = readFileSync(join(SITE, 'astro.config.mjs'), 'utf8')
+  assert.doesNotMatch(config, /\bserver\s*:|\bhost\s*:|\bvite\s*:/, 'astro.config.mjs sets no server, host or vite options')
+  const dockerfile = readFileSync(join(SITE, 'Dockerfile'), 'utf8')
+  assert.match(dockerfile, /^RUN npm run build$/m, 'the image builds the site')
+  assert.match(dockerfile, /^COPY --from=builder \/app\/dist \/usr\/share\/nginx\/html$/m, 'and serves only the built files with nginx')
+  assert.doesNotMatch(dockerfile, /astro (dev|preview)|npm run (dev|preview)/, 'the image runs no dev or preview server')
+  const deploy = readFileSync(join(SITE, 'deploy-site.sh'), 'utf8')
+  assert.match(deploy, /npm ci --ignore-scripts [^\n]*&& npm run build/, 'the deploy builds the site')
+  assert.match(deploy, /rsync [^\n]*"\$DIST\/" /, 'and ships only the built files')
+  assert.doesNotMatch(deploy, /astro (dev|preview)|npm run (dev|preview)/, 'the deploy runs no dev or preview server')
+})
