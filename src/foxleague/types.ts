@@ -88,8 +88,11 @@ export interface FoxConfig {
    * cards. The injury numbers in force (FoxLeague's Admin settings, routes/config.rs CardBansConfig): the chance one
    * called foul injures the card fouled, in basis points, at condition 100 and at condition 30 and below (linear
    * between), and the days out for 1, 2 and 3 or more injuries in one match. An older answer leaves them out.
+   * `ban_min_hours` (FoxLeague #923, 21 Dec 2026): a ban made by a match that kicks off from `ban_min_hours_live_from`
+   * also lasts at least these hours from that kickoff (0: no time; the moment null while off). A card's own time is its
+   * `suspended_until`.
    */
-  card_bans?: { live: boolean; live_from?: string | null; yellow_cards_per_ban: number; injury_chance_bp_full_condition?: number; injury_chance_bp_condition_floor?: number; injury_days_out?: number[] }
+  card_bans?: { live: boolean; live_from?: string | null; yellow_cards_per_ban: number; injury_chance_bp_full_condition?: number; injury_chance_bp_condition_floor?: number; injury_days_out?: number[]; ban_min_hours?: number; ban_min_hours_live_from?: string | null }
   tournament_prize_split: PrizeSplit
   /** The split a private tournament created now pays; the public one until FoxLeague raises its platform fee. */
   private_tournament_prize_split?: PrizeSplit | null
@@ -251,13 +254,16 @@ export interface PlayerCard {
   /**
    * Discipline (served since 2026-11-07; the last three move only once `card_bans` is live). `bans_pending` above 0:
    * suspended for the team's next tournament match of more than 2 teams. `injured_until` in the future: out of every
-   * match until then (null or a past time: not injured).
+   * match until then (null or a past time: not injured). `suspended_until` in the future (FoxLeague #923, from 25 Dec
+   * 2026): the ban's time, out of every tournament match of more than 2 teams that kicks off before it (null or a past
+   * time: no time to wait).
    */
   yellow_cards?: number
   fouls_suffered?: number
   ban_yellow_cards?: number
   bans_pending?: number
   injured_until?: string | null
+  suspended_until?: string | null
   created_at: string
 }
 
@@ -579,12 +585,13 @@ export interface MarketListing {
   ends_at: string | null
   transferred_at: string | null
   transfer_cooldown_hours: number | null
-  /** The card's discipline, as on PlayerCard: a sale keeps its yellow cards, its ban and its injury. */
+  /** The card's discipline, as on PlayerCard: a sale keeps its yellow cards, its ban with its time and its injury. */
   yellow_cards?: number
   fouls_suffered?: number
   ban_yellow_cards?: number
   bans_pending?: number
   injured_until?: string | null
+  suspended_until?: string | null
 }
 
 export interface FloorPrice {

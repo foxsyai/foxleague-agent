@@ -30,12 +30,13 @@ test('DOCS-1 the settings page explains the Bronze amounts setting the dashboard
 
 test('DOCS-2 Max shop payment caps the organizer deposit and the ranked ticket; the settings page and the bubble say so', async () => {
   // The code: the Steady default (500) refuses a create that owes a deposit of 28 games (a round robin of 8 at 25 a game).
-  const m = setup({ fox: { organizerFeeQuote: async () => ({ owed: true, games: 28, private_fee_foxsy: 0, deposit_foxsy: 700, total_foxsy: 700, grace_minutes: 60, no_free_cancel: false }) } })
+  // A public create carries its top and keeps registration open 96 hours (CREATE-TOP, CREATE-96, 22 Dec 2026).
+  const m = setup({ fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }), organizerFeeQuote: async () => ({ owed: true, games: 28, private_fee_foxsy: 0, deposit_foxsy: 700, total_foxsy: 700, grace_minutes: 60, no_free_cancel: false }) } })
   m.store.updateSettings(0, DEFAULT_SETTINGS)
   assert.equal(DEFAULT_SETTINGS.maxShopPaymentFoxsy, 500)
   const s = snapshot()
   s.config!.organizer_fees = LIVE_FEES
-  const cup = parseAction({ type: 'create_tournament', title: 'Varna Cup', format: 'round_robin', tier: 'silver', max_teams: 8, min_teams: 4, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 60 })
+  const cup = parseAction({ type: 'create_tournament', title: 'Varna Cup', format: 'round_robin', tier: 'silver', max_teams: 8, min_teams: 4, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 60, ovr_max: 20 })
   const [r] = await m.exec.run(m.agent(), dryWallet, s, [{ action: cup, reason: '' }])
   assert.equal(r!.status, 'refused', r!.summary)
   assert.match(r!.summary, /an organizer payment of 700 FOXSY exceeds the per-action maximum 500: a smaller tournament owes less/)

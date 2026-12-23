@@ -8,7 +8,7 @@ import type { Chain } from '../chain/gateway.ts'
 import { PAIR_PAUSED, poolState } from '../chain/xexchange.ts'
 import { b64ToBigInt } from '../util/encoding.ts'
 import { rivalStrength, type FoxLeague } from '../foxleague/api.ts'
-import { cardBansLive, eloPairCapLive } from '../foxleague/levels.ts'
+import { banTimeLive, cardBansLive, eloPairCapLive } from '../foxleague/levels.ts'
 import { winChance } from './winchance.ts'
 import { LEAGUE_DAYS, LEAGUE_READS_PER_TICK, LEAGUE_TEAMS, LEAGUE_TEAMS_PER_TICK, summariseFormations, type FormationMatch, type FormationRecord, type LeagueCache, type LeagueTable } from './formations.ts'
 import { marketPrices, MARKET_WINDOWS, type MarketPrice, type MarketSalesCache } from './market.ts'
@@ -90,6 +90,12 @@ export interface PlayerView {
   injuredUntil: string | null
   /** A yellow card ban to serve (bans_pending above 0): out of the team's next tournament match of more than 2 teams. */
   suspended: boolean
+  /**
+   * The time of its latest ban while it is ahead (FoxLeague's suspended_until, #923: at least 48 hours from the kickoff of
+   * the match that gave the ban, from 25 Dec 2026): out of every tournament match of more than 2 teams that kicks off
+   * before it, the ban served or not. FoxLeague calls the card Suspended until then and fuses it not.
+   */
+  suspendedUntil: string | null
   /** Yellow cards toward the next ban. */
   banYellows: number
   /** Once the bans are live: FoxLeague's answer left the card's injury or ban out, so neither is known. */
@@ -174,6 +180,8 @@ export interface AgentSnapshot {
     leagueSeats?: { tournamentId: number; seatsLockAt: string | null; accepted: number | null }[]
     /** Open tournaments this team created and holds no seat in (read from their seats; OPEN-8). */
     unseatedCreated?: number[]
+    /** Open tournaments this team created, read by id: the teams seated, which each step of their top waits on (WIDEN-TOP). */
+    createdSeats?: { tournamentId: number; seated: number }[]
   } | null
   market: MarketSummary
   /**
@@ -208,6 +216,11 @@ export interface AgentSnapshot {
   /** The tournaments and 1v1s this agent created itself (its log, added by the service): the ones it may widen. */
   ownCreations?: number[]
   /**
+   * The organizer deposit each of those paid at its create (its log, added by the service with rivals.ts
+   * ownCreationDeposits): what the removal of its top is weighed against (R140A-1). Null: no record.
+   */
+  ownCreationDeposits?: { tournamentId: number; depositFoxsy: number | null }[]
+  /**
    * Planning snapshots only, while FoxLeague's ELO pair cap is live (MNT-3): per rival the plan can challenge, its
    * meetings with this team that moved ELO in the current game day (GET /api/matches/elo-pair; null: unread) and, at
    * the cap, until when a result moves no ELO.
@@ -237,17 +250,23 @@ export function gameDay(now: Date, resetHourUtc = 14): AgentSnapshot['gameDay'] 
  * A card's injury and ban as FoxLeague's card record carries them (its own cards, a rival's, one at auction: a sale
  * keeps both). `bansLive`: the yellow card bans and injuries count (cardBansLive). From then a card without a readable
  * injury and ban is unknown (disciplineUnread), never healthy; before, an older answer is the rules of before.
+ * `timeLive`: a ban can carry a time (banTimeLive); from then a card whose time FoxLeague left out is unknown too.
  */
-export function disciplineOf(p: Pick<PlayerCard, 'injured_until' | 'bans_pending' | 'ban_yellow_cards'>, now: Date, bansLive: boolean): Pick<PlayerView, 'injuredUntil' | 'suspended' | 'banYellows' | 'disciplineUnread'> {
+export function disciplineOf(p: Pick<PlayerCard, 'injured_until' | 'bans_pending' | 'ban_yellow_cards' | 'suspended_until'>, now: Date, bansLive: boolean, timeLive = false): Pick<PlayerView, 'injuredUntil' | 'suspended' | 'suspendedUntil' | 'banYellows' | 'disciplineUnread'> {
   // null or a past time: not injured (card_injuries.rs). Anything else that is no time is unread.
   const until = p.injured_until === null || p.injured_until === undefined ? null : Date.parse(String(p.injured_until))
   const injuryRead = p.injured_until === null || (typeof p.injured_until === 'string' && Number.isFinite(until))
   const bansRead = typeof p.bans_pending === 'number' && Number.isFinite(p.bans_pending)
+  // The ban's time (card_bans.rs `suspended`, #923): null or a past time is no time to wait. Left out, it is none only
+  // while no ban can carry one; anything else that is no time is unread.
+  const time = p.suspended_until === null || p.suspended_until === undefined ? null : Date.parse(String(p.suspended_until))
+  const timeRead = p.suspended_until === null || (p.suspended_until === undefined && !timeLive) || (typeof p.suspended_until === 'string' && Number.isFinite(time))
   return {
     injuredUntil: typeof until === 'number' && Number.isFinite(until) && until > now.getTime() ? new Date(until).toISOString() : null,
     suspended: bansRead && (p.bans_pending as number) > 0,
+    suspendedUntil: typeof time === 'number' && Number.isFinite(time) && time > now.getTime() ? new Date(time).toISOString() : null,
     banYellows: typeof p.ban_yellow_cards === 'number' && Number.isFinite(p.ban_yellow_cards) ? p.ban_yellow_cards : 0,
-    ...(bansLive && !(injuryRead && bansRead) ? { disciplineUnread: true } : {}),
+    ...(bansLive && !(injuryRead && bansRead && timeRead) ? { disciplineUnread: true } : {}),
   }
 }
 
@@ -285,7 +304,7 @@ export function transferLockEnd(transferredAt: string | null | undefined, cardHo
   return new Date(new Date(transferredAt).getTime() + hours * 3600_000)
 }
 
-export function playerView(p: PlayerCard, team: Team | null, now: Date, bansLive = false, config: Pick<FoxConfig, 'transfer_cooldown_hours'> | null = null): PlayerView {
+export function playerView(p: PlayerCard, team: Team | null, now: Date, bansLive = false, config: Pick<FoxConfig, 'transfer_cooldown_hours' | 'card_bans'> | null = null): PlayerView {
   const slot = team?.lineup.indexOf(p.nft_nonce) ?? -1
   const role: PlayerView['role'] = slot >= 0 ? 'starter' : team?.substitutes.includes(p.nft_nonce) ? 'bench' : 'reserve'
   const minted = new Date(p.minted_at ?? p.created_at)
@@ -321,7 +340,7 @@ export function playerView(p: PlayerCard, team: Team | null, now: Date, bansLive
     fusionReadyAt: fusionCooldown(p.fusion_ready_at, now),
     listed: p.listed_for_sale,
     transferLockedUntil,
-    ...disciplineOf(p, now, bansLive),
+    ...disciplineOf(p, now, bansLive, banTimeLive(config, now)),
     syncedTotal: Object.values(synced).reduce((a, b) => a + b, 0),
   }
 }
@@ -805,11 +824,16 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   // flagged: the join would be refused (audit of PR #51, R52A-I3).
   if (auth && profile && wallet) {
     const unseated: number[] = []
+    const seatsRead: NonNullable<NonNullable<AgentSnapshot['auth']>['createdSeats']> = []
     for (const t of (auth.myTournaments?.active ?? []).filter(x => x.creator_user_id === profile.id && x.status === 'open' && x.max_teams !== 2).slice(0, 2)) {
       const d = await attempt(warnings, `created T${t.id}`, () => fox.tournament(t.id, wallet))
       if (d && Array.isArray(d.participants) && d.participants.length < t.max_teams && !d.participants.some(p => p.user_id === profile.id)) unseated.push(t.id)
+      // The seats each step of its top waits on (WIDEN-TOP), from this read. What is at stake if it does not fill is the
+      // deposit the agent paid at the create, from its own log (the service adds it, R140A-1): no quote is read for it.
+      if (d && Array.isArray(d.participants)) seatsRead.push({ tournamentId: t.id, seated: d.participants.length })
     }
     if (unseated.length) auth.unseatedCreated = unseated
+    if (seatsRead.length) auth.createdSeats = seatsRead
   }
   // Each invitation's tournament (its start and interval): from the open list, or read by its id.
   if (auth?.invitations?.length) {

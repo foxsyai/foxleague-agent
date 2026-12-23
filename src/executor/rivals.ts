@@ -19,9 +19,11 @@ const CREATED_MS = CREATE_START_MAX_MS + 86_400_000
 /** Activity of the same ledger (dry run or live) the action is judged in. */
 const counted = (dry: boolean, status: string) => (dry ? status === 'dry_run' : status === 'confirmed' || status === 'unconfirmed')
 
-function detailOf(r: ActivityRow): { opponentUserId?: number; createdTournamentId?: number; byOwner?: boolean; action?: { tournament_id?: unknown }; sent?: boolean } {
+type Detail = { opponentUserId?: number; createdTournamentId?: number; organizerDepositFoxsy?: unknown; byOwner?: boolean; action?: { tournament_id?: unknown }; sent?: boolean }
+
+function detailOf(r: ActivityRow): Detail {
   try {
-    return JSON.parse(r.detail ?? '{}') as { opponentUserId?: number; createdTournamentId?: number; byOwner?: boolean; action?: { tournament_id?: unknown }; sent?: boolean }
+    return JSON.parse(r.detail ?? '{}') as Detail
   } catch {
     return {}
   }
@@ -180,6 +182,24 @@ export function ownCreations(store: Store, agentIndex: number, now: Date): Set<n
     const d = detailOf(r)
     if (typeof d.createdTournamentId !== 'number' || d.byOwner === true) continue
     out.add(d.createdTournamentId)
+  }
+  return out
+}
+
+/**
+ * The organizer deposit each of its own creations (ownCreations) paid at the create, from that create's row (R140A-1):
+ * written by the executor next to the id since 22 Dec 2026, 0 when the create owed nothing. Null for a row without it
+ * (every create before), one that cannot be read or rows of one id that disagree: no record, never a guess (rule 4).
+ */
+export function ownCreationDeposits(store: Store, agentIndex: number, now: Date): Map<number, number | null> {
+  const out = new Map<number, number | null>()
+  for (const r of store.activityOf(agentIndex, ['create_tournament', 'create_challenge'], new Date(now.getTime() - CREATED_MS))) {
+    const d = detailOf(r)
+    if (typeof d.createdTournamentId !== 'number' || d.byOwner === true) continue
+    const v = d.organizerDepositFoxsy
+    const deposit = typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null
+    const id = d.createdTournamentId
+    out.set(id, out.has(id) && out.get(id) !== deposit ? null : deposit)
   }
   return out
 }

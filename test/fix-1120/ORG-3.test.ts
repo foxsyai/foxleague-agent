@@ -51,9 +51,10 @@ test('ORG-3 19 Nov: a plan at 19:10 UTC is offered no start before 3 days later,
   for (const t of offered) assert.ok(t >= now + 3 * DAY, `a start offered sooner than 3 days ahead: ${minute(t)}`)
   const gaps = d.split('\n').find(l => l.startsWith("Free for a new tournament's whole window")) ?? ''
   for (const m of gaps.matchAll(/starts_at from (\S+) to/g)) assert.ok(Date.parse(m[1]!) >= now + 3 * DAY, gaps)
-  // None before 3 days from now plus the plan's lead (a 60-minute tick: 48 minutes and 15 for the call), and why.
+  // None before 3 days from now plus the plan's lead (a 60-minute tick: 48 minutes and 15 for the call), and why. Since
+  // 22 Dec 2026 (CREATE-96) a public one keeps registration open 96 hours, so none before 97 hours and that lead.
   const own = d.split('\n').find(l => l.startsWith('Your own starts for a new tournament')) ?? ''
-  assert.match(own, /none before 2026-11-22T20:13Z: a public tournament needs days to fill/, own)
+  assert.match(own, /none before 2026-11-23T21:13Z: a public tournament keeps registration open at least 96 hours after its create/, own)
 })
 
 test('ORG-3 19 Nov: a create at 05:26 the next day is refused with the earliest allowed start named', () => {
@@ -77,10 +78,12 @@ test('ORG-3 19 Nov: a create at 05:26 the next day is refused with the earliest 
 
 test('ORG-3 a start 3 days and a minute ahead passes; whole hours from the run are held to the same rule', () => {
   const now = at('2026-11-19T19:27:00Z')
-  const ok = checkAction(cup({ starts_at: minute(now + 3 * DAY + MIN) }), snapshot(), ctx(now))
+  // A private one: a public one keeps its registration open 96 hours since 22 Dec 2026 (test/fix-1222/CREATE-96.test.ts).
+  const priv = (start: Record<string, unknown>) => cup(start, { invite_user_ids: [201, 202, 203] })
+  const ok = checkAction(priv({ starts_at: minute(now + 3 * DAY + MIN) }), snapshot(), ctx(now))
   assert.equal(ok.ok, true, ok.refusal)
-  assert.equal(checkAction(cup({ starts_in_hours: 73 }), snapshot(), ctx(now)).ok, true)
-  assert.match(checkAction(cup({ starts_in_hours: 71 }), snapshot(), ctx(now)).refusal!, /less than 3 days from now/)
+  assert.equal(checkAction(priv({ starts_in_hours: 73 }), snapshot(), ctx(now)).ok, true)
+  assert.match(checkAction(priv({ starts_in_hours: 71 }), snapshot(), ctx(now)).refusal!, /less than 3 days from now/)
 })
 
 test('ORG-3 a private tournament is held to it too: its invited teams need the same days to join', () => {

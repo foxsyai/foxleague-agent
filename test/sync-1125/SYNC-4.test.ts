@@ -24,5 +24,5 @@ test('SYNC4-1 the agents\' manual keeps FoxLeague\'s wording of 23 Nov (the comm
   assert.equal(Object.keys(record.pages).length, 16)
   assert.equal(record.pages['legal/account-bans'], undefined, 'the bans page stays left out (SYNC-2)')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(Object.keys(shapes.routes).length, 54)
+  assert.equal(Object.keys(shapes.routes).length, 56, 'with the two code routes of FoxLeague #931 (SIGNIN-1 and CHAMP-LEAVE-SIG)')
 })

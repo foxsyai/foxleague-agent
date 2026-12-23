@@ -13,7 +13,7 @@ import { SYSTEM_PROMPT } from '../src/strategist/prompt.ts'
 import { TEST_SETTINGS, liveWallet, setup, snapshot, tournament, withLive } from './fixtures.ts'
 
 const challenge = (more: Record<string, unknown> = {}) => ({ type: 'create_challenge', tier: 'silver', stake_foxsy: 1000, target_user_id: null, deadline_minutes: 60, ...more })
-const cup = (more: Record<string, unknown> = {}) => ({ type: 'create_tournament', title: 'Autumn Cup', format: 'knockout', tier: 'silver', max_teams: 8, min_teams: 8, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 30, ...more })
+const cup = (more: Record<string, unknown> = {}) => ({ type: 'create_tournament', title: 'Autumn Cup', format: 'knockout', tier: 'silver', max_teams: 8, min_teams: 8, entry_fee_foxsy: 1000, starts_in_hours: 120, registration_closes_minutes_before: 60, round_interval_minutes: 30, ...more })
 
 test('a create may carry an OVR range of whole numbers 1 to 100, the minimum not above the maximum', () => {
   assert.deepEqual([(parseAction(challenge({ ovr_max: 33 })) as { ovr_max?: number }).ovr_max, (parseAction(cup({ ovr_min: 25, ovr_max: 35 })) as { ovr_min?: number }).ovr_min], [33, 25])
@@ -54,11 +54,12 @@ test('the create sends the range to FoxLeague; the executor reads the best XI OV
   assert.equal(bodies[0]!.ovr_min, 18)
   assert.equal(bodies[0]!.ovr_max, 20)
   assert.equal(reads, 1)
-  // A tournament without a range (an open challenge must carry one since 2026-11-06, OP-4).
+  // A tournament without a range: a private one since 22 Dec 2026 (an open challenge must carry one since 2026-11-06,
+  // OP-4; a public tournament the agent creates a top since CREATE-TOP).
   const filled = snapshot()
   filled.market.recentStandard = [{ id: 1, tier: 'silver', format: 'knockout', max_teams: 8, seated: 8, fee: 1000, status: 'completed', starts_at: new Date().toISOString() }]
   const n = setup({ fox: { ...fox, createTournament: async (_w: unknown, body: Record<string, unknown>) => { bodies.push(body); return { id: 901 } }, tournament: async () => tournament(901, { max_teams: 8, min_teams: 8, creator_user_id: 100, sc_tournament_id: 901 }) } })
-  await withLive(n.store, async () => { await n.exec.run(n.agent(), liveWallet, filled, [{ action: parseAction(cup()), reason: '' }]) })
+  await withLive(n.store, async () => { await n.exec.run(n.agent(), liveWallet, filled, [{ action: parseAction(cup({ invite_user_ids: [201, 202, 203, 204, 205, 206, 207] })), reason: '' }]) })
   assert.equal('ovr_min' in bodies[1]!, false, 'no range: none sent')
   assert.equal(reads, 1, 'no read without a range')
 })
@@ -72,7 +73,9 @@ test('the manual describes creating with an OVR range', async () => {
   const { readFileSync } = await import('node:fs')
   const plays = readFileSync(new URL('../site/src/content/docs/play/how-it-plays.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(plays, /It may set an OVR range on a tournament or a 1v1 it creates, so only teams of a strength it chooses can join; the range must hold its own best XI OVR/)
-  assert.match(plays, /On its own open tournament it sets one by default, about 10 percent either way around its best XI OVR/)
+  // Since 2026-12-22 (CREATE-TOP) a public tournament the agent creates always has a top at its own strength.
+  assert.match(plays, /A public tournament it creates always has a top, its best XI OVR rounded up, so only teams of its strength or weaker can join; a minimum is optional/)
+  assert.doesNotMatch(plays, /either way around its best XI OVR/)
   assert.match(plays, /An open challenge can be taken by any team inside its OVR range, often within minutes: its range tops out at your team's own best XI OVR/)
 })
 
@@ -98,8 +101,9 @@ test('R35A-2 a tournament create carries the range; a failed best XI OVR read cr
   const s = snapshot()
   s.market.recentStandard = [{ id: 1, tier: 'silver', format: 'knockout', max_teams: 8, seated: 8, fee: 1000, status: 'completed', starts_at: new Date().toISOString() }]
   const m = setup({ fox })
-  await withLive(m.store, async () => { await m.exec.run(m.agent(), liveWallet, s, [{ action: parseAction(cup({ ovr_min: 28, ovr_max: 34 })), reason: '' }]) })
-  assert.deepEqual([bodies[0]?.ovr_min, bodies[0]?.ovr_max], [28, 34], JSON.stringify(m.store.activity(0, 3).map(r => r.summary)))
+  // Its top is the best XI OVR rounded up since CREATE-TOP (22 Dec 2026).
+  await withLive(m.store, async () => { await m.exec.run(m.agent(), liveWallet, s, [{ action: parseAction(cup({ ovr_min: 28, ovr_max: 32 })), reason: '' }]) })
+  assert.deepEqual([bodies[0]?.ovr_min, bodies[0]?.ovr_max], [28, 32], JSON.stringify(m.store.activity(0, 3).map(r => r.summary)))
   let created = 0
   const down = setup({ fox: { ...fox, createTournament: async () => { created++; return { id: 911 } }, bestXiOvr: async () => { throw new Error('down') } } })
   let r: { status: string; summary: string } | undefined
@@ -111,13 +115,16 @@ test('R35A-2 a tournament create carries the range; a failed best XI OVR read cr
 })
 
 // Owner, 2026-10-24: what the agent creates should carry a range by default, about 10 percent either way around its
-// best XI OVR, so teams of its strength enter; the agent decides, widening it when tournaments fill slowly.
-test('the snapshot suggests a range about 10 percent either way around the best XI OVR, and the prompt makes it the default', async () => {
+// best XI OVR, so teams of its strength enter; the agent decides, widening it when tournaments fill slowly. Since the
+// owner's rule of 22 Dec 2026 (CREATE-TOP) the snapshot suggests the top alone, the best XI OVR rounded up (at most
+// 100); the prompt says so too (PROMPT-TOP).
+test('the snapshot suggests a top at the best XI OVR rounded up for the agent\'s own public tournament', async () => {
   const { renderDigest } = await import('../src/snapshot/digest.ts')
   const s = snapshot()
   s.auth!.bestXiOvr = 31.4
-  assert.match(renderDigest(s), /Your best XI OVR \(what OVR ranges are checked against\): 31\.4; a range about 10 percent either way for your own open tournament: ovr_min 28, ovr_max 35/)
-  s.auth!.bestXiOvr = 95.5
-  assert.match(renderDigest(s), /ovr_min 85, ovr_max 100/, 'at most 100')
-  assert.match(SYSTEM_PROMPT, /On your own open tournament set one by default, about 10 percent either way around your best XI OVR \(the snapshot suggests it\), so teams of your strength can enter; widen it when recent tournaments filled slowly/)
+  assert.match(renderDigest(s), /Your best XI OVR \(what OVR ranges are checked against\): 31\.4; a public tournament you create takes ovr_max 32 \(your best XI OVR rounded up/)
+  s.auth!.bestXiOvr = 99.5
+  assert.match(renderDigest(s), /takes ovr_max 100 \(/, 'at most 100')
+  // The prompt says the same since PROMPT-TOP (test/fix-1222/PROMPT-TOP.test.ts): a top only, no minimum.
+  assert.match(SYSTEM_PROMPT, /On your own open tournament set only a top, exactly your best XI OVR rounded up \(the snapshot suggests it\), so only teams of your strength or weaker can enter; no minimum is needed/)
 })

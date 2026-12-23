@@ -1,7 +1,12 @@
 # agent.foxleague.ai
 
-The manual of the FoxLeague agent: install, keys, the dashboard, how it plays, safety, costs and help. The same
-stack and look as docs.foxleague.ai (Astro 6 and Starlight 0.38, the FoxLeague brand styles).
+The manual of the FoxLeague agent: install, keys, the dashboard, how it plays, safety, costs and help. Astro 7 and
+Starlight 0.43, in the look of docs.foxleague.ai (the FoxLeague brand styles).
+
+The versions are pinned in `package.json`; its `overrides` pin three packages that astro and Starlight bring in.
+`@astrojs/markdown-remark` and those three stay at the last releases that run on the Node CI builds the site with
+(22.18): their next releases ask for a newer one. `test/fix-1223/DEP-5.test.ts` checks every package of the lockfile
+against that Node; the DEP-5 section of `docs/SECURITY-REVIEW.md` says why each version was chosen.
 
 ```sh
 cd site

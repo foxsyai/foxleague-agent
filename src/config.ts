@@ -42,7 +42,10 @@ export const GAS = {
   swapWegldPath: 24_000_000n,
   // The old fusion that draws from the pool, signed only before the fusionMint live time (15,262,575 used: 1.49x).
   fusion: 22_800_000n,
-  auctionList: 17_200_000n,
+  // FoxLeague's app since #844 (ROY-2), 17.2M before: the players contract of its 10% royalty (75,471 bytes) reads an
+  // owner switch on every listing and, once it is on, moves a card below 10% to 10% (about 1.29M). 1.42x of a listing
+  // of such a card, 1.57x of one at 10% or with the switch off, 1.65x on the contract mainnet runs today (72,036 bytes).
+  auctionList: 19_000_000n,
   auctionBid: 15_800_000n,
   auctionCancel: 13_900_000n,
   fusionWaiver: 17_500_000n,

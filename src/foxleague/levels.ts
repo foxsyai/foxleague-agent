@@ -46,6 +46,18 @@ export function cardBansLive(cfg: FoxConfig | null | undefined, now: Date): bool
 }
 
 /**
+ * A ban can carry a time (FoxLeague #923, 21 Dec 2026): a ban made by a match that kicks off from
+ * `card_bans.ban_min_hours_live_from` lasts at least `ban_min_hours` from that kickoff; from that moment every card's
+ * answer carries its `suspended_until`. No block or no moment (an older backend or the rule off) is no time; a moment
+ * that is no time is unknown, so it counts as passed: a card's time left out is then unknown, never "none".
+ */
+export function banTimeLive(cfg: Pick<FoxConfig, 'card_bans'> | null | undefined, now: Date): boolean {
+  const from: unknown = cfg?.card_bans?.ban_min_hours_live_from
+  if (from === null || from === undefined) return false
+  return typeof from !== 'string' || !Number.isFinite(Date.parse(from)) || passed(from, now)
+}
+
+/**
  * The MetaStaking Shop discount (FoxLeague's `metastaking_discount`): from its switch a wallet with FOXSY in MetaStaking
  * pays less in the Shop and FoxLeague's confirm takes only that wallet's price, so the rate must be read before paying.
  * No block (an older backend), or one switched off with no time set: every wallet pays the list price. A block that

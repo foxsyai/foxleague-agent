@@ -53,7 +53,7 @@ ends, at least 5 minutes before it; leaving its own 1v1 nobody took yet and taki
   better option appears, claims refunds.
 - **Growth:** XP booster and paid training when the numbers say so, Common packs, fusion and both fusion
   waivers, bids and listings on the marketplace.
-- **Yellow cards and injuries:** sees each card's ban and injury (its own and those at auction), plays no match
+- **Yellow cards and injuries:** sees each card's ban with the time it lasts and its injury (its own and those at auction), plays no match
   with an injured starter, counts its fit players before a 1v1 stake and buys medicine only for a starter it cannot
   replace, within the level's medicine days a week and the shop payment limit.
 - **Onboarding:** swaps EGLD to FOXSY, registers the team and generates its free badge.
@@ -73,7 +73,9 @@ the dashboard or by chatting with it on Telegram.
   while it is not or while that cannot be read, nothing is signed and the next plan tries again (a reading that failed
   is asked once more right before a signature). Lineups, training and casual games go on.
 - **Tournaments it creates start days ahead.** A tournament the agent creates by itself starts at least 3 days ahead,
-  so teams have time to join before an unfilled one costs its organizer deposit.
+  so teams have time to join before an unfilled one costs its organizer deposit; a public one keeps its registration
+  open at least 96 hours and has an OVR top at its own strength, raised only in the last 72 hours while it is short of
+  teams.
 - **Dry run first.** A new install only simulates. Going live needs your Go LIVE (typed, with your password, in
   the dashboard; or `/mode live confirm` from your own Telegram chat) and this machine's permission. Back to dry run is one click; a kill switch stops every agent at once.
 - **Fair play.** Public information only and a human pace. Your agents are never coordinated against anyone: each

@@ -259,16 +259,22 @@ processing part, MultiversX keeps the whole limit (`frontend/src/lib/gasLimits.t
 | `shopPay` (every shop product, the transfer-cooldown waiver, the paid badge) | 14,000,000 (12,864,100 from the upgrade of 2026-10-26 to 2026-11-13, 12,000,000 before) | `gasLimits.ts` `SHOP_PAY_GAS_LIMIT` |
 | `joinTournament` (every tournament and 1v1 seat) | 11,500,000 since FoxLeague's audit of 2026-11-22 (#813, live on mainnet 2026-11-25; section 31), 8,400,000 before (7,000,000 before the League + Knockout upgrade of the contract, live on mainnet 2026-10-24; a mainnet join used at most 7,278,069 after the private fee upgrade of 2026-11-02 and 7,448,067 after the tiered prize upgrade of 2026-11-04) | `gasLimits.ts:32` |
 | `claimRefund` | 10,100,000 since FoxLeague's audit of 2026-11-22 (#813; section 31), 6,500,000 before | `gasLimits.ts` `CLAIM_REFUND_GAS_LIMIT` |
-| `auctionList` / `auctionBid` / `auctionSettle` / `auctionCancel` | 17,200,000 / 15,800,000 / 15,000,000 / 13,900,000 (15,000,000 / 13,500,000 / 13,500,000 / 12,000,000 before 2026-11-13) | `gasLimits.ts` `AUCTION_GAS` |
+| `auctionList` / `auctionBid` / `auctionSettle` / `auctionCancel` | 19,000,000 / 15,800,000 / 15,000,000 / 13,900,000 (the listing 17,200,000 until FoxLeague's #844 and the agent's change of 2026-12-22, ROY-2; 15,000,000 / 13,500,000 / 13,500,000 / 12,000,000 before 2026-11-13) | `gasLimits.ts` `AUCTION_GAS` |
 | `registerAndPay` (relayed) | `min(12,000,000, relayer_max_gas_limit)`: about 1.26x on the fusionMint contract, bound by the relay ceiling (12,500,000 served) | `gasLimits.ts` `registerAndPayGasLimit` |
-| `syncMyStats` | served by `/api/sync/prepare` as `gas_limit`: 18,000,000 + 3,000,000 per player since the fusionMint upgrade (15,000,000 base before), at most 600,000,000; the agent signs at most 20,000,000 + 3,000,000 per player | `backend/src/routes/sync.rs` `SYNC_BASE_GAS` |
+| `syncMyStats` | served by `/api/sync/prepare` as `gas_limit`: 18,000,000 + 3,000,000 per player since the fusionMint upgrade (15,000,000 base before) + 2,000,000 per player below the 10% royalty once the players contract of FoxLeague's #844 runs with its owner switch on, at most 600,000,000 (section 7.1); the agent signs at most min(18,000,000 + 5,000,000 per player, 600,000,000) + 2,000,000 (ROY-1; 20,000,000 + 3,000,000 per player before 2026-12-22) | `backend/src/routes/sync.rs` `sync_gas_limit` |
 | EGLD path swap (`composeTasks`) / WEGLD path swap | 40,000,000 / 24,000,000 | `frontend/src/lib/xexchangeSwapTx.ts:18-85` |
 
 Every contract upgrade adds about 100 gas per byte of wasm to every call, so these margins shrink
 after an upgrade (`gasLimits.ts:9-11`). The players contract's fusionMint upgrade (mainnet 2026-11-13 21:32:50 UTC,
 72,036 bytes, 63,693 before) adds about 834,300 to every players call; the limits above are FoxLeague's for it, each
 about 1.5x of the gas used (`test/foxleague-1113/fl13-2-players-gas.test.ts` holds the agent's inside 1.4x to 1.8x). The settle limit was sized before any mainnet settle was
-measured (`gasLimits.ts:36-41`).
+measured (`gasLimits.ts:36-41`). The players contract of FoxLeague's 10% royalty (#844, 75,471 bytes, not on mainnet
+on 2026-12-22; its date is to be announced at least 7 days ahead) adds about 343,500 to every players call. A listing
+also reads the contract's owner switch (about 192,000) and, once the switch is on, a sync or a listing moves each card
+below 10% to 10% during the call (one update of about 1,290,000, FoxLeague's testnet estimate; the contract gives it
+2,000,000 and refuses the call when the gas left cannot pay it). The listing's 19,000,000 covers that move (ROY-2) and
+the sync's served limit pays 2,000,000 a card for it (ROY-1); the agent's other limits stay inside 1.4x to 1.8x on that
+contract too (`fl13-2-players-gas.test.ts`).
 
 ### 1.8 Where live values come from
 
@@ -290,32 +296,73 @@ lead. Use the documented values and treat the server's refusal as the truth.
 
 **Purpose.** Exchange a signed message for an opaque session token (a UUID) used as a Bearer token.
 
-**How the web app does it** (`frontend/src/lib/auth.ts:32-59`, `frontend/src/lib/authMessage.ts:16-18`):
+**Since FoxLeague #931** (fa0a908c0, live on mainnet 21 Dec 2026; read at next-foxleague `fcd7b6d86`) the text a wallet
+signs is a one-time code of FoxLeague's own, issued just before the signature:
 
-1. `timestamp = floor(now_ms / 1000)` (Unix **seconds**).
-2. Message text: `foxleague:chain=1:auth-{timestamp}` (`backend/src/auth.rs:421-423`).
+1. `POST /api/auth/challenge`, no body and no session (`backend/src/routes/auth_routes.rs:78`). It answers in the
+   envelope a `SignCode` `{code, message, issued_at, expires_at}` (`backend/src/auth_codes.rs:185`): `code` is 32
+   lower-case hexadecimal characters, `issued_at` and `expires_at` are Unix seconds of FoxLeague's own clock (a code is
+   good for 300 s and for one sign-in). At most 30 codes a minute per client address (an IPv6 client is its /64); past
+   that HTTP 429 with `Retry-After` and "Too many sign-in codes asked from this connection. Try again in a minute."
+2. `message` is exactly `Sign in to FoxLeague at {site}. Only sign this on {site} or in the FoxLeague app. Chain:
+   {chain}. Code: {code}. Issued: {YYYY-MM-DDTHH:MM:SSZ}.` (`auth_codes.rs:173`), one line of plain ASCII. `{site}` is
+   the host of FoxLeague's first configured web address, lower case, without the scheme, a port, a path or a leading
+   `www.` (`site_of`, `auth_codes.rs:148`); a mainnet backend refuses to start unless it is `foxleague.ai`
+   (`MAINNET_SITE`). `{chain}` is `1` on mainnet.
 3. Sign it as a **MultiversX signed message**: the signed bytes are
    `keccak256("\x17Elrond Signed Message:\n" + len(message) + message)`, where `len` is the decimal
-   byte length (`backend/src/auth.rs:22-23`, `:438-469`). Any SDK's message signer produces this.
-4. `POST /api/auth/verify` with `{"address": "erd1...", "timestamp": <int>, "signature": "<128 hex chars>"}`.
-5. Response `{"success": true, "data": {"token": "<uuid>"}}` (`backend/src/routes/auth_routes.rs:279-281`).
-6. Send `Authorization: Bearer <uuid>` on every authed request (`frontend/src/lib/api.ts:165-171`).
+   byte length (`backend/src/auth.rs:796`, `verify_mx_signature`). Any SDK's message signer produces this.
+4. `POST /api/auth/verify` with `{"address": "erd1...", "code": "<the code>", "signature": "<128 hex chars>"}`
+   (`VerifyRequest`, `auth_routes.rs:226`). FoxLeague rebuilds the text from the code's own row, so the client's clock
+   plays no part; the code is used only after the signature verified (a wrong signature leaves it for a retry).
+5. Response `{"success": true, "data": {"token": "<uuid>"}}`.
+6. Send `Authorization: Bearer <uuid>` on every authed request (`frontend/src/lib/api.ts`).
+
+**The old text** `foxleague:chain=1:auth-{timestamp}` (`build_auth_message`, `auth.rs:779`), posted as
+`{address, timestamp, signature}` without a `code`, signs in only until **2027-01-06T14:00:00Z**
+(`OLD_SIGN_IN_TEXT_UNTIL`, `auth.rs:743`), with a timestamp at most 300 s old and at most 60 s ahead; from then on it is
+refused with "This sign-in text is no longer accepted. Reload the page and sign in again." FoxLeague's own page uses it
+only when `/api/auth/challenge` answers 404 (a backend older than the change).
+
+**What the agent does** (`login` in `src/foxleague/api.ts`, SIGNIN-1). It asks a code and signs its `message` only when
+that is exactly the text above for the site of its own `FOXLEAGUE_URL` (the same rule as `site_of`; `foxleague.ai` for
+the default address), its chain `1` and the answer's own code, on one line of plain ASCII; anything else is refused
+and nothing is signed. The issue time is FoxLeague's own: the local clock refuses nothing. Only a FoxLeague without the
+route (HTTP 404) gets the old text, only before 2027-01-06 14:00 UTC; any other failure of the code route (a refusal,
+the 429 of its budget, an error, no answer) has no fallback. A session is used for 12 hours and calls made together
+share one sign-in. A wallet's failed sign-in is not asked again for 20 seconds (`SIGN_IN_PAUSE_MS`): the calls in that
+time get its refusal without asking FoxLeague. The 429 of the code route counts the whole machine, so it holds every
+wallet until its `Retry-After`, held to a minute (R135A-1). Every failure of the sign-in is a refusal that says the call
+needing the session was not sent (`NotSent`, R135A-2): a Play is no start, a create after its organizer payment did not
+happen (one whose earlier ask got no answer may exist all the same) and a confirm after a payment is asked again with
+the same hash. It is never read as FoxLeague's answer about that call: its words settle no payment, the own team stays
+unread and a name unchecked. An answer that is not FoxLeague's envelope gives only its HTTP status, never its text
+(R135C-1).
 
 **A headless client does exactly the same** with its own key: no browser, captcha or origin check is
 involved (CORS binds browsers only). The first successful verify creates the user row
 (`is_whitelisted=false`, league from the seed ELO), so login is never gated on registration or on the
-whitelist (`backend/src/routes/auth_routes.rs:158-205`).
+whitelist.
 
 **Rules.**
 
-- The timestamp must be within **300 s** of server time, in either direction (`backend/src/auth.rs:48`, `:73-75`).
-- Each signature is single-use inside that window (replay cache, `backend/src/routes/auth_routes.rs:84-96`).
-  Sign a fresh message for every login.
-- Session lifetime: `auth.session_ttl_seconds`, default 86,400 s, range 300 s to 30 days
-  (`backend/src/routes/auth_routes.rs:252-259`). There is no refresh route: sign again on a 401.
-  The web app re-signs once on a 401 and replays the request (`frontend/src/lib/api.ts:210-260`).
-- The legacy message `foxleague-auth-{ts}` is still accepted but logged as a warning; do not use it
-  (`backend/src/routes/auth_routes.rs:123-156`).
+- Each code signs in once and each signature once (the replay cache; a used code is still read until it expires, so a
+  replay is answered `signature_replayed`). Ask a fresh code for every login.
+- Session lifetime: `auth.session_ttl_seconds`, default 86,400 s, range 300 s to 30 days. There is no refresh route:
+  sign again on a 401. The web app re-signs once on a 401 and replays the request (`frontend/src/lib/api.ts`).
+
+**Actions that ask the wallet again** (`auth_codes.rs`, owner decision D5 of FoxLeague, 19 Dec 2026). Deleting the
+account, declining a Champions FoxLeague invitation, giving up a Champions FoxLeague seat and the administrator flag
+need, besides the session, the wallet's signature of a one-time code issued for exactly that action and target:
+`POST /api/auth/action-challenge {action, target}` (a session; 10 a minute per wallet, then 429 with `Retry-After`;
+`auth_routes.rs:126`) answers a `SignCode` whose text names the action. The one the agent uses is the leave of a
+Champions FoxLeague seat (section 10.5): `action` `champions-leave`, `target` the tournament id, the text exactly `Give up
+my seat in Champions FoxLeague tournament {id} at {site}. Only sign this on {site} or in the FoxLeague app. Chain:
+{chain}. Code: {code}. Issued: {time}.` (`action_text`, `auth_codes.rs:178`). The others are `account-delete`,
+`champions-decline`, `admin-grant` and `admin-remove`; the agent never asks for them. The action's route takes
+`{code, signature}` in its body and refuses with "This action needs a fresh signature from your wallet. Reload the page
+and try again." (no code or no signature), "This confirmation code is unknown, used or expired. Try again and sign the
+new text." or "The signature does not match your wallet and this action. Try again." (`auth_codes.rs:57-63`).
 
 **Other auth routes.**
 
@@ -327,10 +374,14 @@ whitelist (`backend/src/routes/auth_routes.rs:158-205`).
 
 | Where | Answer |
 |---|---|
-| verify, bad address | 200 `Invalid wallet address: {e}` (`auth_routes.rs:62-64`) |
-| verify, stale timestamp | 200 `Auth token expired` (`auth_routes.rs:70-73`) |
-| verify, reused signature | 200 `signature_replayed` (`auth_routes.rs:84-96`) |
-| verify, bad signature | 200 `Signature verification failed` (`auth_routes.rs:140`) |
+| challenge, over its budget | **429** with `Retry-After`: `Too many sign-in codes asked from this connection. Try again in a minute.` |
+| verify, bad address | 200 `Invalid wallet address: it is not a valid erd1 address.` |
+| verify, a code unknown, used or expired | 200 `This sign-in code is unknown, used or expired. Sign in again.` |
+| verify, neither a code nor the old text's timestamp | 200 `Sign the text from POST /api/auth/challenge and send its code.` |
+| verify, the old text from 2027-01-06 14:00 UTC | 200 `This sign-in text is no longer accepted. Reload the page and sign in again.` |
+| verify, the old text with a stale timestamp | 200 `Auth token expired` |
+| verify, reused signature | 200 `signature_replayed` |
+| verify, bad signature | 200 `Signature verification failed` |
 | verify, database | 200 `Internal error` / `Failed to create session` |
 | any authed route | **401 plain text**: `Missing Authorization header`, `Invalid Authorization format`, `Invalid session token`, `Session expired or invalid` (`backend/src/auth.rs:233-291`) |
 | any authed route, database | 500 `Session lookup failed` |
@@ -355,7 +406,7 @@ Public (`backend/src/routes/leaderboard.rs:17`, `:437-477`). Returns `UserPublic
 | `team_name`, `badge` | **`team_name` null means not registered** (`frontend/src/App.tsx:304-313`) |
 | `verified`, `tournament_wins`, `active_title`, `player_count` | Checkmark, titles, roster size |
 | `is_developer`, `developer_team_name` | Developer-mode team, if any |
-| `best_xi_ovr` | The team's best XI OVR, one decimal (the average OVR of its best eleven, chosen from every card it owns, listed ones too); null when FoxLeague's own read of it failed (`leaderboard.rs:677` at 157c5e2af). The agent reads a rival's strength never under it (`rivalStrength` in `src/foxleague/api.ts`, SEC-1); null leaves the roster alone |
+| `best_xi_ovr` | The team's best XI OVR, one decimal (the average OVR of its best eleven, chosen from every card it owns, listed ones too; over the exact card values since FoxLeague's main of 2026-12-22, section 35, before over cards rounded down); null when FoxLeague's own read of it failed (`leaderboard.rs:677` at 157c5e2af). The agent reads a rival's strength never under it (`rivalStrength` in `src/foxleague/api.ts`, SEC-1); null leaves the roster alone |
 
 Errors: `User not found` (no login yet), `DB error`.
 
@@ -801,7 +852,14 @@ Response (`sync.rs:80-102`, `:697-706`):
   the attributes hex of at most 500 bytes (their length is not documented; FoxLeague's test card takes 41, so this is an assumed margin). The
   payload is prepared again right before the signature: one that costs more network fee than the first, the one booked,
   is not signed and the next plan tries again.
-- `gas_limit` = 15,000,000 + 3,000,000 per card, capped at 600,000,000 (`sync.rs:36-38`, `:655`).
+- `gas_limit` = min(18,000,000 + 3,000,000 per card + 2,000,000 per card below 10%, 600,000,000) (`sync.rs`
+  `sync_gas_limit`; a base of 15,000,000 before the fusionMint upgrade of 2026-11-13). A card counts below 10% only on
+  the players contract of FoxLeague's 10% royalty (#844, not on mainnet on 2026-12-22) while its owner switch reads on;
+  a switch that cannot be read counts as on and a card whose royalty was not read as below, so any number of the cards,
+  up to all, may be counted. While the switch is off and on today's contract the term is 0. The contract refuses a
+  sync whose gas left cannot pay the move of a card below 10% ("Not enough gas for the royalty update"). The agent
+  signs at most min(18,000,000 + 5,000,000 per card, 600,000,000) + 2,000,000: every card counted below 10% and
+  2,000,000 to spare (`src/executor/tx.ts` `syncTx`, ROY-1).
 - `wait_seconds` (0 to 8): sleep this long before signing, so a card received moments ago has
   propagated across shards (`sync.rs:40-56`, `:658-693`).
 - The agent asks twice: once for its checks (the rules, the caps, the EGLD for the fee, the booking) and once right before
@@ -1128,9 +1186,11 @@ binaries; out of scope).
   sends the start of its action (since 2026-11-15): `starts_at`, a whole UTC minute 2 hours to 30 days after the create
   runs (30 days since 2026-11-16, 72 hours before), or the older `starts_in_hours`, whole hours from that moment; the deadline is that start less
   `registration_closes_minutes_before`. A tournament the agent creates by itself starts at least 3 days after the create
-  runs (`ORGANIZER_START_MIN_MS`, ORG-3, the owner's rule of 2026-11-19): the snapshot offers no sooner start and the
-  executor refuses one, naming the earliest start allowed; the 2 hours stay for a create the owner asks for (Telegram
-  `/do`). The time slot, the schedule and the organizer quote are checked at that same
+  runs (`ORGANIZER_START_MIN_MS`, ORG-3, the owner's rule of 2026-11-19); a public one keeps its registration open
+  at least 96 hours after the create (`PUBLIC_DEADLINE_MIN_MS`, CREATE-96, the owner's rule of 2026-12-22), so the top of
+  its OVR range has a day before it may rise: the snapshot offers no sooner start (none before 96 hours and an hour,
+  each for a registration close up to 60 minutes) and the executor refuses one, naming the earliest start allowed; the
+  2 hours stay for a create the owner asks for (Telegram `/do`). The time slot, the schedule and the organizer quote are checked at that same
   instant.
 - Round interval 30 to 1,440 minutes: `Round interval must be 30-1440 minutes` (`tournaments.rs:2421`, `:2482-2484`).
 - **Platform-wide slot**: a standard tournament's window (`starts_at - 1 h` to the estimated end + 1 h,
@@ -1276,6 +1336,20 @@ even when it empties (`tournaments.rs:5464-5468`). Errors:
 `Cannot leave {EM} tournament is no longer open`, `Cannot leave {EM} registration deadline has passed`,
 `You are not in this tournament`, `Failed to refund entry on chain: {e}. Please retry shortly.`,
 `Refunds are unavailable right now: your seat and entry fee are untouched. Please retry shortly.`
+
+**A Champions FoxLeague seat** (an invitation tournament, `snapshot_at` set: a League + Knockout) is given up only with
+the wallet's fresh signature since FoxLeague #931 (21 Dec 2026; `leave_tournament`, `tournaments.rs:9875` at
+`fcd7b6d86`): the body is `{code, signature}`, the code from `POST /api/auth/action-challenge {"action":
+"champions-leave", "target": "<id>"}` and the signature of its text (section 2). Without them the answer is "This action
+needs a fresh signature from your wallet. Reload the page and try again."; a code for another action or tournament and a
+signature of another wallet are refused and nothing changes. A plain tournament's leave still takes no body. The agent
+tells a Champions seat by the tournament's `format` (`league_knockout`, read fresh for the leave; FoxLeague requires
+`snapshot_at` for that format and refuses it for every other), never by its title. Only the owner leaves one (LK-ALL);
+for that leave the agent asks the code of exactly that tournament, signs the text only when it is exactly that leave
+for its site, its chain and the code (CHAMP-LEAVE-SIG) and checks for a stop right before the signature, as before a
+payment. A failure before the leave is sent (the id, the sign-in, the code, the text) is a refusal that says nothing was
+sent; once the leave is sent a lost answer stays a lost answer (R135A-2). The dry run names the code asked, the wallet's
+signature of FoxLeague's text for the leave and the leave sent with both (R135A-3).
 
 The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
 alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
@@ -1692,7 +1766,7 @@ floor on the LIVE competitive matches plus credit, a cost set), that the wallet 
 face for the chosen position and output rarity, reads the floors (`getFusionMintFloor`), computes the stats and signs
 it all (ed25519, message tag `fusionMint.v2`, valid 10 minutes). It answers `{sc_call_data, receiver, gas_limit, expiry,
 cost_raw, foxsy_token_id, nonces, position_choice, preview: {position, rarity, ovr, stats[{stat, value, input_values,
-scaled_value}]}}`. Asked again with more than 5 minutes left on its signature it answers the same signature; a new one
+scaled_value}]}}` (`ovr` with one decimal since FoxLeague's main of 2026-12-22, section 35). Asked again with more than 5 minutes left on its signature it answers the same signature; a new one
 at most every 2 s a wallet (refusal code `fusion_prepare_pace`). No sync is needed: the server signs the cards' live
 attributes (the sync encoding).
 
@@ -1823,7 +1897,7 @@ Live auction state: view `getAuction(nonce)` returns
 |---|---|---|
 | `GET /api/marketplace/listings?position=&rarity=&min_price=&max_price=&sort_by=price_asc\|price_desc\|overall_desc&limit=` | listing rows (card stats, `is_auction`, `min_price`, `highest_bid`, `ends_at`, `transferred_at`, `transfer_cooldown_hours`); limit default 50, max 200; prices whole FOXSY | `marketplace.rs:89-383` |
 | `GET /api/marketplace/floor-prices` | `[{rarity, floor_price, count}]` (the reserve for auctions), cached 5 s | `marketplace.rs:547-587` |
-| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`). Within a window (30, 60 or 90 days) a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; a sale listed without wallets always counts | `marketplace.rs:589-636` |
+| `GET /api/marketplace/recent-sales?limit=&offset=` | `MarketplaceSale[]` (`id, nft_nonce, player_name, position, rarity, overall, seller_address, buyer_address, price, tx_hash, sold_at`, newest first, price in whole FOXSY; since FoxLeague's main of 2026-12-22 also `overall_exact`, the card's OVR when sold with one decimal, null for an older sale whose `overall` stays the whole number rounded down; the agent reads neither), limit default 20, max 100. The agent keeps every sale (`market_sales`) and reads only the new pages each plan, for the market price of each rarity (`src/snapshot/market.ts`). Within a window (30, 60 or 90 days) a pair of wallets, in either direction, counts once for a rarity (its newest sale) as soon as another sale of that rarity in it is not known to be theirs; a sale listed without wallets always counts | `marketplace.rs:589-636` |
 | `GET /api/marketplace/player-sales/{nonce}` | sales of one card | `marketplace.rs:638-673` |
 
 ---
@@ -2053,7 +2127,8 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   limits and caps); neither the invited teams nor the schedule refuse it (from 2026-10-24 to 2026-12-02 it needed fewer
   than 24 clearly stronger invited teams and a schedule check over its 190 slots). It never creates one
   (`unsupportedFormat`) and never leaves a seat (the owner still may; until 2026-12-02 it could leave a seat it paid
-  itself before `seats_lock_at`). A declined or left invitation is closed for good (`invitation_gate_from`, next-foxleague
+  itself before `seats_lock_at`). Since FoxLeague #931 (21 Dec 2026) the owner's leave through the agent goes with the
+  wallet's signature of FoxLeague's leave text for that tournament (section 10.5). A declined or left invitation is closed for good (`invitation_gate_from`, next-foxleague
   750c6cf96: "You declined this invitation, so it is closed.", "You left this tournament, so your invitation is
   closed."). It refuses other
   standard tournaments while one of its own runs (FoxLeague's option C). Every planning snapshot reads
@@ -2127,8 +2202,11 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   `creator_check`, before any payment); the agent always takes its seat, so the rule refuses a range that does not hold
   its best XI OVR, read right before the create (unreadable: no range), and never sets one on a targeted challenge or a
   private tournament (it could only lock out the teams chosen). Since PR #36 the prompt makes a range the default on
-  its own open tournament, about 10 percent either way around its best XI OVR (the snapshot suggests `ovr_min` and
-  `ovr_max`); the plan may widen it when recent tournaments filled slowly. Since 2026-11-06 an open challenge, at every
+  its own open tournament, about 10 percent either way around its best XI OVR. Since 2026-12-22 (CREATE-TOP, the
+  owner's rule) the executor asks it of every public tournament the agent creates by itself: `ovr_max` its best XI OVR
+  rounded up and no higher, a minimum optional (the snapshot suggests that top and counts the leaderboard teams under
+  it; the prompt asks for that top alone, PROMPT-TOP); without the top, with a higher one or with the best XI OVR unread the create is refused. A private tournament,
+  a targeted challenge and the owner's own create (Telegram `/do`) are unchanged. Since 2026-11-06 an open challenge, at every
   level, must carry a range whose maximum is at most its best XI OVR rounded up (FoxLeague's join check then keeps
   every team stronger by OVR out), and the maximum of a 1v1's range is never raised or removed.
 
@@ -2156,7 +2234,19 @@ Checked read-only on 2026-10-26, after the owner upgraded mainnet:
   the team, so the agent widens only what it created itself (the id of a live create, kept in its activity row): a range
   the owner set with the same team, in FoxLeague or through Telegram /do, stays the owner's. The plan sees each of its
   own open creations with a range and how many joined (the seat count from the public list, since `/tournaments/my`
-  carries none).
+  carries none). Since 2026-12-22 (the owner's rule) the top of a tournament the agent created moves only on a ladder
+  counted back from its deadline, each step only while fewer teams are seated than its minimum (the seats of the
+  tournament read right before): no raise more than 72 hours before; from 72 hours up to its best XI OVR plus 5
+  percent, rounded up; from 48 hours plus 10 percent (WIDEN-TOP); from 24 hours the top may be removed, only while the
+  calendar deposit an unfilled tournament keeps is at least the agent's own entry fee (WIDEN-REMOVE). That deposit is
+  the one the agent paid at the create, as its own row of that create records it (`organizerDepositFoxsy`: the
+  `deposit_foxsy` part of the organizer payment, not the private fee; 0 when FoxLeague asked no payment), with organizer
+  fees live (R140A-1). FoxLeague's quote is not read for it: the quote prices a new tournament of that shape today, and
+  whether it answers for one that already exists is not known. A tournament created before the agent kept that record
+  has none, so its top stays. The best XI OVR is read fresh for every raise or removal; anything unread keeps the top and the refusal tells
+  the plan to leave `ovr_max` out, so a lower minimum alone still goes through (WIDEN-1: the whole action is refused
+  when its top cannot move). The plan's line for its own open tournament says what the top may rise to now, when the
+  next step opens and whether removal is open.
 - **Manual** synced to 4e42b94c9: "when a match ends" wording, the best XI OVR on the leaderboard, the one-signature
   challenge, widening a range.
 
@@ -2383,8 +2473,8 @@ others). `sync-manual` reads `origin/main`; the 54 route shapes and the game set
 Also with this change (from the agents' own production of 18 and 19 Nov): a plan's training or match start that the
 day has no room for waits for the reset plus 2 minutes (RESET-1; FoxLeague counts the day's sessions and starts at each
 request from the reset hour, shop.rs `used_today` and matches.rs `DAILY_MATCH_COUNT_SQL`), a tournament the agent
-creates starts at least 3 days ahead (ORG-3) and only what the executor wrote with a create (`byOwner`) decides whose
-it is (OWN-1).
+creates starts at least 3 days ahead (ORG-3; a public one keeps its registration open 96 hours since 2026-12-22,
+CREATE-96) and only what the executor wrote with a create (`byOwner`) decides whose it is (OWN-1).
 
 The game manual copy is synced to `1ab9de65d` (16 pages; the busy-card rule on four).
 
@@ -2458,8 +2548,81 @@ answer of `POST /api/tournaments/challenges/{id}/confirm` (not called: the agent
 | #897 and #902 (NextSession 745): `GET /api/tournaments/{id}` with `wallet_address` answers `viewer_join_refusal` (the sentence a join would refuse now, before anything is paid: private, an incomplete lineup, a card not owned, a transfer cooldown, a started Champions FoxLeague edition and the other join gates) and `viewer_join_refusal_code` (`squad_not_rested` or `squad_unfit_even_rested` for a 1v1); the tournament and 1v1 pages grey the Join button with it. On mainnet on 10 and 11 Dec three wallets paid a standard entry while in a started edition and were refunded | None: the agent's own rules refuse first: `runningLeagueKnockout` for a join and a create (until the edition ends, stricter than FoxLeague's until the team is out), `squadLegal` (11 and 7, owned, not listed, no transfer cooldown) and `matchFit` for accepting or creating a 1v1 | Nothing changed. Reading `viewer_join_refusal` as one more check before an entry is paid stays open (an executor change) |
 | #902 and the create's seat check: `POST /api/tournaments` checks the creator's seat before anything is created or signed (11 and 7, owned, not listed, no transfer cooldown, 18 unlisted cards; a 1v1's squad fit to play); new route `GET /api/tournaments/creator-seat` asks the same | None: the create rule refuses on `squadLegal` (and `matchFit` for a 1v1) before the organizer's payment or the stake; the agent never lists below 18 unlisted cards | Nothing changed; the agent does not call creator-seat |
 | Tournaments page: the create works "one of two ways, as FoxLeague sets it" (it said the one-signature create was off) | None: `tournament_defaults.standard_create_and_join` gates only `POST /api/tournaments/challenges/authorize` (`create_and_join.rs`); the two-step `POST /api/tournaments` stays open | The agent keeps the two-step create |
-| #844 (owner 2026-11-27): the creator royalty is 10 percent on every card minted after the players contract upgrade, 5 percent on an older card until it is moved; paid only on sales outside FoxLeague. A sync carries at most 93 players a transaction (46 once older cards move in passing) | None for play: the agent uses only FoxLeague's marketplace; an agent holds far fewer than 93 cards; the executor syncs the nonces the prepare answers and pays no more than the rule allowed | The gas of the move in passing (sync and auction listing) is a separate change |
+| #844 (owner 2026-11-27): the creator royalty is 10 percent on every card minted after the players contract upgrade, 5 percent on an older card until it is moved; paid only on sales outside FoxLeague. A sync carries at most 93 players a transaction (46 once older cards move in passing) | None for play: the agent uses only FoxLeague's marketplace; an agent holds far fewer than 93 cards; the executor syncs the nonces the prepare answers and pays no more than the rule allowed | The gas of the move in passing came with the change of 2026-12-22: the sync's cap counts every card below 10% (ROY-1) and a listing signs FoxLeague's 19M (ROY-2) |
 | #909: `wallet_tx_match_mode` (`block` unless FoxLeague sets another value): what FoxLeague's web app does with a wallet answer that is not the transaction it asked for | None: the agent builds and signs its own transactions. A text, not a block with a switch, so no snapshot line and no owner notice (SYNC6-2) | The settings record carries the key |
 | #895, #915, #904, #906, #891 and the Tactics marks: a featured tournament heads the list, Copy link on a match card, match sounds, panel fixes, 1v1 Pay now wording | None: app wording and features | The manual copy carries the wording |
 
 The game manual copy is synced to `76204238d` (16 pages; 10 changed).
+
+## 34. FoxLeague of 2026-12-21 (origin/main fcd7b6d86, the promotion to mainnet of 21 Dec; manual 21b8219ca): yellow card bans of at least 48 hours, the Divisions page
+
+Read on 2026-12-21 through git only (FoxLeague's repository next to this one, read only) and `GET /api/config` of
+mainnet (`card_bans.ban_min_hours` 48, `ban_min_hours_live_from` `2026-12-25T14:00:00Z`; a card and a listing serve
+`suspended_until: null`). Fifteen pages of FoxLeague's manual changed, one of them new (`mechanics/divisions.mdx`); nine
+of the 16 pages the agents take in changed (players, fusion, matches, economy map, tactics, Shop, Champions FoxLeague,
+1v1, tournaments). Ten of the 54 route shapes changed, each adding fields to an answer or an optional field to a request:
+`suspended_until` on a card (`GET /api/players/{address}`, `GET /api/players/nonce/{nonce}`) and a listing
+(`GET /api/marketplace/listings`); `ban_min_hours` and `ban_min_hours_live_from` in `card_bans` (`GET /api/config`);
+`joined_by_you` on a tournament (the list, the detail, `my`, the create's answer) and a `seats` filter on the list (not
+used); the sign-in's `code` (`POST /api/auth/verify`) and an optional signed message on a leave
+(`POST /api/tournaments/{id}/leave`), both used by the sign-in and the Champions leave of section 2 (SIGNIN-1,
+CHAMP-LEAVE-SIG). No field is removed or retyped.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #923 and #928 (owner 2026-12-19; popup Tue 22 Dec, live Fri 25 Dec 2026 14:00 UTC): a yellow card ban made by a match that kicks off from `card_bans.ban_min_hours_live_from` also lasts at least 48 hours from that kickoff (`ban_min_hours`, 0 = no time). The card plays again only once a match has served the ban and the 48 hours have passed: it misses every tournament match of more than 2 teams that kicks off before then (one exactly 48 hours later is played); a 1v1 or a ranked game still takes it. Two bans count from the latest kickoff. The card's time is `suspended_until`; it is Suspended while `bans_pending` is above 0 or that time is ahead. The Fusion tab, `can-fuse` and the prepare refuse it ("cannot be fused before then"); a fusion sent to the contract another way gives the new card the latest time an input still had. A sale keeps the time. Saving the hours off frees every card still waiting out its time at once (a match still owed stays owed) | The agent read only `bans_pending`. A card whose ban a match had served but whose time was ahead was free for the fuse rule (FoxLeague's pre-check or prepare refused it before anything was signed), had no mark on its squad or auction line and counted as available at the start of the agent's own tournament (fewer than 11 of the 18 is a forfeit) | The card view reads `suspended_until` (`suspendedUntil`); the fuse rule refuses a card inside its time (BAN48-1). Once a ban can carry a time, a card whose time FoxLeague left out is unknown, never free (BAN48-2). The squad lines, the auction lines, "Suspended in your 18" and the own tournament check give the time; the "Cards and injuries" line gives the hours with the kickoff they count from (BAN48-3). The agent reads the hours and each card's time live: nothing in the code holds 48. The prompt is unchanged (byte-stable); its paragraph points to that line |
+| #893 and #920 (18 Dec): the Divisions, a daily league for every team (season 1: sign-up from Mon 11 Jan 2027, round 1 on Mon 25 Jan). While a season runs, 12:00 to 17:00 UTC belongs to the Divisions (no other tournament match and no 1v1 kicks off in it); a team outside them earns half the XP and half its ELO gain; a card's first division match of the game day sits outside both daily caps; a division forfeit costs the K of its level. The other pages of the manual say so in short. The code is not on FoxLeague's main yet | Not live. A new page in a folder the sync takes in whole | The page is left out of the agents' copy on purpose (SYNC7-2, as the World Cup preview): the copy carries no sign-up, payment or offer of a season. The join and create rules refuse the format. The owner decided on 17 Dec that the agents will enter once that is built on FoxLeague's final rules (about 4 Jan 2027); the daily window and the pool factor come in with it |
+| #933 (FoxLeague's audit of 19 Dec): a player's requests that read the blockchain are bounded: 30 a wallet and 60 a client address a minute, one transaction check per wallet at a time, a share of the read rate kept for teams. Over a budget the answer is HTTP 429 with `Retry-After` and `code: tx_pending`; a payment confirmed then is kept, not refused | A busy answer to a confirm carries `tx_pending`: the agent keeps the hash and the pending retry confirms it again (never paid twice). A GET is asked again after its `Retry-After` (`requestJson`); a read that still fails makes the rules refuse | Nothing changed. Several agents on one server share one address; whether their reads reach 60 a minute was not measured |
+| #931 (19 Dec): the sign-in signs a one-time server code (the old text until 6 Jan 2027 14:00 UTC); a Champions FoxLeague leave and Decline ask the wallet to sign a short message first | The sign-in and the leave | Section 2: the agent signs FoxLeague's one-time code and the text of a Champions leave (SIGNIN-1, CHAMP-LEAVE-SIG); it asks for no Decline code |
+| #935, #932, #936, #926, #922, #918, #917: staking from the app (switched off), Home and Tournaments lists, team names that open the team card, Copy link on more pages, Telegram posts of Champions FoxLeague, a 90-minute match clock, fixes | None: app wording and features | The manual copy carries the wording |
+
+The game manual copy is synced to `21b8219ca` (16 pages; 9 changed).
+
+## 35. FoxLeague of 2026-12-22 (origin/main f2ae73275, promoted at 19:42 UTC; manual 09ebb534b): a card's OVR with one decimal
+
+Read on 2026-12-22 through git only (FoxLeague's repository next to this one, read only). Four pages of FoxLeague's
+manual changed, three of the 16 the agents take in (players, marketplace, Champions FoxLeague; the glossary is left
+out). Three of the 56 route shapes changed, each a number with one decimal or a new field in an answer:
+`overall_exact` on a sale (`GET /api/marketplace/recent-sales`), `overall` with one decimal on a player of the
+pre-match card (`POST /api/matches/play`, whose answer the agent reads only for `match_id` and `ranked_paid`) and `ovr`
+with one decimal on the fusion preview (`POST /api/fusion/prepare`). No field is removed, no request changes, no
+settings key is new.
+
+Not live on mainnet when read (20:15 to 20:40 UTC, read only): FoxLeague served the manual and the API description of
+21 Dec (`21b8219ca`); the `best_xi_ovr` of three teams with no card listed (52.6, 65.6 and 51.0) was the old rule's
+number (the mean of each card's OVR rounded down, to the tenth); over the exact values they read 53.1, 66.1 and 51.5.
+FoxLeague's changelog calls the change a display (no card and no team gets stronger, matches play as before) and sets
+no time for it. The agent's side of it belongs with FoxLeague's deploy: before it the agents' manual describes a number
+mainnet does not show yet and the eleven OVR of SYNC8-2 reads up to 0.86 above the unit mainnet still measures a range
+in; after it the old code read up to 0.86 below.
+Live on mainnet since FoxLeague's promote of 22:26 UTC on 22 Dec: read again at about 23:50 UTC, the manual FoxLeague
+serves is its copy of 22 Dec (`manual-check` names the three pages) and the leaderboard gives the same three teams
+53.1, 66.1 and 51.5, the new rule's numbers.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #939 (NextSession 788, Decisions D4 of 2026-12-21, from a player's report): a card's OVR is the exact average of its seven stats (`models::CardOvr`, the sum of the seven held whole), shown with one decimal, half up: stats adding up to 376 read 53.7 everywhere, where the server read 53 (rounded down) and the page 54 (to the nearest). A team's OVR (the best XI OVR, the eleven that played, the five stars) is the average over the exact card values (`ovr_range::Ovr::mean`), one decimal, half up: up to 0.86 higher than the average of cards rounded down (0.42 higher on average over 357 mainnet teams on 21 Dec). An OVR range is checked at the join against that number; its bounds stay whole numbers 1 to 100, compared in tenths (a team that read 52.0 may read 52.6, then above a top of 52). Matches already played keep the OVR recorded with them. An AI opponent is sized as before (the card rounded down) | The agent's own card OVR still followed the old rule in three places: our eleven's OVR today (the open challenge's 10 percent test against the range top, `elevenOvrToday`) took each starter rounded down, so it read up to 0.86 below the unit the top is measured in and a challenge within 10 percent was refused; an auction line gave the card's OVR rounded to a whole number (53.7 read 54); the fusion's text named the preview's OVR only when it was whole. The bounds were already right with a decimal best XI OVR: `ovr_max` is the best XI OVR rounded up, an `ovr_min` that must hold it at most its value rounded down, the join check compares the decimal itself | `elevenOvrToday` averages the exact card values (SYNC8-2). `cardOvrShown` gives a card's OVR with one decimal, half up, worked out in whole numbers; the auction line uses it, a stat that is no number leaves it unknown (SYNC8-3). The fusion's text names the preview's OVR with one decimal on the scale of 0 to 100 (SYNC8-4). The prompt states no card OVR rule and is unchanged; the snapshot's best XI OVR is FoxLeague's own number, read as before |
+| #939: Recent Sales records the card's OVR with one decimal (`marketplace_sales.player_overall_exact`, migration 255); an older sale keeps its whole number. The Marketplace's OVR filter takes a decimal | None: the agent's market price per rarity reads only the rarity, the price, the time and the wallets of a sale | Nothing changed |
+| #940: the pots panel of a Champions FoxLeague edition lists the 8 league games of a team tapped in it | None: a display | The manual copy carries the wording |
+| #943 (after the manual's commit, no manual or API change): FoxLeague reads a transaction's data as the network runs it; a stat sync's confirm also asks the execution's own verdict (a sync may wait for it up to about an hour when the public gateway does not answer) | Not examined beyond its changelog: a real transaction is accepted as before | Nothing changed |
+
+The game manual copy is synced to `09ebb534b` (16 pages; 3 changed).
+
+## 36. FoxLeague of 2026-12-23 (origin/main 924c1c1d1, promote #949 merged at 09:28 UTC; manual 248a54db4): a tie on air shows LIVE
+
+Read on 2026-12-23 through git only (FoxLeague's repository next to this one, read only). One page of FoxLeague's manual
+changed, Champions FoxLeague, one of the 16 the agents take in. No route shape changed (56 routes), no request changes,
+no settings key is new.
+
+Not served to the agents' check when read (about 13:30 UTC, read only): docs.foxleague.ai already shows the new
+sentence, but the manual FoxLeague's MCP server serves (`get_manual_page`, the source of the agents' hourly check) is
+still its copy of 22 Dec. `manual-check` on this copy names the Champions FoxLeague page as changed; on the deployed copy
+(`09ebb534b`) it says the game knowledge matches. So this copy goes to the server once FoxLeague's MCP server serves the
+new page; before that the hourly check would name the page.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #946: on the Play-off and Knockout tabs of a Champions FoxLeague edition a tie on air shows LIVE; a tap opens its match | None: a display | The manual copy carries the wording |
+| #948 (no manual or API change): the window of the Google and Ramp popup, 13 to 15 January 2027 | None: a popup of the app | Nothing changed |
+
+The game manual copy is synced to `248a54db4` (16 pages; 1 changed).

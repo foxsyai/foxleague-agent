@@ -64,7 +64,9 @@ If you prefer, the dashboard can also pause the actions whose rules changed unti
 The agent talks only to the services it needs:
 
 - **FoxLeague and the MultiversX network**: what the player app sends too. It reads public data, logs in as your
-  team and sends the transactions it signs. Every hour it also reads the manual pages FoxLeague's public read-only
+  team and sends the transactions it signs. To log in it signs the one-time text FoxLeague gives for that, only after
+  checking that the text names FoxLeague's site, the network and the code FoxLeague just gave. The only other text it
+  signs is FoxLeague's text for giving up a Champions FoxLeague seat, when you leave one through the agent. Every hour it also reads the manual pages FoxLeague's public read-only
   server gives and FoxLeague's API description, to see whether the game's manual or the shape of its routes changed
   since your agents' copy; those requests carry nothing of yours. `AGENT_MANUAL_CHECK=0` in `.env` switches it off.
 - **Anthropic**: what the AI needs to plan and to answer you. That is the snapshot of the game, your strategy, the
@@ -116,6 +118,8 @@ abuse. The agent:
   cannot get otherwise and always carries an OVR range around your team's own best XI OVR, its top at that rating, so
   FoxLeague itself keeps every stronger team out; none while your starters are too tired for
   a fresh team of that rating);
+- creates a public tournament only with an OVR top at your team's own best XI OVR, so no stronger team can join one it
+  pays into; that top rises only in the last 72 hours before registration closes, while too few teams joined;
 - joins a private tournament only when your team is invited (every level may create one);
 - takes no part in FoxLeague's referral programme (Invite Friends): it registers without an invitation, shares or uses
   no invite link and uses no referral credit; your agents never invite one another.

@@ -320,6 +320,20 @@ export const CREATE_START_MAX_MS = 30 * 86_400_000
  * the owner asks for (Telegram /do) keeps FoxLeague's 2 hours.
  */
 export const ORGANIZER_START_MIN_MS = 3 * 86_400_000
+/**
+ * A public tournament the agent creates keeps its registration open at least 96 hours after the create runs (CREATE-96,
+ * the owner's rule of 22 Dec 2026): its deadline, the start less registration_closes_minutes_before, 96 hours ahead or
+ * more, so the top of its OVR range has a day at the create's value before its first step 72 hours before that deadline
+ * (rules.ts, WIDEN-TOP). A private one keeps ORG-3's 3 days to its start; the owner's own create FoxLeague's 2 hours.
+ */
+export const PUBLIC_DEADLINE_MIN_MS = 96 * 3600_000
+/**
+ * The starts the snapshot offers let a public tournament's registration close up to this many minutes before the start
+ * and still stay open 96 hours (CREATE-96): its lines say so; a later close needs a later start.
+ */
+export const OFFERED_REGISTRATION_CLOSE_MINUTES = 60
+/** The soonest start the snapshot offers, from the latest moment the plan's create runs: 96 hours and 60 minutes. */
+export const OFFERED_START_MIN_MS = PUBLIC_DEADLINE_MIN_MS + OFFERED_REGISTRATION_CLOSE_MINUTES * 60_000
 /** The horizon in whole days, as the plan and the refusals name it. */
 export const CREATE_START_MAX_DAYS = CREATE_START_MAX_MS / 86_400_000
 const CREATE_START_MAX_HOURS = CREATE_START_MAX_MS / 3600_000

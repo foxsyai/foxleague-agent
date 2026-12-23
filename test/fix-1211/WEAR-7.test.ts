@@ -48,10 +48,11 @@ const lines = (d: string) => d.split('\n')
 const startLines = (d: string) => lines(d).filter(l => l.startsWith('Your own starts') || /^ {2}(round_robin|groups_knockout) of \d+ \(/.test(l) || /skipped for wear/.test(l))
 const gapsLine = (d: string) => lines(d).find(l => l.startsWith("Free for a new tournament's whole window")) ?? ''
 const starts = (text: string) => [...text.matchAll(/starts_at (\d{4}-\d\d-\d\dT\d\d:\d\dZ)/g)].map(m => m[1]!)
-const create = (at: string) => parseAction({ type: 'create_tournament', title: 'Evening Cup', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 60, starts_at: at })
+// Its top is the fixture's best XI OVR of 20, read at the create (CREATE-TOP, 22 Dec 2026).
+const create = (at: string) => parseAction({ type: 'create_tournament', title: 'Evening Cup', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 60, starts_at: at, ovr_max: 20 })
 
 async function createOn(s: AgentSnapshot, at = minute(Date.now() + 5 * DAY)) {
-  const m = setup()
+  const m = setup({ fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }) } })
   const [r] = await m.exec.run(m.agent(), dryWallet, s, [{ action: create(at), reason: '' }])
   return r!
 }

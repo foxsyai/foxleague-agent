@@ -73,13 +73,15 @@ test('P-O2 the pick depends only on the agent\'s own number and FoxLeague\'s ans
   const sa = ownStart(a)!
   const sb = ownStart(b)!
   assert.notEqual(sa, sb)
-  const create = (at: string) => parseAction({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, starts_at: at })
-  const m = setup()
+  // Its top is the fixture's best XI OVR of 20, read at the create (CREATE-TOP, 22 Dec 2026).
+  const create = (at: string) => parseAction({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, starts_at: at, ovr_max: 20 })
+  const best = { fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }) } }
+  const m = setup(best)
   const [ra] = await m.exec.run(m.agent(), dryWallet, a, [{ action: create(sa), reason: '' }])
   assert.equal(ra!.status, 'dry_run', ra!.summary)
   // Agent 0's tournament is on the calendar now: agent 1's own start still fits.
   b.market.slots = [{ id: 7100, title: 'Evening Trio', ...blockingWindow('round_robin', 3, false, Date.parse(sa)) }]
-  const n = setup()
+  const n = setup(best)
   const [rb] = await n.exec.run(n.agent(), dryWallet, b, [{ action: create(sb), reason: '' }])
   assert.equal(rb!.status, 'dry_run', rb!.summary)
 })

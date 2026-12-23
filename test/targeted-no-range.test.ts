@@ -18,6 +18,7 @@ test('TR-1: the prompt and the snapshot offer an OVR range only for an open chal
   s.auth!.bestXiOvr = 31.4
   const d = renderDigest(s)
   assert.doesNotMatch(d, /for what you create/)
-  assert.match(d, /a range about 10 percent either way for your own open tournament: ovr_min 28, ovr_max 35/)
+  // Since 2026-12-22 (CREATE-TOP) a public tournament the agent creates takes only a top, its best XI OVR rounded up.
+  assert.match(d, /a public tournament you create takes ovr_max 32 \(your best XI OVR rounded up/)
   assert.match(d, /a targeted challenge or a private tournament takes none/)
 })

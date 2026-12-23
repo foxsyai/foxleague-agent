@@ -21,12 +21,14 @@ const ceilMin = (ms: number) => Math.ceil(ms / MIN) * MIN
 const minute = (ms: number) => `${new Date(ms).toISOString().slice(0, 16)}Z`
 const iso = (ms: number) => new Date(ms).toISOString()
 
-const trio = (startsAt: number): Action => parseAction({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, starts_at: minute(startsAt) })
+// Its top is the best XI OVR the executor reads (CREATE-TOP, 22 Dec 2026: a public tournament the agent creates takes one).
+const trio = (startsAt: number): Action => parseAction({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, starts_at: minute(startsAt), ovr_max: 20 })
+const bestXiOvr = async () => ({ best_xi_ovr: 20 })
 
 /** A dry-run create with FoxLeague's calendar answering `availability` (a throw is a failed read). */
 async function create(action: Action, availability: (q: Record<string, unknown>) => Promise<unknown>) {
   const asked: Record<string, unknown>[] = []
-  const m = setup({ fox: { tournamentAvailability: async (q: Record<string, unknown>) => (asked.push(q), availability(q)) } as never })
+  const m = setup({ fox: { bestXiOvr, tournamentAvailability: async (q: Record<string, unknown>) => (asked.push(q), availability(q)) } as never })
   const [r] = await m.exec.run(m.agent(), dryWallet, snapshot(), [{ action, reason: '' }])
   return { r: r!, asked }
 }
@@ -89,6 +91,7 @@ test('ORG-2 live, after a failed read: FoxLeague\'s refusal of a held start is t
   const m = setup({
     chain: { send: async () => (signed++, 'hash1') } as never,
     fox: {
+      bestXiOvr,
       tournamentAvailability: async () => { throw new Error('HTTP 502') },
       createTournament: async () => { throw new ApiRefusal('Time slot is held by a tournament that is being created. Choose a different time.') },
     } as never,

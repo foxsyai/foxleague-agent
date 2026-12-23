@@ -3384,6 +3384,484 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Manual sync to FoxLeague of 23 December: a tie on air shows LIVE (2026-12-23)
+
+FoxLeague's `origin/main` 924c1c1d1 (its promote #949, merged at 09:28 UTC on 23 Dec) carries its manual at
+`248a54db4`. Its #946 adds one sentence to the Champions FoxLeague page: on the Play-off and Knockout tabs a tie on air
+shows LIVE and a tap opens its match. A display, no rule. No route shape and no settings key changed. FoxLeague's
+repository next to this one was read through git only (read only). Read at about 13:30 UTC: docs.foxleague.ai shows the
+sentence, the manual FoxLeague's MCP server serves to the agents' hourly check does not yet. Details in
+`docs/FOXLEAGUE-INTEGRATION.md`, section 36. `docs/ECONOMY-AND-RULES.md` is unchanged: no rule changed. In
+`test/sync-1223/SYNC-9.test.ts` SYNC9-1 failed on a3d0b87 (the manual named `09ebb534b`); it passes now. SYNC8-1 keeps
+its wording checks; the commit is pinned by SYNC9-1 now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-9 | info | The agents' manual was FoxLeague's of 22 Dec; one page of FoxLeague's manual changed by 23 Dec, Champions FoxLeague, one of the 16 the agents take in (#946: a tie on air shows LIVE, a display) | `sync-manual` at `248a54db4`: the manual copy, its page record and the route record (56 routes, no shape changed). SYNC9-1 checks the commit, the sentence, the 16 pages, the 56 routes and that every page is decided |
+
+Stays open:
+- To deploy once FoxLeague's MCP server serves the new page: before that `manual-check` on this copy names the
+  Champions FoxLeague page as changed, while the deployed copy matches what FoxLeague serves. Installed agents get it
+  with the next release.
+
+## astro 7 for the site (2026-12-23)
+
+GHSA-26w7-cxv4-gfx2 (critical, no CVE), published 2026-09-08, holds astro below 7.2.8: astro's image optimization
+handed an AVIF image to sharp, whose libheif a crafted file could make run code. No 6.x release has the fix. The site's
+lockfile (`site/package-lock.json`) named astro 6.0.1. It was not reached: the site is a static build of the pages and
+images committed here, served by nginx (`site/deploy-site.sh` copies `dist/` with rsync, `site/Dockerfile` serves it);
+the build optimizes one committed image (`site/src/assets/hero.png`, the home picture; `public/` is copied as is), the
+repository holds no AVIF or HEIF image and `astro.config.mjs` sets no `image` options, so no outside image is fetched;
+the dev server listens on localhost only (DEP-4). Someone would have had to commit a crafted AVIF and build the site.
+The owner approved the move to astro 7 (DEP-5). Nothing in `src/`, the agent's `package.json` or its lockfile changed:
+installed agents carry none of these packages; the root `npm audit` still finds 0.
+
+The site is built on the maintainer's computer (Node 22.22.0), in CI (setup-node `'22.18'`, step "The manual builds")
+and by `site/Dockerfile` (`node:22-slim`, the newest 22.x). The versions were read from the registry on 23 Dec and the
+lockfile resolved with `--before=2026-12-20`, so no package in it is younger than 3 days:
+
+| Package | Version | Published | Node | Why this one |
+|---|---|---|---|---|
+| astro | 7.3.8 | 2026-10-08 | `>=22.12.0` | the newest astro that runs on 22.18: 7.4.0 and 7.4.1 ask for `>=22.22.0`, 7.4.2 and later for `>=22.23.4` |
+| @astrojs/starlight | 0.43.3 | 2026-12-11 | none | the newest Starlight for astro 7 (`astro ^7.2.10`); 0.43.4 was two days old |
+| sharp | 0.35.6 | 2026-11-28 | `>=20.9.0` | astro 7 asks for `^0.35.4`; 0.35.5 fixed sharp's three advisories |
+| @astrojs/markdown-remark | 7.3.2 | 2026-10-06 | none | the unified processor (below); 7.3.3 and later bring @astrojs/prism 4.1.x (`>=22.22.0`, then `>=22.23.4`) |
+| @astrojs/mdx (override) | 8.0.3 | 2026-10-06 | `>=22.12.0` | Starlight asks for `^8.0.3`; 8.1.0 asks for `>=22.22.0`, 8.1.1 and later for `>=22.23.4` |
+| @astrojs/markdown-satteri (override) | 0.4.3 | 2026-10-06 | none | astro and mdx ask for exactly 0.4.3, Starlight for `^0.4.3`; 0.4.4 and later bring @astrojs/prism 4.1.x |
+| @astrojs/sitemap (override) | 3.7.4 | 2026-08-31 | none | Starlight asks for `^3.7.4`; 3.7.5 and later ask for sitemap `^10.0.0`, whose only release asks for `>=22.22.1` (3.7.4 brings sitemap 9.0.1, `>=20.19.5`) |
+
+The first four are pinned in `site/package.json` and the three overrides keep a later `npm install` from moving them; each
+override sits inside every range a package of the lockfile asks for it. vite is 8.4.4 (2026-12-15) through astro's
+`^8.3.1`, no override names it. A plain `npm install --package-lock-only` leaves the lockfile byte for byte. `npm audit
+signatures` on an install of it verifies the registry signatures of all 356 packages and 99 attestations. astro,
+Starlight, sharp, markdown-remark, mdx, markdown-satteri, @astrojs/sitemap, vite and undici each carry SLSA provenance;
+sitemap 9.0.1 carries a registry signature only, as its maintainers publish it.
+
+Breaking changes, read in astro's upgrade guide for v7 and Starlight's changelog from 0.38.3 to 0.43.3:
+- Sätteri is astro 7's default Markdown processor; a legacy `markdown.rehypePlugins` stops the build unless
+  `@astrojs/markdown-remark` is installed. The site's one rehype plugin opens external links in a new tab. Ported to a
+  Sätteri hast plugin it gave the same links on every page, but Sätteri's smart punctuation changed the content: three
+  image alt texts got a curly apostrophe and one quote of the Windows page turned around (‘&&’ where astro 6 printed
+  ’&&’). The rule was to keep the port only with no content difference, so the site sets `markdown.processor:
+  unified({ rehypePlugins: [rehypeExternalLinksNewTab] })` from `@astrojs/markdown-remark` 7.3.2, with the plugin
+  unchanged in a file of its own (`site/src/plugins/external-links.mjs`); the pages render as astro 6 rendered them.
+- `compressHTML` now strips whitespace between elements in the JSX way. The text of the pages differs only where
+  whitespace sat between table cells and between the parts of Starlight's cards and header, boxes that do not show it;
+  the screenshots show no missing space. The default is kept.
+- Starlight 0.43 scopes its styles with astro's `attribute` strategy in place of `where`. `custom.css` sets colours
+  and the heading font; the screenshots show no change. The default is kept.
+- Starlight 0.42 rewrote the mobile menu button (its label is a hidden "Menu" text where it was an `aria-label`) and
+  0.43 shows the current section next to "On this page" on a phone from the first paint. No style of the site targets
+  either. Starlight 0.42 also supports Chrome 116, Safari 17 and Firefox 125 or later.
+- Vite 8 minifies CSS with Lightning CSS: of the vendor prefixes in the served styles one went, the
+  `-webkit-backdrop-filter` of the search dialog's backdrop, so Safari 17 shows that backdrop without its blur
+  (Safari 18 reads the plain property). Keeping it takes `vite.build.cssTarget`, a `vite` key that DEP-4's unreached
+  control refuses; it is left.
+- The upgrade guide's other entries (the Rust compiler, `src/fetch.ts`, removed features) touch nothing here: the site
+  has no `.astro` file of its own and no `src/fetch.ts`.
+
+The proof the site is the same: main (9ca931a) and this branch were each built from a fresh clone, as
+`site/deploy-site.sh` builds. Both give 99 files and the same 21 pages at the same addresses, `index.html` and
+`404.html` among them; every page has the same title, the same meta tags (but the generator) and the same links, with
+the same `target` and `rel` (185 to the outside, the 25 written in the pages open in a new tab); the sitemap and
+`robots.txt` are byte for byte the same and no internal link leads nowhere. Token by token, the rendered Markdown of
+every page is the same but Starlight's own heading anchor icon (an SVG it redrew). Only file names of hashed assets
+differ, with Expressive Code's stylesheet and Starlight's new `starlight-toc` script. Headless Chrome screenshots of
+the home page, the Linux install page and the 404 page at 1440 and 390 pixels wide show the same pages: 11 to 2,333
+pixels of a shot differ, in the anti-aliasing of the header and the anchor icons (on a phone also in the current
+section shown beside "On this page"). The same commit builds in a `node:22.18-slim` container (21 pages, npm warns
+about undici's engine only); a trace of every module Node resolves during the build finds unifont and never undici.
+
+The tests are in `test/fix-1223/DEP-5.test.ts`. On main five of its ten fail, each for its own reason: DEP-5
+("node_modules/astro 6.0.1 is outside GHSA-26w7-cxv4-gfx2 (7.2.8 or later)"), DEP-5 pins, DEP-5 engines
+("node_modules/@napi-rs/lzma-linux-x64-gnu 1.5.1 asks for Node ^22.20 || ^24.12 || >=25", a binary rollup 4.63.5 brought
+under astro 6 and CI installed on 22.18), DEP-5 install scripts (esbuild, fsevents and sharp 0.34.2 marked one) and
+DEP-5 links (no plugin file); all ten pass now. On a lockfile resolved without the overrides DEP-5 engines fails with
+@astrojs/mdx 8.1.0, its nested @astrojs/prism 4.1.0 and sitemap 10.0.0. The engines control, fonts, registry, advisory
+and unreached controls pass on both.
+
+`test/fix-1222/DEP-4.test.ts` still proves what it was for, on the 8 line: the one vite of the lockfile is outside
+every range of GHSA-p4f5-76q4-ffq7 and inside astro's range. What changed in it: the versions control holds astro's
+range at `^8.3.1` (was `^7.3.1`), refuses 8.3.1 to 8.3.6 (inside that range and held), 8.0.0 to 8.3.0, 7.x and 9.0.0
+and takes 8.3.7 to 8.9.12; the advisory control adds 8.4.4 to the versions it does not hold; esbuild left the known
+install scripts, so only fsevents' is taken among vite's dependencies (vite 8 no longer depends on esbuild; under the
+old list its install script would have passed) and the nested control takes vite 8's shape and refuses esbuild's
+script now; the unreached control's "site/package.json overrides no dependency" became "no override names vite, at any
+depth, nor points at it", since DEP-5 adds three overrides. On main its first test and the versions control fail
+(esbuild's install script, `^7.3.1`); all five pass now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DEP-5 | low (not reached; critical in the advisory, where it takes a crafted AVIF that the image optimization reads) | astro 6.0.1 holds GHSA-26w7-cxv4-gfx2 (fixed only in astro 7.2.8) and 12 more of astro's advisories, 10 of which 7.3.8 is past; Starlight 0.38.3 kept i18next below 26.3.4 and sharp 0.34.2 held three of sharp's; the lockfile also held 15 alerts that a fresh resolve inside the same ranges moves past (undici 8, zod, parse5, source-map-js, http-cache-semantics, semver, postcss-selector-parser 2) and esbuild's. The build reads only committed images, so the AVIF path was not open (above) | astro 7.3.8, Starlight 0.43.3 and sharp 0.35.6, with @astrojs/markdown-remark 7.3.2 for the unified processor and three overrides, chosen as above. DEP-5 checks one astro, outside the advisory, pinned, inside Starlight's range, from the registry with a sha512 integrity and no install script; DEP-5 pins checks the four pins, the three overrides and that each sits once in the lockfile, inside every range that asks for it; DEP-5 registry checks every package of the lockfile comes from `registry.npmjs.org` with a sha512 integrity; DEP-5 install scripts checks that fsevents (macOS only) is the one package that marks an install script (no install of the site runs one: INSTALL-12); DEP-5 links runs the plugin on a made-up tree (http and https links at any depth open in a new tab, nothing else changes) and holds the config to the unified processor with it; DEP-5 advisory and DEP-5 unreached hold the advisory's range and the facts above (no AVIF or HEIF, one optimized image, no image options) |
+| DEP-5 engines | low (a build tool on a Node older than it declares) | A package that declares a newer Node than the one a build runs on may use what that Node lacks. The first trial resolve of astro 7.3.8 and Starlight held @astrojs/prism 4.1.2 (`>=22.23.4`), @astrojs/mdx 8.1.0 (`>=22.22.0`) and sitemap 10.0.0 (`>=22.22.1`); main already held two (undici 8.11.2 and @napi-rs/lzma-linux-x64-gnu 1.5.1) and npm only warns. No astro with the fix avoids undici 8: astro 7.2.8 to 7.3.8 ask for unifont `~0.7.5`, unifont 0.7.5 for undici `^8.0.0` and all 29 undici 8 releases ask for `>=22.19.0` | The overrides and the markdown-remark pin above. DEP-5 engines reads the Node of CI from `ci.yml` (one setup-node, `'22.18'`, in the job that builds the site; another value fails the test) and checks every package of the lockfile declares no Node or a range that holds it, read by a small range reader that takes every form the lockfile uses and fails on one it cannot read. Two are allowed by name, the owner's choice: undici 8.x, only while unifont is the one package that asks for it and the site uses no Fonts API (unifont loads undici with `await import("undici")` only to fetch remote fonts; the trace above shows the build never loads it) and `@img/sharp-win32-ia32`, only while it is optional, for `win32` alone and `ia32` alone (sharp's binary for Windows on 32-bit chips, `^20.9.0`, which no machine that builds the site installs). DEP-5 fonts holds that the site uses no Fonts API (no `fonts` or `fontProviders` in the config, no Font component in `site/src`; it loads Teko with a stylesheet link). The engines control refuses on made-up lockfiles prism 4.1.2, mdx 8.1.0, sitemap 10.0.0, a nested prism 4.1.0, undici once the site uses the Fonts API or another package asks for it, an undici of another major, the Windows binary once it may install on Linux or is not optional, a binary for Linux and the lzma binary of main; it checks the range reader on 58 ranges and versions |
+
+Stays open:
+- Nothing deployed or published: the site's next publish (`site/deploy-site.sh`) builds with astro 7. Production was not
+  read for this change.
+- 11 of the 42 open Dependabot alerts (all in the site's lockfile) stay; 31 close once this change reaches main. astro
+  GHSA-mh32-jxcr-mh9f (low, fixed in 7.4.5) and GHSA-r3h5-4585-7x3w (medium, the image endpoint of `@astrojs/node`,
+  which the site does not use; fixed in 7.4.7): both releases ask for Node 22.23.4 or later. css-what (3) and domutils
+  (6) come through svgo 4.1.0, the newest, which every astro 7 asks for (`^4.1.0`) and which asks for css-what `^7.0.0`
+  and css-select `^6.0.0`; svgo runs only on SVG images the site imports; it imports none. `npm audit` in `site/`
+  reports these as 5 packages (2 high, 3 moderate; it reported 18 before: 1 critical, 10 high, 6 moderate, 1 low) and
+  names astro 7.5.3 as their fix, which does not hold: astro 7.5.3 asks for the same svgo and for Node 22.23.4.
+- The undici exception stands until CI builds on Node 22.19 or later or unifont stops asking for undici 8; DEP-5
+  engines fails the day the site turns on astro's Fonts API.
+- Safari 17 shows the search dialog's backdrop without its blur (above).
+- No job audits the site's lockfile (`ci.yml` and `audit.yml` read the root one). Adding one is a change to `.github/`,
+  which the owner checks by hand.
+
+## vite 7.3.8 in the site's lockfile (2026-12-23)
+
+GHSA-p4f5-76q4-ffq7 (critical, CVE-2026-140097), published 2026-12-16, holds vite 4.0.0 to 6.4.5, 7.0.0 to 7.3.7 and on
+the 8 line 8.0.0 to 8.1.6, 8.2.0 to 8.2.4 and 8.3.0 to 8.3.6. The site's lockfile (`site/package-lock.json`) named vite
+7.3.6, which astro 6.0.1 asks for (`^7.3.1`). The agent itself has no vite (the root lockfile names none) and CI's
+dependency audit reads only the root lockfile, so it stayed green; `npm audit` inside `site/` listed it as critical. The
+tests are in `test/fix-1222/DEP-4.test.ts`: DEP-4 failed on 6b52b6c ("node_modules/vite 7.3.6 is outside every range of
+GHSA-p4f5-76q4-ffq7 (7.3.8 or later on the 7 line)") and passes now; the versions, advisory and unreached controls pass
+on both. The agent review of PR #145 raised two lows, R145A-1 and R145A-2: the control "DEP-4 nested" failed on
+4a5d86b ("a nested esbuild from another address is refused": the old check returned no problem) and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DEP-4 | low (not reached; critical in the advisory, where it takes a dev server reachable from the network) | vite 7.3.6 holds GHSA-p4f5-76q4-ffq7 (CWE-116): vite's resolver plugin wrote the id it took from the URL, unescaped, into the code of its virtual modules `__vite-browser-external:<suffix>` and `__vite-optional-peer-dep:<suffix>`. One request to the dev server could inject an import, which the `server.fs` check then allows (a file outside the allow list is served); it could also inject code that vite evaluates on the server to read `new Worker` and `import.meta.glob` (code run on the developer's computer). It needs a dev server reachable from the network (`--host` or `server.host`). The same entry also held five advisories of 20 and 21 Oct 2026, all in the dev server and fixed in 7.3.7: GHSA-rq7h-c2jc-7f22 (medium, files outside `server.fs.allow`), GHSA-9jrq-w75r-8gcw (low, cross origin script execution through custom middleware) and three in the launch-editor it bundles (GHSA-587h-7wmj-h5pm high, GHSA-r825-w8mm-5pxw and GHSA-698v-4r3x-3vcv medium). It is not reached: the scripts of `site/package.json` run `astro dev` and `astro preview` without `--host` and `astro.config.mjs` sets no `server` and no `vite` options, so the dev server listens on localhost only; the published site is the static output of `npm run build` (`site/deploy-site.sh` copies `dist/` with rsync, `site/Dockerfile` serves `dist/` with nginx) and no server runs vite. A maintainer who started `astro dev --host` on a network others reach was exposed | The lockfile names 7.3.8, the oldest release outside the advisory on the 7 line, public since 2026-11-09 (five weeks before the advisory was published; no later 7.x exists and the newest vite, 8.4.5, is outside astro's range). `npm update vite --ignore-scripts --package-lock-only` inside `site/` moved only the vite entry (version, resolved and integrity); `site/package.json` is untouched (no override: astro's `^7.3.1` reaches 7.3.8) and `npm install --package-lock-only` leaves the lockfile byte for byte. 7.3.8 asks for the same packages as 7.3.6 (esbuild, fdir, picomatch, postcss, rollup, tinyglobby and the optional fsevents): nothing enters or leaves. It holds the fix: in `dist/node/chunks/config.js` both virtual modules, in the resolve plugin and in the dependency optimizer's esbuild plugin, write the id through `JSON.stringify`. Against 7.3.6 only that file and `package.json` differ: the escaping, the dev server's `index.html` path (its query and repeated leading slashes), safe module paths taken from the resolved id and the bundled shell-quote 1.12.0 and launch-editor 2.14.2 (were 1.8.4 and 2.14.1). It was published like 7.3.6 and 7.3.7 by GitHub Actions as the trusted publisher, with SLSA provenance from vitejs/vite tag v7.3.8 (commit dd44573c, `.github/workflows/publish.yml`, a GitHub-hosted runner). The lockfile marks no install script and the tarball's `package.json` has no `preinstall`, `install`, `postinstall` or `prepare` script; every install of the site passes `--ignore-scripts`. The tarball fetched by hand from the registry hashes (sha512) to the integrity in the lockfile, which is the registry's `dist.integrity` and the digest both attestations name. After `npm ci --ignore-scripts`, `npm ls vite` shows vite@7.3.8 under astro 6.0.1 (vitefu's copy deduped) and `npm audit signatures` verifies the registry signatures of all 366 packages and 88 attestations. The build gives the 21 pages; its pages, scripts, styles and images are byte for byte those built with 7.3.6 and only the file names of the Pagefind search index differ, as they do between two builds of the same lockfile. DEP-4 checks a version taken by `taken()` (outside every range of the advisory and inside astro's range as the lockfile records it), the registry address, a sha512 integrity, no install script for vite and, for each package vite depends on, the copy Node loads for it (R145A-1): from the registry, with a full sha512 integrity and no install script but esbuild's and fsevents'. The versions control holds astro's range at `^7.3.1`, refuses 7.0.0 to 7.3.7, 6.4.5, 6.4.6, 8.3.6, 8.3.7, 8.4.5, 5.4.21 and 3.2.11 and takes 7.3.8 to 7.9.12; the advisory control holds every range of the advisory and none of its first patched versions; the unreached control holds the facts above (no `--host`, no `server`, `host` or `vite` options, no override, an image that installs with `--ignore-scripts`, a static build served by nginx or copied by rsync) |
+| R145A-1 | low (the agent review of PR #145; a check that could miss the copy vite loads) | The check of vite's dependencies read only the hoisted `node_modules/<name>`, while Node loads `node_modules/vite/node_modules/<name>` first: a nested copy from another address or with no sha512 integrity would have gone unchecked. It also did not look at install scripts | The check is the pure function `depProblems()`. For each package vite depends on it takes the copy Node loads (`loadedCopy()`: the nested one first, then each folder above, the hoisted one last) and refuses one that is not from `registry.npmjs.org`, has no full sha512 integrity or marks an install script. esbuild (`node install.js`) and fsevents (`node-gyp rebuild`, macOS only) mark one (as they did under vite 7.3.6) and are named as known: every install of the site passes `--ignore-scripts` (`site/deploy-site.sh`, `site/Dockerfile`, CI, `site/README.md`) and the unreached control now also holds it for the image. The control "DEP-4 nested" feeds it made-up lockfiles: a nested esbuild from another address, a nested copy with no or a sha1 integrity, a nested or hoisted copy that marks an install script and a missing dependency are refused; hoisted copies from the registry, a good nested copy over a bad hoisted one and a copy one folder up (vite nested under astro) are judged as Node loads them. With the old check it failed on the first case; it passes now and the real lockfile passes too |
+| R145A-2 | low (the agent review of PR #145; two bullets that disagreed) | "Stays open" said in one bullet that most of the remaining alerts need astro 7 and in another that they need "astro 6.4.8 or later, sharp 0.35.6 and Starlight 0.43.4". Read against the registry and the advisories (23 Dec), neither held: 12 of the 42 alerts left need astro 7 (2 of them 7.4.5 or later), not most; astro 6.4.8 closes 5 of astro's 13 advisories, the two highs among them, but not the critical one (fixed only in astro 7.2.8); Starlight 0.43.4 needs astro `^7.2.10`; 9 alerts are reached by no release of astro or Starlight | The Dependabot bullet now only counts the alerts; the audit bullet sorts the 42 by what closes them (below), with the ranges read from the registry, `npm audit fix` and a trial resolve of DEP-5's versions run on copies of the lockfile. Every other sentence of this section was read again against the same facts |
+
+Stays open:
+- Nothing to deploy or publish: the built site is the same files and the next publish builds with 7.3.8. Installed
+  agents carry no vite.
+- Dependabot alerts were off on this repository, so GitHub raised no alert for the site's lockfile. The owner switched
+  them on on 23 Dec (alerts only, no automatic pull requests): they listed 48 open alerts on main, all in the site's
+  lockfile; the 6 of vite close once this change reaches main and 42 stay (below).
+- CI's dependency audit (`ci.yml` and the daily `audit.yml`) reads only the root lockfile, what ships to installed
+  agents; no job audits the site's lockfile. Adding one is a change to `.github/`, which the owner checks by hand.
+- `npm audit` inside `site/` still reports 18 packages (1 critical, 10 high, 6 moderate, 1 low), all in the build tools
+  and none in what is served (the 12 served scripts are astro's prefetch, Starlight's, Expressive Code's and
+  Pagefind's). The critical one is astro 6.0.1 itself, GHSA-26w7-cxv4-gfx2 (code run through a malicious AVIF image
+  that sharp's libheif optimizes; the build optimizes only images committed here, today one PNG; the repository holds
+  no AVIF). Astro's others are about SSR, server islands, the image endpoint of `@astrojs/node` or outside values
+  rendered into HTML, which a static site built from its own pages does not take; sharp's are in libvips, libheif and
+  librsvg, on the same committed images. The 42 alerts, by what closes them (registry and advisories read 23 Dec;
+  `site/package.json` pins astro 6.0.1, Starlight 0.38.3 and sharp 0.34.2 exactly):
+  - 15 move inside the ranges the lockfile records: undici (8), zod, parse5, source-map-js, http-cache-semantics,
+    semver and postcss-selector-parser (2). `npm audit fix` (no `--force`) on a copy moved them all and left
+    `site/package.json` as it was.
+  - 5 of astro's 13 close with astro 6.4.8, the newest 6.x: the two highs (GHSA-8hv8-536x-4wqp, fixed in 6.3.3, and
+    GHSA-2pvr-wf23-7pc7, fixed in 6.4.6) and three lower ones. The critical one does not: it is fixed only in astro
+    7.2.8.
+  - 10 need astro 7: the critical one and 5 more of astro's (fixed from 7.0.4 to 7.3.2), sharp's 3 (fixed in 0.35.5;
+    astro 6 asks for sharp `^0.34.0`, astro 7 for `^0.35.4`) and esbuild's (fixed in 0.28.1; astro 6 asks for
+    `^0.27.3`, astro 7.3.8 no longer depends on it).
+  - 2 of astro's need astro 7.4.5 or later: GHSA-mh32-jxcr-mh9f (low, fixed in 7.4.5) and GHSA-r3h5-4585-7x3w
+    (medium, the image endpoint of `@astrojs/node`, which the site does not use; fixed in 7.4.7). Both releases need
+    Node 22.23.4 or later; CI builds the site on Node 22.18.
+  - 1, i18next (fixed in 26.3.4): Starlight 0.38.3 asks for `^23.11.5`, Starlight 0.39.0 and later for `^26.0.7`.
+    Starlight 0.39.x still supports astro `^6.0.0` (0.40.x `^6.4.5`); its newest, 0.43.4, needs astro `^7.2.10`.
+  - 9 are reached by no release yet: css-what (3, fixed in 8.1.0) and domutils (6, fixed in 4.1.0) come through svgo
+    4.1.0 and css-select 6.0.0, the newest of each, which ask for css-what `^7.0.0` and domutils `^3.2.2`.
+
+  DEP-5, approved by the owner, moves the site to astro 7.3.8 (Node 22.12.0 or later), Starlight 0.43.4 and sharp
+  0.35.6: a change of its own. A trial resolve of those three on a copy (23 Dec) left exactly the 2 that need astro
+  7.4.5 or later and the 9 that wait for svgo.
+- Production was not read for this change and nothing was deployed.
+
+## Manual sync to FoxLeague of 22 December: the card OVR with one decimal (2026-12-22)
+
+FoxLeague's `origin/main` f2ae73275 (promoted from its mainnet release branch at 19:42 UTC on 22 Dec) carries its manual
+at `09ebb534b`. Its #939 (Decisions D4 of 21 Dec, from a player's report) makes a card's OVR the exact average of its
+seven stats, shown with one decimal (stats adding up to 376 read 53.7, where the server read 53 and the page 54); a
+team's OVR, the best XI OVR an OVR range is checked against included, becomes the average over the exact card values:
+up to 0.86 higher than over cards rounded down. Range bounds stay whole numbers, compared in tenths. FoxLeague's repository
+next to this one was read through git only (read only). Mainnet was read once on 22 Dec between 20:15 and 20:40 UTC
+(the leaderboard, three teams with their cards, the served manual pages and the API description): it does not run #939
+yet. The three teams' `best_xi_ovr` (52.6, 65.6, 51.0) is the old rule's number; over the exact values they read 53.1,
+66.1 and 51.5. Read again at about 23:50 UTC, after FoxLeague's promote of 22:26 UTC: the manual FoxLeague serves is
+its copy of 22 Dec and the leaderboard gives the three teams 53.1, 66.1 and 51.5, so mainnet runs #939 since that night.
+Details in `docs/FOXLEAGUE-INTEGRATION.md`, section 35. In `test/sync-1222/SYNC-8.test.ts` SYNC8-1
+failed on 89a254c and SYNC8-2 to SYNC8-4 on dc3ea67 (the sync without the fix); all pass now. Fixes by Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-8 | info | The agents' manual was FoxLeague's of 21 Dec; 4 pages of FoxLeague's manual changed by 22 Dec, 3 of the 16 the agents take in (players, marketplace, Champions FoxLeague; the glossary is left out). Three of the 56 route shapes changed: `overall_exact` on a sale, `overall` with one decimal on the pre-match card (the agent reads only `match_id` and `ranked_paid` of that answer) and `ovr` with one decimal on the fusion preview | `sync-manual` run on FoxLeague's main at `09ebb534b`: the copy, its page record and the route record; SYNC8-1 pins the commit, SYNC7-1 keeps its wording checks |
+| SYNC8-2 | low (the open challenge's 10 percent test, stricter than meant; no money lost) | `elevenOvrToday`, our eleven's OVR today in the unit of FoxLeague's range, took each starter's card OVR rounded down, as FoxLeague's `models::card_ovr` did. Once FoxLeague measures the range on exact card values, our eleven read up to 0.86 below that unit: an open challenge whose top was within 10 percent of the eleven was refused; "your eleven today" in the snapshot read low | The exact average of each starter's synced stats, scaled by its condition; nothing is rounded before the eleven is averaged. A stat or condition that cannot be read still leaves it unread |
+| SYNC8-3 | low (the plan's view) | An auction line gave the card's OVR rounded to a whole number (`Math.round`): 53.7 read 54, a number neither FoxLeague's server nor its pages show | `cardOvrShown`: the average of the seven stats with one decimal, half up, worked out in whole numbers as FoxLeague's `CardOvr::as_f64`; a stat that is no number leaves the OVR unknown, never lower |
+| SYNC8-4 | info (text only) | The fusion's text named the preview's OVR only for a whole number; with FoxLeague's one decimal the plan lost the OVR of the card it fuses into | Any number on the OVR scale of 0 to 100, printed with one decimal; anything else is left out as before. The fusion checks never read the preview's OVR |
+| R144A-1 | low (docs; agent review of PR #144) | The header of `docs/ECONOMY-AND-RULES.md` still said #939 was not on mainnet when read at 20:40 UTC, after the other two documents said it runs there since FoxLeague's promote of 22:26 UTC | The header says so too (on mainnet since the promote of 22:26 UTC on 22 Dec, read at about 23:50 UTC); text only, no test |
+
+Checked and left as they are: the join check compares the decimal best XI OVR FoxLeague serves with the whole bounds, as
+FoxLeague does in tenths; `ovr_max` is the best XI OVR rounded up (`Math.ceil`, `ovrTop`) and an `ovr_min` that must hold
+it at most its value rounded down (`Math.floor`), both right with a best XI OVR that reads higher; the parse of a range
+keeps whole numbers 1 to 100 (FoxLeague's bounds); the snapshot's best XI OVR, the leaderboard's and the import preview's
+are FoxLeague's own numbers, read as they are; the lineup strength and the fusion's preview check read stats, never an
+OVR; the market price per rarity reads no OVR of a sale.
+
+Stays open:
+- Mainnet runs #939 since FoxLeague's promote of 22:26 UTC on 22 Dec (read again at about 23:50 UTC, above). Until
+  this change is deployed the agents' manual describes the old whole-number OVR, the eleven of SYNC8-2 reads up to 0.86
+  below the unit mainnet now measures a range in and the hourly checks name the three pages and the three route shapes
+  as changed. Installed agents get it with the next release.
+- `rivalStrength` turns a rival's best XI OVR back into a stats total (times 77). Over exact values it is within 3.85
+  stat points (0.05 times 77) of the eleven it comes from and may read that much above it, the stricter side; before it
+  read up to 66 below. Left as it is.
+- The `MarketSale` type does not carry `overall_exact` and types `overall` as a number where FoxLeague may serve null:
+  the agent reads neither.
+- FoxLeague's #943 (on its main after the manual's commit, no manual or API change): it reads a transaction's data as the
+  network runs it; a stat sync's confirm also waits for the execution's verdict (up to about an hour when the public
+  gateway does not answer). Not examined beyond its changelog.
+- The prompt states no rule for a card OVR and is unchanged.
+- Production was not read for this change and nothing was deployed.
+
+## axios 1.22.0 in the lockfile (2026-12-22)
+
+The dependency audit (`npm audit --omit=dev --audit-level=high`, a step of CI) fails on main since 2026-12-22:
+GHSA-6746-99mh-37fc (high), published that day, holds axios 1.7.6 to 1.20.0; the lockfile named 1.20.0, which
+`@multiversx/sdk-core` 16.1.0 asks for as an optional dependency (`^1.20.0`). The tests are in
+`test/fix-1222/DEP-3.test.ts`: DEP-3 and the gadget failed on 89a254c (the gadget with "TypeError: signal.unsubscribe is
+not a function", uncaught) and pass now; the unreached control passes on both versions. The first push of PR #142 locked
+1.23.0; the agent review (Fable 5.2) passed it and raised R142A-1; the lockfile then moved to 1.22.0. The versions
+control failed on "1.7.5 is not taken" with the check DEP-3 had and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DEP-3 | low (not reached) | axios 1.20.0 holds GHSA-6746-99mh-37fc (high, CWE-1321): when another flaw has polluted `Object.prototype.unsubscribe`, the fetch adapter's signal cleanup (`lib/helpers/composeSignals.js`) reads that inherited value from a real AbortSignal and calls it. A value that is not a function throws an uncaught TypeError in a microtask, which ends a Node process; a function is called with the signal. It needs the fetch adapter, a real `config.signal` and a pollution from elsewhere. It is not reached: the agent loads axios with sdk-core (`networkProviders/userAgent.js` imports `AxiosHeaders` at load) but never sends through it. No file of `src/` names axios, a network provider or an entrypoint; the agent reads the gateway, the API and FoxLeague with its own `fetch` (`src/util/http.ts`, used by `src/chain/gateway.ts` and `src/foxleague/api.ts`). In sdk-core 16.1.0 only `ProxyNetworkProvider` and `ApiNetworkProvider` ask for axios to send (built by the entrypoints or by a caller) and they name no adapter and no signal; in Node axios's default list (xhr, http, fetch) gives the http adapter | The lockfile names 1.22.0, public since 2026-12-02, rather than 1.23.0, which reached npm at 18:49 UTC on 2026-12-22, hours before this change: axios loads at start in the process that holds the keys, so a release out 20 days is taken over one out a few hours. Only the axios entry changes (version, resolved and integrity); `package.json` is untouched and `npm install --package-lock-only` leaves the lockfile byte for byte. 1.22.0 asks for `follow-redirects` ^1.16.2 (1.16.3 stays, DEP-1), `form-data` ^4.0.6 and `https-proxy-agent` ^5.0.1, as 1.23.0 does; it no longer asks for `proxy-from-env` (axios reads the proxy variables itself since 1.22.0), so the optional entry `proxy-from-env` 2.1.0 leaves the lockfile; nothing new enters. It holds the fix: its `lib/helpers/composeSignals.js` and the `dist/node/axios.cjs` that sdk-core loads read `unsubscribe` with `getSafeProp` (its `hasOwnInPrototypeChain` stops at `Object.prototype`) and call it only when it is a function. It was published like 1.20.0 by GitHub Actions as the trusted publisher, approved by the same maintainer, with SLSA provenance from axios/axios tag v1.22.0 (commit c3ce6ee3, `.github/workflows/publish.yml`, a GitHub-hosted runner). The lockfile marks no install script; its one lifecycle script, `prepare` (`husky`), was in 1.20.0 too and runs only in axios's own checkout; every install of ours passes `--ignore-scripts`. DEP-3 checks a version taken by `taken()` (R142A-1), the registry address, a sha512 integrity, that no install script is marked for axios or what it depends on and that npm installed that version where sdk-core finds it. The gadget runs the advisory's own proof (a local `data:` URL, the fetch adapter, a real AbortSignal, a polluted value and then a polluted function) in a process of its own: no uncaught error, the function is never called and the request still answers; it passed on 1.23.0 and passes on 1.22.0. The unreached control holds the facts that keep it unreached: no such name in `src/`; in sdk-core two files that require axios, two callers of `getAxios()`, no adapter or signal in the providers and entrypoints; the http adapter in Node. `npm audit --omit=dev` finds nothing; `npm audit signatures` verifies the registry signatures of all 105 packages and 5 attestations, axios 1.22.0's among them |
+| R142A-1 | low (the agent review of PR #142; a test that could pass on a wrong version) | DEP-3, named "axios 1.21.0 or later", asserted only that the version was outside 1.7.6 to 1.20.x and of major 1: 1.7.5 or 1.0.0 would have passed it, though they are below sdk-core's `^1.20.0` | DEP-3 asks the pure function `taken()`: major 1 and minor 21 or more, which is at least 1.21.0 and inside `^1.20.0`. The control "DEP-3 versions" calls it with 1.7.5, 1.0.0, 1.7.6, 1.20.0, 1.20.9, 0.30.0, 2.0.0 and 2.21.0 (not taken) and with 1.21.0 to 1.23.0 (taken) and holds sdk-core's range at `^1.20.0`. With the old check inside `taken()` it failed on "1.7.5 is not taken"; it passes now |
+
+The review also noted that it had no network to compare the integrity. It was compared here: the tarball fetched by
+hand from `https://registry.npmjs.org/axios/-/axios-1.22.0.tgz` hashes (sha512) to the integrity in the lockfile, which
+is the registry's `dist.integrity` for 1.22.0 and, digit for digit, the digest that both its attestations (npm's publish
+attestation and the SLSA provenance) name; `npm ci --ignore-scripts` installed it with npm's own integrity check and
+`npm ls axios` shows axios@1.22.0 under sdk-core 16.1.0.
+
+Stays open:
+- Installed agents get it with the next release; the owner's server first.
+- 1.23.0 is left for a later bump once it has been public a while. Against 1.22.0 it changes requests only (Blob and
+  FormData content types, body download timeouts and keep-alive sockets in the http adapter, an opt-in response in
+  `AxiosError#toJSON()`, `axios(url, config)` no longer writing `url` into the caller's config), none of which the agent
+  makes through axios.
+- What changed from 1.20.0 to 1.22.0 (the release notes of 1.21.0, 1.21.1 and 1.22.0) touches only requests, which
+  the agent never makes through axios: the one breaking change (1.21.0) treats header defaults made of custom class
+  instances as literal headers; also `response.duration`, nullish URLs and negative timeouts refused, fetch stream
+  cleanup, the header encoding shortcuts and the proxy lookup moved inside axios. Should the agent ever build a network
+  provider of sdk-core, that change is tested on its own.
+- Production was not read for this change and nothing was deployed.
+
+## The review's tokens in the environment review (2026-12-22)
+
+The owner's yes of 2026-12-22 to keep the review's tokens where only main reaches them, as foxsyai/mvxsafe c386e30 (its
+X-f8441267db, audit of 21 Dec 2026) and foxsyai/mvxvest #53 did (both read only). `test/review-workflow.test.ts` failed
+in 3 of its 5 REV-12 tests on 3939fcb (the job's environment, the missing-credential error and the setup comment; the
+other 2 are controls and passed before too) and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-12 | medium (the review, not a money path) | `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN_BACKUP` were repository secrets, which GitHub hands to a workflow run on any branch: anyone with write access (a collaborator has it) could push a branch whose own workflow reads them, as P5-2 found for the App's key | The `claude-review` job of `.github/workflows/claude-review.yml` runs in the environment `review`, whose deployment branches are main only, so its secrets reach only a job that runs for main. The review runs on `pull_request_target`, whose ref is main, so it keeps working, as the `report` job has in the environment `checks` since October; that job keeps it. The setup comment sets both tokens with `gh secret set ... --env review` and then deletes the repository secrets of those names; the "Require a credential" error names the environment and its command. An environment's secret wins over a repository secret of the same name, so nothing breaks whichever the owner changes first. The test also holds that no other job of any workflow names the review's credentials or runs in the environment `review` and that no workflow hands a job every secret (`toJSON(secrets)`, `secrets: inherit`). The review chain itself (its order, checks and conditions) is unchanged |
+
+Stays open:
+- The owner creates the environment `review` with its deployment branches limited to main (Settings, Environments),
+  sets both tokens there and then deletes the repository secrets of those names. Until then the job still reads the
+  repository secrets, which a workflow on any branch can read. Should the first run after the merge come before that,
+  GitHub creates the environment by itself with no branch rule: the rule must then be added to it.
+- The proof is the next labelled pull request's review passing "Require a credential" with no repository secret of
+  those names left.
+- `ANTHROPIC_API_KEY`, should it ever be used, belongs in the same environment.
+- This pull request changes `.github/`, so the review fails it on purpose: the maintainer checks it by hand and merges
+  it with the bypass. It takes effect after the merge, as the review runs from `main`.
+- Production was not read for this change and nothing was deployed.
+
+## The top of the agent's own tournament range (2026-12-22)
+
+Production, as the main session read it on 22 Dec 2026 (this change read none): an agent sent
+`{"type":"widen_range","tournament_id":7004,"ovr_min":36,"ovr_max":null}` for its own public tournament T7004, range
+40 to 51. The plan meant a lower minimum; the `null` beside it removed the top for good (FoxLeague never puts one
+back), so the strongest teams could join a tournament the agent pays into. The owner's rules of that day: a public
+tournament the agent creates has a top at its own strength and needs no minimum; the top rises on a ladder counted back
+from the registration deadline, only while the tournament is short of teams; it may be removed only in the last 24
+hours and only while the deposit an unfilled tournament keeps is at least the agent's own entry fee (the owner: when
+what you lose by not playing is the fee or more, remove the cap, at least the games happen); a public one keeps its
+registration open 96 hours, so the ladder has a day before its first step. Each finding has a test of the same name in
+`test/fix-1222/` that failed on `main` at 9d19db4 for the reason given and passes now. Tests that pinned the old range,
+the old suggestion or the 3-day floor now create with a top and a start 96 hours out; none was weakened. Fixes by
+Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| WIDEN-1 | medium (a top removed for good: no money lost at once, a stronger field in a tournament the agent pays into) | A widen with `ovr_max: null` passed whenever the tournament was the agent's own and no 1v1: `null` counted as wider, so a plan that meant a lower minimum removed the top of T7004 (40 to 51 became 36 to any). The test sent that very action on a range of 40 to 51 and saw it allowed and FoxLeague's widen asked | The top of the agent's own tournament moves only as WIDEN-TOP and WIDEN-REMOVE allow; otherwise the whole action is refused, naming the top it keeps and telling the plan to leave `ovr_max` out (a side left out keeps its bound), so the next plan lowers the minimum alone. A lower minimum alone passes with the best XI OVR read or unread |
+| CREATE-TOP | the owner's rule (2026-12-22) | A public tournament the agent created could carry no top or one about 10 percent above its best XI OVR (the default since PR #36): stronger teams could join a tournament it pays into. The test saw a create without a top, a top of 55 over a best XI OVR of 41.5 and a create with the best XI OVR unread all allowed | A public tournament the agent creates by itself needs `ovr_max`, at most its best XI OVR rounded up (`ovrTop`), read right before the create; no minimum is needed; a missing or higher top is refused, as is a create with the best XI OVR unread. The snapshot suggests that top and counts the leaderboard teams under it. Private tournaments, targeted and open challenges, League + Knockout and the owner's own create (Telegram `/do`, `byOwner`) are unchanged |
+| WIDEN-TOP | the owner's rule (2026-12-22) | The top of the agent's own tournament could rise at any time to any value, with no reading of its strength or its seats. The test saw a raise 100 hours before the deadline, a raise above 5 percent at 60 hours, a raise with the minimum already seated and one with the best XI OVR unread all allowed | A ladder counted back from the registration deadline (`TOP_STEP_5_BEFORE_DEADLINE_MS` 72 hours, `TOP_STEP_10_BEFORE_DEADLINE_MS` 48 hours): no raise before 72 hours, then at most the best XI OVR plus 5 percent, from 48 hours plus 10 percent, rounded up and never above 100; each step only while fewer teams are seated than the minimum, from the tournament read right before (unread seats refuse); the best XI OVR read fresh for every raise (unread: refused). The plan's line for its own open tournament says what the top may rise to now and when the next step opens |
+| WIDEN-REMOVE | the owner's rule (2026-12-22) | A top could be removed at any time. The test saw a removal more than 24 hours before the deadline, with the minimum seated, with a deposit below the entry fee and with the deposit, the organizer fees or the seats unread all allowed | Removal only from 24 hours before the registration deadline (`TOP_REMOVAL_BEFORE_DEADLINE_MS`), while fewer teams are seated than the minimum and while the organizer deposit the agent paid at the create is at least its entry fee (from the create's own row since R140A-1, below). No removal while organizer fees are not live, while that deposit is not on record or while the seats, the entry fee or the best XI OVR is unread |
+| CREATE-96 | the owner's rule (2026-12-22) | A public tournament the agent created could close its registration 3 days after the create (ORG-3), which leaves the ladder no day before its first step. The test saw a create whose registration closed a minute short of 96 hours allowed, `actionDeadline` schedule it by its start less 3 days and the snapshot offer a start the new rule refuses | A public tournament the agent creates keeps registration open at least 96 hours after the create (`PUBLIC_DEADLINE_MIN_MS`); a sooner one is refused, naming the earliest start for its `registration_closes_minutes_before`; a clash refusal searches its free start from there. The snapshot offers no start sooner than 96 hours and an hour plus the plan's lead (each listed for a registration close up to 60 minutes, `OFFERED_START_MIN_MS`) and the calendar read counts its 10 starts from there; such a create runs by its start less 96 hours and its registration close. ORG-3's 3 days stay for a private one; Telegram `/do` keeps its 2 hours |
+| PROMPT-TOP | low (the maintainer's session, 2026-12-22; refusals, no money) | The prompt told the plan to set a range about 10 percent either way on its own open tournament and that a `null` top is removed for good: plans that followed it met the refusals of CREATE-TOP and WIDEN-1. The test saw both phrases in the prompt and none of the new words | Two lines of `src/strategist/prompt.ts` say what the rules take: on its own open tournament only a top, exactly its best XI OVR rounded up, no minimum, the top rising only as the snapshot's line for that tournament allows; on a widen the minimum may go lower at any time, the top rises only as far as that line says now and `ovr_max` null only when that line says removal is open. No date or live value: the prompt stays byte-stable from one change to the next (one cache write after the deploy) |
+| R140A-1 | low (the agent review of PR #140) | WIDEN-REMOVE took the deposit at stake from FoxLeague's quote for a new tournament of that shape today, not from the deposit the tournament holds: one created with no organizer payment (fees not live yet or nothing owed) whose quote later read a deposit of the entry fee or more opened the removal with nothing at stake. Whether the quote route answers for an existing tournament as for a new one is not verified either. The test (`test/fix-1222/R140A-1.test.ts`, red on 546690b) saw such a create's removal allowed, a removal with no record allowed, the executor ask the quote and the create row record no deposit | The amount at stake is the organizer deposit the agent paid at the create, from its own record: the confirmed create row keeps `organizerDepositFoxsy` next to `createdTournamentId` (the deposit part of the payment, not the private fee; 0 when FoxLeague asked no payment), `ownCreationDeposits` reads it (null when it is missing or not a whole number of 0 or more and when two rows of one id disagree) and `topRemovalRefusal` refuses below the entry fee or with no record. Neither the executor nor the snapshot reads the quote for a removal any more; the organizer fees live check stays. The plan's line says the removal stays closed and why when the record is missing or short, before the window too |
+| R140B-1 | low (the agent review's second round of PR #140, test only) | No test held the deposit record on the path where the create uses an organizer payment an earlier run made and no create used (`pendingOrganizer`): nothing is signed for the organizer there, yet the deposit is at stake. The code already recorded it; a mutation that records 0 on that path failed only the new test | A case in `test/fix-1222/R140A-1.test.ts` seeds a held payment of the quote's total (190), runs the create and checks that nothing was signed or booked for the organizer (one transaction, the seat), that the create carried `organizer_fee_tx_hash` once, that the held payment is used and that the row records `organizerDepositFoxsy` 150. No code changed |
+
+Stays open:
+- T7004, T6963 and T7375 already have no top: FoxLeague never puts one back and the agent never narrows, so they stay
+  open to every team until they start or are cancelled.
+- A tournament created before the create row kept its deposit (R140A-1: every one before this change reaches the
+  server, T7004 among them) has no record, so its top is never removed; the ladder's raises still apply to it. The
+  deposit recorded is the one the rules read from FoxLeague's quote at the create, the amount that payment carried; the
+  agent does not read back what FoxLeague holds for the tournament.
+- The prompt's create line (a start 2 hours to 30 days after the action runs) and its tournament line (start it at
+  least 2 hours ahead) still name FoxLeague's floors, not the 3 days of ORG-3 nor the 96 hours of CREATE-96: the
+  snapshot's offered starts and the refusals carry those, as since ORG-3 (the maintainer's decision).
+- Production was not read for this change.
+
+## The review's check: a run reached its model only if that model wrote something (2026-12-22)
+
+The owner's yes of 2026-12-22 to take foxsyai/mvxsafe #59 (read only) here, in a pull request of its own. mvxsafe's
+review of its #57 failed that day with no verdict and no further run. `test/review-workflow.test.ts` failed in 2 of its
+16 tests on 1831310: the check after a run whose own model wrote nothing (6 of 7 cases) and the chain of runs with such
+records (6 of 7 cases). It passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-11 | low (fails closed) | The check between two runs said a failed run reached no model only when its record showed an error, no cost and no model in the usage (REV-3). Claude Code asks Haiku for a side task before the first turn, so a run whose own model never answered (a used-up limit, no credit left) still showed a small cost and Haiku in its usage: the check said the run reached its model, no further run started and the review ended with no verdict | The check (`&reached_model` in `.github/workflows/claude-review.yml`, one script after each run but the last) reads the run's own model from the record's `system` `init` message and starts the next run only when that model is not in `modelUsage` or wrote 0 `outputTokens`: a model that wrote nothing posted nothing, so no comment is posted or billed twice. A record whose init message names no model or whose result lists no usage is judged as before. The run's model listed without a count of 0, a record without a result or one jq cannot read starts no further run. A verdict still stops the chain first. The record is the action's `claude-execution-output.json`, the SDK messages as they came: only the action's log hides the token counts (`sanitizeModelUsage` in the pinned v1.0.248). There the init message of PR #137's review named the same model id that keys `modelUsage`. Three choices are stricter than mvxsafe's, which starts the next run in each: an empty model name counts as none, a result without `modelUsage` is judged as before and the run's model listed without a numeric `outputTokens` starts nothing. The test feeds the check records shaped like the action's and walks the four runs with them |
+
+Stays open:
+- A model the init message names that is missing from `modelUsage` starts the next run, as in mvxsafe: that is the
+  record of 22 Dec (Haiku alone). It rests on Claude Code keying `modelUsage` by the id the init message names, as the
+  log of PR #137's review shows. The CLI (version and sha512) and the action (commit) are pinned, so a change there
+  comes only with a deliberate update, which should check this again.
+- This pull request changes `.github/`, so the review fails it on purpose: the maintainer checks it by hand and merges
+  it with the bypass. It builds on #138 and takes effect after the merge, as the review runs from `main`.
+- Production was not read for this change and nothing was deployed.
+
+## The agent review runs Fable on both tokens before Opus (2026-12-22)
+
+The owner's choice: Claude Fable 5.2 reviews on the main token and then on the backup token before Claude Opus 5.5
+reviews on either. mvxsafe made the same change to its copy of this workflow (foxsyai/mvxsafe #60, read only); this
+change follows it. `test/review-workflow.test.ts` failed in 6 of its 12 tests on 9d19db4 (the order of the runs, the
+first check's NEXT, the output `retry=true`, the chain of runs, the run the verdict names and the order `AGENTS.md`
+names) and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-10 | design (the owner, 2026-12-22) | The review ran Opus on the main token before Fable on the backup token: once Fable's limit was used up on the main token, Opus reviewed while Fable could still be reached on the backup token | `.github/workflows/claude-review.yml` runs Fable on the main token, Fable on the backup token, Opus on the main token, Opus on the backup token. The backup Fable run and its check moved up; every step id stays. Each check writes `next=<token>` (empty when no run follows) instead of `retry=true`, so one check can start either of two runs: after Fable on the main token the backup token (the main token when no backup token is set, `IF_NO_BACKUP`), after Fable on the backup token the main token, after Opus on the main token the backup token. A run that reached its model is still followed by none; how a check tells that a run reached no model is REV-3's, unchanged. "Enforce verdict" reads the runs in the new order, so the summary and the status name the run that gave the verdict. The test walks the four runs and the three checks as GitHub would run them, each condition and each check's env read from the workflow. `AGENTS.md` names the order |
+
+Stays open:
+- How a check tells that a run reached no model: REV-11 (the section above), in a pull request of its own.
+- This pull request changes `.github/` and `AGENTS.md`, so the review fails it on purpose: the maintainer checks it by
+  hand and merges it with the bypass. The new order takes effect after the merge, as the review runs from `main`.
+- Production was not read for this change and nothing was deployed.
+
+## FoxLeague's 10% royalty: sync and listing gas (2026-12-22)
+
+FoxLeague's #844 (next-foxleague `a26b7ac66`, on its mainnet branches since 19 Dec; read at `origin/main` `5918c7084`
+through git only, read only) prepares a 10% creator royalty on every card. The players contract upgrade that brings it
+is not on mainnet on 22 Dec 2026; FoxLeague announces its date at least 7 days ahead. Behind an owner switch, off from
+the upgrade, the upgraded contract moves a card still below 10% to 10% during a sync or a listing (one
+ESDTMetaDataUpdate it gives 2M gas) and refuses the call when the gas left cannot pay that move ("Not enough gas for the
+royalty update"). The owner wants the change on the server before the upgrade, so it must be harmless before and after
+it. Each finding has a test of the same name in `test/foxleague-1222/` that failed on `main` at 5fac2bd for the reason
+given and passes now. Fixes by Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| ROY-1 | medium (fails closed: no money lost, the training gains wait) | `syncTx` signed a served limit of at most 20M + 3M a card (FoxLeague's 18M + 3M a card and 2M to spare). Once the switch is on, FoxLeague serves min(18M + 3M a card + 2M a card below 10%, 600M) (`sync.rs` `sync_gas_limit`); a switch that cannot be read counts as on and a card with no royalty read as below 10%, so any number of the cards, up to all, may be counted. Every card minted before the upgrade carries 5%, so a sync of 2 or more of them was refused and their training gains never reached a match. The test saw a 2-card sync served 28M refused ("sync gas limit 28000000 is above 26000000"), its dry run end in an error and the most for one card (25M) refused (4 failed; today's limits, a guard, passed on both) | The cap counts every card below 10%, keeps the 2M spare and FoxLeague's ceiling: min(18M + 5M a card, 600M) + 2M. Still a cap: one gas over it, a limit that is no whole number and one of 0 or less are refused. Before the upgrade and while the switch is off FoxLeague serves the limit it serves today, signed as before. The second prepare is still held to the network fee booked from the first (SEC-17). SEC-20's fake prepare served 18M + 3M x 200 = 618M for 200 cards, above FoxLeague's 600M ceiling, which only the old cap let through; it now applies that ceiling as `sync.rs` does |
+| ROY-2 | low (gas band; no refusal on FoxLeague's figures) | The agent listed a card with 17.2M; FoxLeague's app lists with 19M since #844 and its site signs 19M on mainnet today. The upgraded contract (75,471 bytes, 72,036 today: about 343,500 more on every call) reads the owner switch on every listing (about 191,777 at depth 5 of its data trie) and, with the switch on, a card below 10% adds GetGasLeft and one move of about 1.29M. 17.2M is then about 1.29x of the gas a listing uses, under the 1.4x floor of the owner's band (`gasBand.test.ts` in FoxLeague: 1.4x to 1.8x, since MultiversX keeps the whole limit at 2x or more). On FoxLeague's figures such a listing still went through (about 5.1M left before the move, 3M needed), one upgrade or a heavier branch from failing. The test saw 17.2M and 1.287x (2 failed) | `GAS.auctionList` is 19M: 1.42x of a listing of a card below 10% with the switch on, 1.57x of one at 10% or with the switch off and 1.65x on the contract mainnet runs today, inside the band in each. `test/foxleague-1113/fl13-2-players-gas.test.ts` also holds every other players-contract limit of the agent inside the band on the upgraded contract (1.435x for shopPay to 1.56x for a waiver; only a sync and a listing make the move). SDK-1 signs its listing with the 17.2M its golden values were computed with on sdk-core 15.4.0 |
+
+Stays open:
+- FoxLeague's 1.29M for the move is a testnet estimate (its own note: re-measure once the upgraded contract runs). The
+  switch read is modelled at depth 5 of the data trie and the card's metadata read is not modelled (FoxLeague leaves
+  about 210,000 over the 1.4x floor for it). Read the gas used by the first listings and syncs after the upgrade and
+  again after the switch goes on.
+- The dates of the upgrade and of the owner switch are FoxLeague's: neither was announced on 22 Dec 2026.
+- The sync's cap is 2M a card looser than FoxLeague's formula while the switch is off. A FoxLeague that served more than
+  its own formula could have the agent sign that much more gas: at most 0.00002 EGLD a card at the protocol's 1/100
+  price for processing.
+- FoxLeague counts every card below 10% when its chain read fails (the DB-only fallback) or its switch read fails: for
+  cards already at 10% that limit is 2x or more of the gas used from 7 cards and MultiversX keeps all of it (FoxLeague's
+  accepted trade-off, about 0.0005 EGLD at 15 cards). The agent now signs such a limit, where it refused it before.
+- A sync prepared while the switch is off and sent after it goes on can be refused once by the contract (the network fee
+  is lost, the FOXSY stays); the next plan prepares again. A second prepare made after the switch went on serves a
+  higher limit than the first and is not signed (SEC-17): the next plan tries again.
+- Production was not read for this change.
+
+## FoxLeague's sign-in code and request budget (2026-12-21)
+
+FoxLeague's security change of 21 Dec 2026: #931 (fa0a908c0, the one-time sign-in code and the signed irreversible
+actions) and #933 (21b8219ca, the budget of requests that read the chain), both live on mainnet that day, read at
+next-foxleague `fcd7b6d86` (read only). The owner's decision of 21 Dec 2026: the agent signs its own Champions leave.
+Each finding has a test of the same name in `test/fix-1221/` that failed on `main` at f4bf4ee for the reason given and
+passes now. Fixes by Claude Opus 5.5. R135A-1 to R135A-3 are the three lows of this pull request's agent review
+(Claude Fable 5.2 at high effort); their tests failed on e810476 for the reason given and pass now. R135C-1 is the low of
+its third agent review; its test failed on 539e696 for the reason given and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SIGNIN-1 | high | The agent signed in only with FoxLeague's old text `foxleague:chain=1:auth-{ts}`, which FoxLeague takes only until 2027-01-06 14:00 UTC (`OLD_SIGN_IN_TEXT_UNTIL`). From then on every agent (the owner's ten and every installed copy) could not sign in: every read that needs a session and every action would fail. The test saw the old text signed where FoxLeague answered a code (7 of 7 failed) | `login` asks `POST /api/auth/challenge` for a one-time code. It signs the code's text only when `checkedSignCode` finds it to be exactly FoxLeague's sign-in text for the site of the configured FoxLeague address (`siteOf`, as FoxLeague's `site_of`: lower case, no scheme, port, path or leading `www.`), the agent's chain and the answer's own code, on one line of plain ASCII. Then it posts `{address, code, signature}` to `/api/auth/verify`. Any other text (another site, chain or code, an action's text, a second line, a character that is not plain ASCII) signs nothing. FoxLeague's issue time is its own: the local clock refuses nothing. Only a FoxLeague without the route (HTTP 404, older than #931) gets the old text, only before 2027-01-06 14:00 UTC; any other failure (a refusal, the 429 of its 30 codes a minute, an error, no answer) signs nothing and a later call asks again (after a pause since R135A-1). The 12-hour session and the one login shared by calls made together are kept. The test fakes that answered only `/api/auth/verify` serve the code route too, so none depends on the old text |
+| CHAMP-LEAVE-SIG | medium | Since #931 the leave of a Champions FoxLeague seat needs the wallet's signature of a one-time code issued for exactly that leave. The owner's leave through the agent (the dashboard's Leave, Telegram `/do`; the agent leaves no Champions seat by itself since LK-ALL) went out without it. FoxLeague refused it: "This action needs a fresh signature from your wallet". The test saw no code asked and the leave posted without a body, the executor passing no sign of a Champions seat and the kill switch not stopping the signature (4 failed, 3 controls passed) | Who may leave is unchanged. The leave rule tells a Champions seat by FoxLeague's `format` (`league_knockout`, read fresh for the leave), never by the title. For such a seat `leaveTournament` asks `POST /api/auth/action-challenge {action: "champions-leave", target: "<id>"}` and signs the text only when `checkedSignCode` finds it to be exactly the leave of that tournament for the site, the chain and the code. Then it posts `{code, signature}` with the leave. It asks for no other action and signs no decline, account delete, administrator text or sign-in text there. Right before the signature the executor checks for a stop as before a payment (the kill switch, a removed agent, back to dry run, the service stopping); a pause does not stop the owner's leave. A refusal books and credits nothing: the leave books nothing; the seat's entry keeps counting until the chain shows it back. A plain tournament's leave is unchanged |
+| RATE-1 | check, no finding | #933 counts a player's requests whose answer reads the chain: 60 a minute for a client address (an IPv6 address as its /64) and 30 for a wallet. Past them or while players' chain reads are busy, FoxLeague answers HTTP 429 with `Retry-After` (3 s for a busy read, 5 s while another check of the wallet runs) and code `tx_pending`, no verdict on the request. The owner's ten agents run in one process behind one address. Checked: whether a 429 turns into a value, loses the follow-up of a signed transaction or is asked again too soon; whether the agents' own pace stays under the budgets | No change: no behaviour to fix was found, so no test was added. A GET answered 429 is asked again at most 3 times, each after the longer of its own back-off and `Retry-After` (one over 60 s is not waited for); a POST is never asked again (`requestJson`). FoxLeague's 429 is its envelope, so `call()` throws `ApiRefusal` with code `tx_pending`: a read stays unknown (null with a warning) and the rules refuse. The confirms after a payment keep their hash on `tx_pending` and confirm it again (`/shop/confirm`, `/shop/ranked-ticket`, `/shop/medicine`, a paid join: `pending.ts`). The registration asks again 6 times 8 s apart, longer than the 3 s and 5 s FoxLeague asks for, with its fee booked. A refused `/sync/confirm` or `/fusion/confirm` leaves the spend booked; FoxLeague's chain indexer records a committed sync (`promote_committed_synced_pair`) or fusion on its own. The relay's 429 still means nothing was broadcast: every read of `relay_registration` that can be refused returns before `broadcast_raw` (which takes no permit); nothing reads after it. Of the snapshot's reads only the own roster (`GET /api/players/{address}` with the session, kept 30 s by FoxLeague) reads the chain; the rest come from FoxLeague's records. With one snapshot a plan for each agent (every 60 minutes, give or take 10) and a plan's few paid actions, ten agents send about 10 to 30 counted requests an hour. Even when all ten plan in the same minute that is 10 roster reads and their first actions: under the 60 of the address; each wallet stays far under its 30. All FoxLeague requests of the process share one limiter of 5 a second |
+| R135A-1 | low (the agent review of this pull request; fails closed, no money at risk) | A failed sign-in was asked again by every next call with no pause. FoxLeague gives one machine 30 sign-in codes a minute. Calls made together shared one sign-in, but once it failed the next call that needed a session asked a new code at once; the old text was held to one sign-in a second per wallet. During a FoxLeague fault one snapshot makes several groups of session reads in a row, so ten agents on one address could spend the budget; every sign-in was then answered 429 (a POST, never asked again) up to a minute after FoxLeague was well again: the agents stayed blind longer than the fault. The test saw four codes asked for four calls in a row and another wallet ask a code inside the `Retry-After` of a 429 (3 failed) | A wallet's failed sign-in is held for 20 seconds (`SIGN_IN_PAUSE_MS`): the calls in that time get its refusal, with the time it is asked again, without asking FoxLeague; ten wallets that each ask at most once in 20 seconds stay within the 30 a minute. A 429 of the code route spends the budget of the machine, so it holds every wallet until its `Retry-After` (seconds or a date), held to a minute as the reads hold it (ATTACK-4); a 429 without a readable one holds them for the 20 seconds. A session signed in clears the wallet's hold; calls made together still share one sign-in |
+| R135A-2 | low (the agent review of this pull request; the careful direction, no money lost) | "Nothing signed, nothing sent" was thrown as a plain `Error` (the text check of `checkedSignCode`, the end of the old text); a code route or a verify without an answer threw what the transport threw. Several callers read "not an `ApiRefusal`" as "the answer was lost, the call may have gone through": a Play whose session passed its 12 hours and whose new sign-in failed this way read the active match back (the same failure) and was marked `startUnknown`, so a match never asked counted as a start and the owner read "the start got no answer"; the same held for a create after its organizer payment (`noAnswer`). A sign-in refused by FoxLeague during a paid seat's confirm ended the action with "paid but not seated ... FoxLeague refunds an unseated entry" for a confirm never asked. The test saw the Play counted as a start, the failures of the sign-in and of a Champions leave before anything was sent read as lost answers and the paid seat's confirm not asked again (4 failed) | Every failure of the sign-in (a refusal, no answer, a page that is not JSON, a text that is not FoxLeague's, the old text after its end) is a `NotSent`, an `ApiRefusal` that says the call needing the session was not sent. In a Champions leave every failure before the leave is sent (the id, the sign-in, the code asked, its text check) is one too, never worded as an answer of unknown meaning; the leave's own answer stays what it is, since a lost one may come after FoxLeague took the leave. `retryable` asks a confirm after a payment again with the same hash when its sign-in failed, as after a lost answer. A Play whose sign-in failed is a refusal and no start |
+| R135A-3 | low (the agent review of this pull request; the owner's preview) | The dry-run line of a Champions FoxLeague leave named one POST, while the live leave also asks `POST /api/auth/action-challenge` and signs FoxLeague's text with the wallet: the preview of what the wallet signs left the signature out (1 failed; the plain leave's line is a guard that passes on both) | When the verdict's facts say `champions`, the line names `POST /api/auth/action-challenge {action: champions-leave, target: <id>}`, the wallet's signature of FoxLeague's text for this leave and `POST /api/tournaments/<id>/leave {code, signature}`. A plain leave keeps its line |
+| R135B-1 | low (the second agent review of this pull request; records only) | The manual sync's "Stays open" list and section 34 of `docs/FOXLEAGUE-INTEGRATION.md` still left the sign-in code and the signed Champions leave to "another branch", while this pull request ships both: the record contradicted the code | The three passages say the sign-in and the leave are done here (SIGNIN-1, CHAMP-LEAVE-SIG) and that the agent asks for no Decline code. Words only, no test |
+| R135C-1 | low (the third agent review of this pull request; hardening) | `notSent()` kept the words of its cause: a sign-in answered by a page that is not JSON (an edge in front of FoxLeague) gave a `NotSent` with up to 300 characters of that page (`HttpError`), repeated by `signInHeld` for 20 seconds. Code that reads an `ApiRefusal`'s words as FoxLeague's answer about the request took a `NotSent` for one. A confirm waiting after a payment (`pending.ts`) read it as final: a sign-in answered by a page holding "refunded", "cannot be used" or "already processed" settled the row for a confirm never asked; with "already refunded" its FOXSY was credited back against the caps while still spent (rule 3). The own team (`team()`) read "not found" in it as no team without the `team:` warning, where `main` kept it unread (rule 4). The rest of the tree read the same way: an action whose tournament read could not sign in was refused as "tournament not found"; a name check that could not sign in said FoxLeague refused the name (or that it was taken); a create whose answer was lost and whose next ask could not sign in said nothing was created; "Do NOT pay again" in a `NotSent` dropped the hash of a paid seat (its join and its waiting confirm). The test saw the page's text in the refusal, both payments settled, the team read as none, "not found", the name refused, "nothing created" and the seat asked without its hash (8 failed) | A `NotSent` gives only the status of an answer that is not FoxLeague's envelope (`HTTP <status>`, as `call()` does), never its text; FoxLeague's own refusal in its envelope keeps its words (a Champions leave's code route also its code and status). A confirm whose sign-in failed is never final: the row waits, is asked again with the same hash and its FOXSY keeps counting. `team()` rethrows a `NotSent` before its "not found" test: the own team stays unread with the warning. The executor's tournament read ends the action with the sign-in's words; the name check says the name could not be checked; a create whose answer was lost and whose next ask could not sign in is told as one FoxLeague may have created (the next plan reads the tournaments) and is not asked again while the sign-in is held; "Do NOT pay again" is read only in an answer to a request that was sent. Checked with no change: `user()` and the read of a card's owner (`refunds.ts`) send no session, so they meet no `NotSent`; the patterns read at the start of FoxLeague's words (busy servers, a seat held, a creation still pending, an answer about an organizer payment, a seat's final answers) never match one, whose words start with the agent's own; the codes, statuses and data read (`ranked_ticket_required`, `organizer_fee_required`, `fusion_prepare_pace`, `tx_pending`, the relay's statuses, the exact "Tournament not found" of `rivals.ts`, the badge's `payment_required`) are never set on a sign-in's `NotSent`; the Champions leave's `NotSent` keeps them but reaches only its activity line; a save, a Play and a fusion prepare read one as nothing done, which it is; a confirm after a payment asks again with the same hash (R135A-2); the relay keeps the fee counted (the careful side) |
+
+Stays open:
+- An installed agent keeps the old text until it takes a release with this change. That release must reach the owner's
+  server and every installed copy before 2027-01-06 14:00 UTC; from then on an agent without it signs in no more.
+- Done in the same pull request: the manual sync below (SYNC-7) records the route shapes at FoxLeague's 21 Dec commit,
+  the two code routes included (56 routes); `docs/ECONOMY-AND-RULES.md` says 56 routes.
+- The agent tells a Champions seat by `format` `league_knockout`, FoxLeague by `snapshot_at`. FoxLeague requires the one
+  with the other; a League + Knockout without `snapshot_at` (none seen) would get a code it does not need; FoxLeague
+  reads no body on a plain leave.
+- The old text's end is judged by the local clock, as FoxLeague's own page does: a clock far off may try the old text
+  after FoxLeague closed it (refused, nothing gained), only after a 404.
+- RATE-1 reads FoxLeague's code and the agent's pace; it measured nothing on mainnet. The agent keeps no count of the
+  requests FoxLeague counts. A 429 on a request that writes is no verdict for FoxLeague: the agent reads it as refused
+  (a left seat keeps its entry counted, the cautious side) and the next snapshot reads what is true.
+- R135A-1's 20 seconds keep ten wallets within FoxLeague's 30 sign-in codes a minute; more agents on one machine may
+  still reach it during a fault; the 429 then holds them all until its `Retry-After`. A 429 that is not FoxLeague's
+  envelope (a page of an edge in front of it) is read with no `Retry-After`: only each wallet's 20 seconds hold it.
+- The activity line of a `NotSent` still starts "refused by FoxLeague:", as every refusal does (R135A-2); a fusion
+  prepare that could not sign in says "FoxLeague says not now:", the relay "FoxLeague's relay answered:" and a payment
+  given up on "FoxLeague's last answer". The words after them say what failed (since R135C-1 never the text of a page);
+  nothing is decided on them.
+- A `NotSent` still carries FoxLeague's own words about a sign-in it refused in its envelope. R135C-1's test uses
+  stand-ins for them: FoxLeague's texts of those refusals were not read for this.
+- Production was not read for this work and nothing was deployed.
+
+## Manual sync to FoxLeague of 21 December (2026-12-21)
+
+FoxLeague's `origin/main` fcd7b6d86 is its promotion to mainnet of 21 Dec; its manual is at `21b8219ca`. Its #923 (owner
+2026-12-19) makes a yellow card ban last at least 48 hours from the kickoff of the match that gave it, live Fri 25 Dec
+2026 14:00 UTC (mainnet's `/api/config` read on 21 Dec: `card_bans.ban_min_hours` 48, `ban_min_hours_live_from`
+`2026-12-25T14:00:00Z`). FoxLeague's repository next to this one was read through git only (read only); mainnet's
+public `/api/config`, one card and one listing were read once each. Details in `docs/FOXLEAGUE-INTEGRATION.md`, section
+34. In `test/sync-1221/SYNC-7.test.ts` SYNC7-1 and SYNC7-2 failed on f4bf4ee
+(SYNC7-2's half on the format is a guard that passes on both), BAN48-1 to BAN48-3 failed on 4cdaa7f and BAN48-4 and
+BAN48-5 on c1f91ce; all pass now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-7 | info | The agents' manual was FoxLeague's of 17 Dec; 15 pages of FoxLeague's manual changed by 21 Dec, 9 of the 16 the agents take in. Ten of the 54 route shapes changed, each adding a field to an answer or an optional field to a request (`suspended_until` on a card and a listing, two `card_bans` keys, `joined_by_you` on a tournament, a `seats` filter, the sign-in's `code`, a signed message on a leave); none is removed or retyped | Synced to `21b8219ca` (16 pages). The settings record carries `card_bans.ban_min_hours` and `card_bans.ban_min_hours_live_from`. SYNC6-1 keeps its wording checks with FoxLeague's new ban text; the commit is pinned by SYNC7-1 |
+| SYNC7-2 | info (the plan's reading; no money path) | The new page `mechanics/divisions.mdx` sits in a folder the sync takes in whole. It describes a league that is not live (sign-up from 11 Jan 2027, round 1 on 25 Jan) with its sign-up, the entry paid up front "in one signature like any tournament entry" and the offers: a plan reading it could propose an entry the executor refuses | Left out on purpose with its reason, as the World Cup preview: the copy carries no sign-up, payment or offer of a season. The join and create rules refuse the format (`unsupportedFormat`; `parseAction` takes four formats for a create): a guard, unchanged. The other pages still say in short what a season changes for a team outside it |
+| BAN48-1 | low (no money lost: FoxLeague refused first) | From 25 Dec a card whose ban a match has served stays Suspended until 48 hours after the kickoff that gave it (`suspended_until`); FoxLeague's Fusion tab, `can-fuse` and the prepare refuse it. The agent read only `bans_pending`: the fuse rule passed such a card in the old fusion and in the one that mints, so the plan reached FoxLeague's refusal (a planned fusion lost; nothing signed, because both checks of FoxLeague run before the signature) | The card view reads `suspended_until` (`suspendedUntil`, a time still ahead) and the fuse rule refuses "#n is suspended until ...: a card inside the hours of its ban cannot be fused before then", before the prepare is asked |
+| BAN48-2 | low (rule 4) | A card whose `suspended_until` FoxLeague left out or served as no time read as free | Once a ban can carry a time (`ban_min_hours_live_from` passed; a moment that is no time counts as passed) a card without it is unknown (`disciplineUnread`): no match, entry or fusion acts on it blind. A value that is no time is unknown whenever the bans count. The executor's read of a card at auction takes the same view (a bid on it is refused as unread) |
+| BAN48-3 | low (the plan's view; ELO at stake) | The plan read a card inside its time as free: no mark on its squad or auction line, none in "Suspended in your 18"; the check of the agent's own tournaments counted it at the start, so a squad short of 11 there (a forfeit, the full K lost at every match) read "still fits". The "Cards and injuries" line named one match | The squad lines say "SUSPENDED-until <time> (ban served)" or "(and a ban to serve)", the auction lines "suspended until <time>"; "Suspended in your 18" names each time and what it does; the own tournament check counts a card out while its time is ahead at the start; the "Cards and injuries" line gives FoxLeague's hours with the kickoff they count from. The prompt is unchanged (byte-stable): its paragraph points to that line and its "misses its team's next tournament match" still holds |
+| BAN48-4 | low (wording) | "How it plays" said a ban costs the next tournament match only; the README did not say a ban lasts a time | Both give the rule in general words with an example (48 hours) and no date; both say that the agent never fuses a card still inside the time of its ban |
+| BAN48-5 | low (wording) | The maintainers' records named a ban of one match | `docs/ECONOMY-AND-RULES.md` (6a; 18a on the Divisions) and section 34 of `docs/FOXLEAGUE-INTEGRATION.md` name the 48 hours with the moment, FoxLeague's keys and that the agent reads them live |
+
+Stays open:
+- The Divisions: the agents' entry once FoxLeague's final rules are out (the owner's decision of 17 Dec 2026; about
+  4 Jan 2027). With it come the daily window (12:00 to 17:00 UTC while a season runs, when no other tournament match and
+  no 1v1 kicks off: the create rule and the starts the snapshot offers do not know it yet; how FoxLeague refuses a
+  create inside it cannot be read on its main yet), the pool factor (half the XP and half the ELO gain for a team
+  outside them) and a card's first division match of the game day outside both daily caps.
+- An open tournament of a format the agent does not know (a Divisions group, if FoxLeague lists one among the open
+  tournaments) is still listed in the snapshot like any other; the join refuses it before anything is paid.
+- The prompt's Cards and injuries paragraph says a ban costs the team's next tournament match; the 48 hours are in the
+  snapshot's line and the manual. Changing the prompt waits for a change that needs it (byte-stable for the cache).
+- The sign-in with a one-time code (the old text until 6 Jan 2027 14:00 UTC) and the signed message before a Champions
+  FoxLeague leave: done in the same pull request (SIGNIN-1, CHAMP-LEAVE-SIG in the section above). The agent never
+  declines an invitation, so it asks for no Decline code.
+- FoxLeague's chain read budgets (30 requests a wallet and 60 a client address a minute): several agents on one server
+  share one address; whether their reads reach 60 a minute was not measured.
+- Production was not read for this change. It reaches the server with the next deploy; the 48 hours count from Fri
+  25 Dec 2026 14:00 UTC.
+
 ## The release check before v1.1.2 (2026-12-20)
 
 The fresh install check of c21eafe, the commit v1.1.2 is cut from. No agent and no install is affected.
@@ -3775,7 +4253,7 @@ Stays open:
 - Reading `viewer_join_refusal` of the tournament detail as one more check before an entry is paid (an executor change;
   today the agent's own rules refuse the same cases first).
 - Climber's Max shop payment (2,000) was sized on the old booster price; it still covers the booster and the waivers up to
-  2,000. Whether to lower it is the owner's call.
+  2,000. Whether to lower it was the owner's call: the owner decided on 17 Dec 2026 that it stays 2,000.
 - The gas of FoxLeague's royalty move in passing (sync and auction listing, #844, behind an owner switch that is off) is
   a separate change.
 - Production was not read for this change. It reaches the server with the next deploy; the public pages say 1,000

@@ -27,7 +27,8 @@ function prepare(nonces: number[], o: Over = {}): SyncPrep & { player_count: num
     hexOfString('syncMyStats'),
     ...(o.tail ?? [u64Hex(1_797_000_000), 'ab'.repeat(64), ...nonces.flatMap(n => [u64Hex(n), o.attrs ?? ATTRS])]),
   ].join('@')
-  return { sc_call_data: data, receiver: MAINNET.playersContract, gas_limit: 18_000_000 + 3_000_000 * nonces.length, foxsy_cost: foxsy.toString(), nonces, player_count: nonces.length, wait_seconds: 0 }
+  // FoxLeague's limit with no card below 10%, under its 600M ceiling (sync.rs `sync_gas_limit`; ROY-1).
+  return { sc_call_data: data, receiver: MAINNET.playersContract, gas_limit: Math.min(18_000_000 + 3_000_000 * nonces.length, 600_000_000), foxsy_cost: foxsy.toString(), nonces, player_count: nonces.length, wait_seconds: 0 }
 }
 const TIME = u64Hex(1_797_000_000)
 const SIG = 'ab'.repeat(64)

@@ -93,8 +93,10 @@ test('R122A-1b one window is one range; more than two runs a shape are cut to tw
   const one = renderDigest(agentSees(0, [league(501, 2)]))
   assert.equal(namedRuns(one, 'round_robin of 3').length, 1, one)
   // Three shorter leagues close together: three wear windows for a round robin of 3, with starts offered between them
-  // (the wear of each league counts against the starts after it, so the gaps are short).
-  const mine = () => [short(601, 2), short(602, 3.8), short(603, 6.95)]
+  // (the wear of each league counts against the starts after it, so the gaps are short). 25 hours later than on 30b2a42
+  // (2, 3.8 and 6.95 days): the first start offered moved from 3 days to 97 hours ahead (CREATE-96, 22 Dec 2026).
+  const SHIFT = 25 / 24
+  const mine = () => [short(601, 2 + SHIFT), short(602, 3.8 + SHIFT), short(603, 6.95 + SHIFT)]
   const many = renderDigest(agentSees(0, mine()))
   const note = many.split('\n').find(l => /skipped for wear/.test(l)) ?? ''
   const part = partOf(many, 'round_robin of 3')

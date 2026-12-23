@@ -27,10 +27,11 @@ import { TEST_SETTINGS, dryWallet, liveWallet, setup, snapshot, tournament, with
 const H = 3600_000
 const MIN = 60_000
 /**
- * Four days from now (UTC): 18:48 that day is 90 to 115 hours ahead, whatever the time the suite runs. It was two days
- * until a tournament the agent creates had to start 3 days ahead or more (ORG-3, 19 Nov 2026).
+ * Five days from now (UTC): 18:48 that day is 114 to 139 hours ahead, whatever the time the suite runs. It was two days
+ * until a tournament the agent creates had to start 3 days ahead or more (ORG-3, 19 Nov 2026) and four until a public
+ * one had to keep its registration open 96 hours (CREATE-96, 22 Dec 2026).
  */
-const DAY = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10)
+const DAY = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)
 const at = (hm: string) => Date.parse(`${DAY}T${hm}Z`)
 /** A whole UTC minute in the form the action takes. */
 const minute = (ms: number) => `${new Date(ms).toISOString().slice(0, 16)}Z`
@@ -47,12 +48,17 @@ function busyCalendar(s = snapshot()) {
   return s
 }
 
-/** The public Silver round robin of 3 agents 7 and 9 planned, at a start of the action's own. */
-const trio = (start: Record<string, unknown>) => ({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, ...start })
+/**
+ * The public Silver round robin of 3 agents 7 and 9 planned, at a start of the action's own. Its top is the fixture's
+ * best XI OVR of 20 (CREATE-TOP, 22 Dec 2026: a public tournament the agent creates takes one).
+ */
+const trio = (start: Record<string, unknown>) => ({ type: 'create_tournament', title: 'Evening Trio', format: 'round_robin', tier: 'silver', max_teams: 3, min_teams: 3, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20, ...start })
+/** The best XI OVR the executor reads for that top. */
+const BEST = { bestXiOvr: async () => ({ best_xi_ovr: 20 }) }
 
 /** One dry run of one action, on an executor of its own (each create books its fee in the dry ledger). */
 async function dry(action: Action, s = busyCalendar(), byOwner = false) {
-  const m = setup()
+  const m = setup({ fox: BEST })
   const [r] = await m.exec.run(m.agent(), dryWallet, s, [{ action, reason: '', ...(byOwner ? { byOwner: true as const } : {}) }])
   return r!
 }
@@ -65,6 +71,7 @@ test('SM-1 the live case: a 3-team round robin in the only gap of 72 hours (18:4
   const created: Record<string, unknown>[] = []
   const m = setup({
     fox: {
+      ...BEST,
       organizerFeeQuote: async (_w: unknown, body: Record<string, unknown>) => (quoted.push(body.starts_at), NOTHING_OWED),
       createTournament: async (_w: unknown, body: Record<string, unknown>) => (created.push({ ...body }), { id: 55 }),
       tournament: async () => tournament(55),
@@ -114,10 +121,12 @@ test('SM-3 a start less than 2 hours or more than 30 days after the create runs 
   const far = await dry(parseAction(trio({ starts_at: minute(ceil(now + 30 * 24 * H) + MIN) })), empty())
   assert.equal(far.status, 'refused', far.summary)
   assert.match(far.summary, /more than 30 days/)
-  // Inside the bounds, by a minute or two: 2 hours for a create the owner asks for, 3 days for the agent's own (ORG-3).
+  // Inside the bounds, by a minute or two: 2 hours for a create the owner asks for, 3 days for the agent's own (ORG-3),
+  // and for a public one of its own registration open 96 hours (CREATE-96), here 97 hours with its close of 60 minutes.
   assert.equal((await dry(parseAction(trio({ starts_at: minute(ceil(now + 2 * H) + 2 * MIN) })), empty(), true)).status, 'dry_run')
   assert.match((await dry(parseAction(trio({ starts_at: minute(ceil(now + 2 * H) + 2 * MIN) })), empty())).summary, /less than 3 days from now/)
-  assert.equal((await dry(parseAction(trio({ starts_at: minute(ceil(now + 72 * H) + 2 * MIN) })), empty())).status, 'dry_run')
+  assert.match((await dry(parseAction(trio({ starts_at: minute(ceil(now + 72 * H) + 2 * MIN) })), empty())).summary, /less than 96 hours from now/)
+  assert.equal((await dry(parseAction(trio({ starts_at: minute(ceil(now + 97 * H) + 2 * MIN) })), empty())).status, 'dry_run')
   assert.equal((await dry(parseAction(trio({ starts_at: minute(floor(now + 30 * 24 * H) - 2 * MIN) })), empty())).status, 'dry_run')
   // The whole hours keep their own bounds at the parser.
   for (const h of [1, 721]) assert.throws(() => parseAction(trio({ starts_in_hours: h })), /starts_in_hours must be an integer in \[2, 720\]/)
@@ -155,31 +164,35 @@ test('SM-4 a start that cannot be read is refused: by the parser for a plan, by 
 })
 
 test('SM-5 the whole hours still work: parsed as before, created that many hours after the run, and a clash names the first free start as starts_at', async () => {
-  const old = parseAction(trio({ starts_in_hours: 96 }))
-  assert.equal((old as { starts_in_hours?: number }).starts_in_hours, 96)
+  // 120 hours since 22 Dec 2026: a public create of the agent's keeps its registration open 96 hours (CREATE-96).
+  const old = parseAction(trio({ starts_in_hours: 120 }))
+  assert.equal((old as { starts_in_hours?: number }).starts_in_hours, 120)
   assert.equal('starts_at' in old, false)
   const created: Record<string, unknown>[] = []
-  const m = setup({ fox: { createTournament: async (_w: unknown, body: Record<string, unknown>) => (created.push({ ...body }), { id: 55 }), tournament: async () => tournament(55), joinTournament: async () => ({}) } })
+  const m = setup({ fox: { ...BEST, createTournament: async (_w: unknown, body: Record<string, unknown>) => (created.push({ ...body }), { id: 55 }), tournament: async () => tournament(55), joinTournament: async () => ({}) } })
   const before = Date.now()
   await withLive(m.store, async () => {
     const [r] = await m.exec.run(m.agent(), liveWallet, snapshot(), [{ action: old, reason: '' }])
     assert.equal(r!.status, 'confirmed', r!.summary)
   })
   const start = Date.parse(String(created[0]!.starts_at))
-  assert.ok(start >= before + 96 * H && start <= Date.now() + 96 * H, `96 hours after the run: ${created[0]!.starts_at}`)
+  assert.ok(start >= before + 120 * H && start <= Date.now() + 120 * H, `120 hours after the run: ${created[0]!.starts_at}`)
   assert.equal(Date.parse(String(created[0]!.deadline)), start - 60 * MIN)
-  // In the busy calendar: the first free start in the form that lands in the gap. 80 hours always falls inside T901
-  // (it runs to 18:48 on DAY, at least 90 hours ahead); 50 hours landed in the gap when run from 17:48 to 17:51 UTC.
-  const r = await dry(parseAction(trio({ starts_in_hours: 80 })))
+  // In the busy calendar: the first free start in the form that lands in the gap. 105 hours always falls inside T901
+  // (it runs to 18:48 on DAY, at least 114 hours ahead) and keeps registration open 96 hours; 50 hours landed in the
+  // gap when run from 17:48 to 17:51 UTC.
+  const r = await dry(parseAction(trio({ starts_in_hours: 105 })))
   assert.equal(r.status, 'refused', r.summary)
   assert.match(r.summary, new RegExp(`the first free start for this format and size is starts_at ${DAY}T19:48Z`))
 })
 
-test('SM-6 a create at a fixed minute runs before it is too late: its deadline is its start less 3 days (the agent\'s own, ORG-3; 2 hours before it), or less its registration close and 30 minutes', () => {
-  assert.equal(actionDeadline(parseAction(trio({ starts_at: `${DAY}T19:49Z` })), snapshot()), at('19:49') - 72 * H)
-  assert.equal(actionDeadline(parseAction(trio({ starts_at: `${DAY}T19:49Z`, registration_closes_minutes_before: 120 })), snapshot()), at('19:49') - 72 * H)
+test('SM-6 a create at a fixed minute runs before it is too late: its deadline is its start less 3 days (the agent\'s own, ORG-3; 2 hours before it), or less its registration close and 30 minutes; for a public one of its own, less its registration close and 96 hours (CREATE-96)', () => {
+  assert.equal(actionDeadline(parseAction(trio({ starts_at: `${DAY}T19:49Z` })), snapshot()), at('19:49') - 97 * H)
+  assert.equal(actionDeadline(parseAction(trio({ starts_at: `${DAY}T19:49Z`, registration_closes_minutes_before: 120 })), snapshot()), at('19:49') - 98 * H)
+  // A private one keeps ORG-3's 3 days.
+  assert.equal(actionDeadline(parseAction(trio({ starts_at: `${DAY}T19:49Z`, ovr_max: undefined, invite_user_ids: [11, 12] })), snapshot()), at('19:49') - 72 * H)
   // Without a snapshot too: the start is in the action itself.
-  assert.equal(actionDeadline(parseAction(trio({ starts_at: `${DAY}T19:49Z` })), null), at('19:49') - 72 * H)
+  assert.equal(actionDeadline(parseAction(trio({ starts_at: `${DAY}T19:49Z` })), null), at('19:49') - 97 * H)
   // Whole hours count from the run: no time limit, as before.
   assert.equal(actionDeadline(parseAction(trio({ starts_in_hours: 24 })), snapshot()), null)
 })
@@ -215,6 +228,7 @@ test('SM-9 whole hours: FoxLeague is sent the start the slot check used, counted
     const created: Record<string, unknown>[] = []
     const m = setup({
       fox: {
+        ...BEST,
         // The reads before the create take time (here 90 seconds) after the executor took its moment.
         organizerFeeQuote: async () => (mock.timers.tick(90_000), NOTHING_OWED),
         createTournament: async (_w: unknown, body: Record<string, unknown>) => (created.push({ ...body }), { id: 55 }),
@@ -225,10 +239,10 @@ test('SM-9 whole hours: FoxLeague is sent the start the slot check used, counted
     const s = snapshot()
     s.config!.organizer_fees = LIVE_FEES
     await withLive(m.store, async () => {
-      const [r] = await m.exec.run(m.agent(), liveWallet, s, [{ action: parseAction(trio({ starts_in_hours: 96 })), reason: '' }])
+      const [r] = await m.exec.run(m.agent(), liveWallet, s, [{ action: parseAction(trio({ starts_in_hours: 120 })), reason: '' }])
       assert.equal(r!.status, 'confirmed', r!.summary)
     })
-    assert.equal(created[0]!.starts_at, new Date(t0 + 96 * H).toISOString())
+    assert.equal(created[0]!.starts_at, new Date(t0 + 120 * H).toISOString())
   } finally {
     mock.timers.reset()
   }
@@ -274,9 +288,10 @@ const floorMin = (ms: number) => Math.floor(ms / MIN) * MIN
 const FIRST_FREE = /the first free start for this format and size is starts_at (\S+)/
 /**
  * How far the agent's floor moved when its own creates had to start 3 days ahead (ORG-3, 19 Nov 2026): from 2 hours to
- * 72. These tests keep their calendars as they were, that much later, so each start sits where it sat against the floor.
+ * 72; then for a public one to 97, its registration open 96 hours and closing an hour before it (CREATE-96, 22 Dec 2026).
+ * These tests keep their calendars as they were, that much later, so each start sits where it sat against the floor.
  */
-const SHIFT = 70 * H
+const SHIFT = 95 * H
 
 /** A dry run of the 3-team create at `start`, with the mocked clock set to `at`. */
 async function createAt(start: string, s: ReturnType<typeof snapshot>, at: number) {
@@ -291,7 +306,7 @@ function freeLine(s: ReturnType<typeof snapshot>): string {
   return text.split('\n').find(l => l.startsWith("Free for a new tournament's whole window")) ?? ''
 }
 
-test('R74A-1 a calendar free now: the first free start a clash names is still far enough ahead (3 days since ORG-3) when the next plan creates it, one tick later or at the latest', async () => {
+test('R74A-1 a calendar free now: the first free start a clash names is still far enough ahead (3 days since ORG-3, 96 hours of registration since CREATE-96) when the next plan creates it, one tick later or at the latest', async () => {
   mock.timers.enable({ apis: ['Date'], now: Date.now() })
   try {
     const now = Date.now()
@@ -318,7 +333,7 @@ test('R74A-1 a stretch free now that is too short for that room is not named: th
   try {
     const now = Date.now()
     const s = snapshot()
-    // Free until 74 hours ahead: a 3-team round robin fits from 72 h to 72 h 51 min ahead, too soon for the next plan.
+    // Free until 99 hours ahead: a 3-team round robin fits from 97 h to 97 h 51 min ahead, too soon for the next plan.
     s.market.slots = [{ id: 951, title: 'Soon', start: now + SHIFT + 4 * H, end: now + SHIFT + 30 * H }]
     const r = await dry(parseAction(trio({ starts_at: minute(ceilMin(now + SHIFT + 10 * H)) })), s)
     assert.equal(r.status, 'refused', r.summary)
@@ -331,7 +346,7 @@ test('R74A-1 a stretch free now that is too short for that room is not named: th
   }
 })
 
-test("R74A-2 a gap open now: the first start the plan request gives is still far enough ahead (3 days since ORG-3) when the create runs, up to the end of its plan's window", async () => {
+test("R74A-2 a gap open now: the first start the plan request gives is still far enough ahead (3 days since ORG-3, 96 hours of registration since CREATE-96) when the create runs, up to the end of its plan's window", async () => {
   mock.timers.enable({ apis: ['Date'], now: Date.now() })
   try {
     const now = Date.now()
@@ -355,8 +370,8 @@ test('R74A-2 a gap open now that is too short once that room is added is not off
   try {
     const now = Date.now()
     const s = snapshot()
-    // Free until 73 h 30 min ahead (a 3-team round robin fits from 72 h to 72 h 21 min ahead, before this plan's create
-    // can run), then from 100 to 103 hours ahead.
+    // Free until 98 h 30 min ahead (a 3-team round robin fits from 97 h to 97 h 21 min ahead, before this plan's create
+    // can run), then from 125 to 128 hours ahead.
     s.market.slots = [
       { id: 970, title: 'Soon', start: now + SHIFT + 3.5 * H, end: now + SHIFT + 30 * H },
       { id: 971, title: 'After', start: now + SHIFT + 33 * H, end: now + SHIFT + 100 * H },

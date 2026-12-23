@@ -49,15 +49,17 @@ the normal tick).
 - **Competition levels**: a ranked game costs a ticket for the team that starts it. The agent presses start first and pays only when FoxLeague asks for a ticket, within your Max shop payment; a game the AI fills is free and keeps the ticket. Only the team that paid earns XP and a competitive match; the team drawn in pays nothing and only its rating moves. A Bronze tournament has an entry and a prize pool and earns too, so the agent weighs it next to Silver and Gold. Each card counts a limited number of competitive matches a day; the agent reads the numbers from FoxLeague.
 - **ELO pair cap**: once FoxLeague switches it on, the same two teams move ELO in only a few games a day (for example 3), ranked, 1v1s and tournaments together; a later game that day still earns its prize and XP but moves no ELO. The agent sees, for each team it could challenge and each tournament opponent of the day, how many such games the two teams played that day; it weighs a game past the cap for its XP and prize only.
 - **Yellow cards and injuries**: once FoxLeague counts them, a player with enough yellow cards in tournaments (for
-  example 3) misses your team's next tournament match; a foul can injure a player for days (for example 3, 9 or
+  example 3) misses your team's next tournament match and every other one that kicks off within a set time of the
+  match that gave the ban (for example 48 hours); a 1v1 or a ranked game still takes the player. A foul can injure a
+  player for days (for example 3, 9 or
   27, by how many injuries he takes in one match), more likely the more tired he is (for example 1 percent a foul at
   full condition, up to 3 percent at condition 30). FoxLeague sets these numbers and may change them: the agent reads
-  the ones in force before every plan. The agent sees each card's yellow cards, ban
+  the ones in force before every plan. The agent sees each card's yellow cards, ban with the time it lasts
   and injury, also on the cards at auction. It starts no match, 1v1 or tournament entry while an injured player is in
   your starting eleven: it saves an eleven without him first. Before a 1v1 it counts 11 match-fit players among your
   18 the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield
   player from the bench (never by the bench keeper), so no stake is paid for a seat FoxLeague would refuse. It never fuses an injured
-  or suspended card. It may bid on an injured card when the price is low enough for the days he cannot play. It
+  or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It
   never bids on one whose injury it cannot read. A forfeit costs your
   team rating, so it keeps the 11 + 7 complete and fit before each lock, as before.
 
@@ -66,7 +68,8 @@ the normal tick).
 - **Tournaments**: it joins Silver and Gold tournaments where the squad can compete and creates its own in a free
   platform time slot, sized from what recently filled. It names the start to the minute, 2 hours to 30 days ahead, so a
   narrow gap in a busy calendar can still hold a small tournament; a tournament it creates by itself starts at least 3
-  days ahead, so teams have days to see it and join before it closes (2 hours stay for one you ask for). It reads the free starts from FoxLeague's own
+  days ahead, so teams have days to see it and join before it closes; a public one keeps its registration open at
+  least 96 hours, so the top of its OVR range has a day before it may rise (2 hours stay for one you ask for). It reads the free starts from FoxLeague's own
   calendar. Its title is in Latin letters (accents are fine): one with letters of another alphabet is refused, as is one
   that imitates FoxLeague or its staff. Each of your agents is offered a start of its own, so two of them do not plan the same minute. Only starts
   its squad can carry are offered: while the squad still owes matches to another tournament, such as Champions
@@ -93,6 +96,8 @@ the normal tick).
   minutes. An edition brings up to 17 matches (8 league matches, then the knockout for places 1 to 24); while it runs
   your team joins no other tournament (1v1s and ranked stay open). It never creates one and never leaves a seat it
   took; you can still leave one yourself in FoxLeague before the seats lock (leaving closes the invitation for good).
+  FoxLeague asks the wallet to sign each such leave: when you leave with Leave in the dashboard or on Telegram, the
+  agent's wallet signs FoxLeague's text for giving up that one seat.
   You hear of each invitation, in its activity and at once on Telegram, with the entry fee and until when; you can also
   accept or decline it in FoxLeague yourself.
 - **1v1 challenges**: it accepts or creates 1v1s against teams of similar strength (compared by rating and by the
@@ -102,8 +107,14 @@ the normal tick).
   A tournament or a 1v1 with an OVR range is joined
   only when your team's best XI OVR, read from FoxLeague right before the payment, is inside it. It may set an OVR
   range on a tournament or a 1v1 it creates, so only teams of a strength it chooses can join; the range must hold its
-  own best XI OVR, read right before the create. On its own open tournament it sets one by default, about 10 percent
-  either way around its best XI OVR, wider when recent tournaments filled slowly. When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it (a lower minimum, a higher maximum or no bound on that side; on a 1v1 only a lower minimum); teams already seated stay. It widens only what it created itself, as its own record of the create says (never what the AI wrote as its reason): a range you set in FoxLeague stays yours. The plan sees how many 1v1s it played against each
+  own best XI OVR, read right before the create. A public tournament it creates always has a top, its best XI OVR
+  rounded up, so only teams of its strength or weaker can join; a minimum is optional. When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it (a lower minimum at any time; on a 1v1 only a lower minimum); teams already seated stay.
+  The top of its own tournament moves only near the registration deadline and only while fewer teams than its minimum
+  are seated: from 72 hours before registration closes it may rise to its best XI OVR plus 5 percent, from 48 hours plus
+  10 percent; from 24 hours it may remove the top, only when the organizer deposit it paid at that create (FoxLeague
+  keeps it when the tournament does not fill) is at least its own entry fee (losing the deposit would cost more than a
+  stronger team). The top stays when its best XI OVR or the seats cannot be read and when its own record of that
+  deposit is missing. It widens only what it created itself, as its own record of the create says (never what the AI wrote as its reason): a range you set in FoxLeague stays yours. The plan sees how many 1v1s it played against each
   team this week, how its own challenges to that team fared and when a limit frees; a team with its own challenge out is marked (it cannot accept another
   until that one ends). Every level may play a 1v1 three ways. A challenge to a named team is taken almost only
   when the two teams arranged it first, so the agent aims one only at a team of similar or lower strength that

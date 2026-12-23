@@ -31,7 +31,12 @@ test('widen_range takes the tournament and a new bound for either side (a whole 
 test('the agent widens only its own open tournament or challenge, only wider, as FoxLeague does', () => {
   const s = snapshot()
   assert.equal(checkAction(widen({ ovr_min: 25 }), s, ctx(mine())).ok, true, checkAction(widen({ ovr_min: 25 }), s, ctx(mine())).refusal)
-  assert.equal(checkAction(widen({ ovr_max: null }), s, ctx(mine({ max_teams: 8 }))).ok, true, 'removing a bound is wider (a tournament: the top of a 1v1 stays, OP-5)')
+  // Removing the top of a tournament is wider (the top of a 1v1 stays, OP-5); since 2026-12-22 (WIDEN-REMOVE) only in
+  // the last 24 hours before registration closes, below its minimum, with an organizer deposit paid at the create (its
+  // own record, R140A-1) of at least the entry fee.
+  const fees = snapshot()
+  fees.config!.organizer_fees = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
+  assert.equal(checkAction(widen({ ovr_max: null }), fees, { ...ctx(mine({ max_teams: 8 })), bestXiOvr: 35, ownDepositFoxsy: 1000 }).ok, true, 'removing a bound is wider (a tournament: the top of a 1v1 stays, OP-5)')
   assert.match(checkAction(widen({ ovr_min: 25 }), s, ctx(mine({ creator_user_id: 4242 }))).refusal!, /only the creator of T900 can change its OVR range/)
   assert.match(checkAction(widen({ ovr_min: 25 }), s, ctx(mine({ status: 'active' }))).refusal!, /only while T900 is open for joining/)
   assert.match(checkAction(widen({ ovr_min: 25 }), s, ctx(mine({ deadline: new Date(Date.now() - 60_000).toISOString() }))).refusal!, /only while T900 is open for joining/)
@@ -47,16 +52,28 @@ test('the agent widens only its own open tournament or challenge, only wider, as
 test('the executor widens through FoxLeague, sends only the sides given, and only in live mode', async () => {
   const sent: Record<string, unknown>[] = []
   // A tournament: the top of a 1v1's range is never removed (OP-5).
-  const fox = { tournament: async () => mine({ max_teams: 8 }), widenOvrRange: async (_w: unknown, id: number, body: Record<string, unknown>) => { sent.push({ id, ...body }); return { ovr_min: 25, ovr_max: null } } }
+  // Removing the top since 2026-12-22 (WIDEN-REMOVE): a best XI OVR read, the last 24 hours (the fixture closes in 6),
+  // fewer seated than the minimum and an organizer deposit of at least the entry fee paid at the create, as its row
+  // records it (R140A-1), with organizer fees live.
+  const fox = {
+    tournament: async () => mine({ max_teams: 8 }),
+    bestXiOvr: async () => ({ best_xi_ovr: 35 }),
+    widenOvrRange: async (_w: unknown, id: number, body: Record<string, unknown>) => { sent.push({ id, ...body }); return { ovr_min: 25, ovr_max: null } },
+  }
+  const fees = () => {
+    const s = snapshot()
+    s.config!.organizer_fees = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
+    return s
+  }
   const dry = setup({ fox })
   created(dry.store)
   const [d] = await dry.exec.run(dry.agent(), dryWallet, snapshot(), [{ action: widen({ ovr_min: 25 }), reason: '' }])
   assert.equal(d!.status, 'dry_run', d!.summary)
   assert.equal(sent.length, 0, 'dry run asks nothing')
   const live = setup({ fox })
-  created(live.store)
+  created(live.store, 900, { organizerDepositFoxsy: 1000 })
   await withLive(live.store, async () => {
-    const [r] = await live.exec.run(live.agent(), liveWallet, snapshot(), [{ action: widen({ ovr_min: 25, ovr_max: null }), reason: '' }])
+    const [r] = await live.exec.run(live.agent(), liveWallet, fees(), [{ action: widen({ ovr_min: 25, ovr_max: null }), reason: '' }])
     assert.equal(r!.status, 'confirmed', r!.summary)
     assert.match(r!.summary, /OVR range of T900 widened to 25 to any/)
   })
@@ -75,6 +92,12 @@ test('the manual describes widening', async () => {
   const { readFileSync } = await import('node:fs')
   const plays = readFileSync(new URL('../site/src/content/docs/play/how-it-plays.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(plays, /When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it/)
+  // The ladder of its top since 2026-12-22 (WIDEN-TOP, WIDEN-REMOVE).
+  // The deposit is the one it paid at the create, from its own record (R140A-1), not FoxLeague's price of today.
+  assert.match(plays, /from 72 hours before registration closes it may rise to its best XI OVR plus 5 percent, from 48 hours plus 10 percent; from 24 hours it may remove the top, only when the organizer deposit it paid at that create \(FoxLeague keeps it when the tournament does not fill\) is at least its own entry fee/)
+  assert.match(plays, /The top stays when its best XI OVR or the seats cannot be read and when its own record of that deposit is missing/)
+  assert.doesNotMatch(plays, /the deposit FoxLeague keeps from an unfilled tournament/)
+  assert.doesNotMatch(plays, /no bound on that side/)
 })
 
 // Agent review of PR #38 (medium): the creator check matched the team, so the agent could widen for good a range the

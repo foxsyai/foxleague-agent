@@ -83,8 +83,9 @@ test('WEAR1-2 the create an agent in Champions FoxLeague makes at its own start 
   for (const [max, min, shape] of [[3, 3, 'round_robin of 3'], [8, 4, 'round_robin of 8']] as const) {
     const at = ownStart(shapeLine(d, shape))
     assert.ok(at, `no own start for ${shape}`)
-    const create = parseAction({ type: 'create_tournament', title: 'Evening Cup', format: 'round_robin', tier: 'silver', max_teams: max, min_teams: min, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 60, starts_at: at })
-    const m = setup()
+    // Its top is the fixture's best XI OVR of 20, read at the create (CREATE-TOP, 22 Dec 2026).
+    const create = parseAction({ type: 'create_tournament', title: 'Evening Cup', format: 'round_robin', tier: 'silver', max_teams: max, min_teams: min, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 60, starts_at: at, ovr_max: 20 })
+    const m = setup({ fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }) } })
     const [r] = await m.exec.run(m.agent(), dryWallet, s, [{ action: create, reason: '' }])
     assert.equal(r!.status, 'dry_run', `${shape} at its own start ${at}: ${r!.summary}`)
   }

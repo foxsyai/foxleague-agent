@@ -5,7 +5,7 @@
 import { blockingWindow, ceilMinute, clash, nextPlanLeadMs } from './slots.ts'
 import { percent, winChance } from '../snapshot/winchance.ts'
 import type { Action } from './actions.ts'
-import { CREATE_START_MAX_MS, CREATE_START_MIN_MS, FORMATION_SLOTS, ORGANIZER_START_MIN_MS, createStartMs, rangeWords } from './actions.ts'
+import { CREATE_START_MAX_MS, CREATE_START_MIN_MS, FORMATION_SLOTS, ORGANIZER_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS, createStartMs, rangeWords } from './actions.ts'
 import type { AgentSnapshot, PlayerView } from '../snapshot/snapshot.ts'
 import type { CanFuse, CanList, FoxConfig, FusionPrepared, MatchWaiverQuote, MedicineQuote, OrganizerFeeQuote, PendingLeagueInvitation, RankedTicketView, Tournament, TournamentDetail, UpcomingMatch } from '../foxleague/types.ts'
 import { aRarity, matchGate } from '../foxleague/gate.ts'
@@ -65,6 +65,11 @@ export interface RulesContext {
   bestXiOvr?: number | null
   /** For widening an OVR range: this agent created the tournament or 1v1 itself (its own create in its log), not the owner. */
   ownCreation?: boolean
+  /**
+   * For removing the top of the agent's own tournament range (WIDEN-REMOVE, R140A-1): the organizer deposit it paid at
+   * the create, from that create's row in its own log (0 when the create owed nothing); null or absent: no record.
+   */
+  ownDepositFoxsy?: number | null
   /** For a join of a standard tournament: each seated team's lineup strength and ELO, null when unread. */
   field?: { userId: number; strength: number | null; elo: number | null }[]
   /** 1v1s this agent already played or entered against that opponent in the last 7 days. */
@@ -548,6 +553,93 @@ function createRangeRefusal(a: { ovr_min?: number; ovr_max?: number; target_user
   return null
 }
 
+/*
+ * The top of the OVR range of a tournament the agent created itself (the owner, 22 Dec 2026). It starts at the agent's
+ * own best XI OVR rounded up (CREATE-TOP), so only teams of its strength or weaker join. While fewer teams are seated
+ * than its minimum it may rise on a ladder counted back from the registration deadline, measured on that OVR
+ * (WIDEN-TOP); in the last 24 hours it may go when the deposit an unfilled one keeps is at least the entry fee
+ * (WIDEN-REMOVE). The rules and the snapshot ask these functions, so the offer and the refusal cannot drift. A 1v1 keeps
+ * its top fixed (OP-4, OP-5); the owner's own create and widen keep FoxLeague's rules.
+ */
+/** From this long before the registration deadline the top may rise to the best XI OVR + 5 percent; never earlier. */
+export const TOP_STEP_5_BEFORE_DEADLINE_MS = 72 * 3600_000
+/** From this long before the registration deadline the top may rise to the best XI OVR + 10 percent. */
+export const TOP_STEP_10_BEFORE_DEADLINE_MS = 48 * 3600_000
+/** From this long before the registration deadline the top may be removed (WIDEN-REMOVE), never earlier. */
+export const TOP_REMOVAL_BEFORE_DEADLINE_MS = 24 * 3600_000
+
+const at16 = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+const readOvr = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null)
+
+/**
+ * A whole top `pct` percent above the best XI OVR, rounded up (FoxLeague takes whole tops of 1 to 100). The OVR has one
+ * decimal, so a whole result (40 x 1.05 = 42) comes only from a whole OVR, which the product and the division keep exact.
+ */
+export function ovrTop(bestXiOvr: number, pct: 0 | 5 | 10): number {
+  return Math.min(100, Math.ceil((bestXiOvr * (100 + pct)) / 100))
+}
+
+/** A step of the ladder: from when it opens and the highest top it allows. */
+export interface TopStep {
+  at: number
+  max: number
+  pct: 5 | 10
+}
+
+/**
+ * What the top of the agent's own tournament may rise to now (null: no step open yet, more than 72 hours before the
+ * deadline) and the steps still ahead, earliest first; null when the best XI OVR or the deadline cannot be read.
+ */
+export function ownTopRoom(bestXiOvr: unknown, deadlineMs: number, nowMs: number): { now: TopStep | null; ahead: TopStep[] } | null {
+  const best = readOvr(bestXiOvr)
+  if (best === null || !Number.isFinite(deadlineMs)) return null
+  const steps: TopStep[] = [
+    { at: deadlineMs - TOP_STEP_5_BEFORE_DEADLINE_MS, max: ovrTop(best, 5), pct: 5 },
+    { at: deadlineMs - TOP_STEP_10_BEFORE_DEADLINE_MS, max: ovrTop(best, 10), pct: 10 },
+  ]
+  return { now: steps.filter(x => nowMs >= x.at).at(-1) ?? null, ahead: steps.filter(x => nowMs < x.at) }
+}
+
+/** Why the top of the agent's own tournament may not move for its seats: unread or its minimum reached (it is played). */
+export function topSeatsRefusal(t: Pick<Tournament, 'min_teams'>, seated: unknown): string | null {
+  if (typeof seated !== 'number' || !Number.isSafeInteger(seated) || !Number.isSafeInteger(t.min_teams)) return 'its seats could not be read'
+  if (seated >= t.min_teams) return `${seated} teams are seated, its minimum of ${t.min_teams} is reached, so it is played`
+  return null
+}
+
+/**
+ * Why the organizer deposit the agent paid at its create does not make the top of its tournament worth removing, null
+ * when it does (WIDEN-REMOVE, R140A-1): the deposit from its own record, at least its entry fee in it. No record (a
+ * tournament created before the record was kept) or one that cannot be read refuses (rule 4); a create that owed
+ * nothing recorded 0, nothing at stake. Never FoxLeague's quote for a new tournament of that shape: what the agent paid
+ * is what an unfilled one keeps.
+ */
+export function topDepositRefusal(t: Pick<Tournament, 'entry_fee_foxsy'>, deposit: unknown): string | null {
+  const fee = t.entry_fee_foxsy
+  if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee < 0) return 'its entry fee could not be read'
+  if (typeof deposit !== 'number' || !Number.isSafeInteger(deposit) || deposit < 0) return 'the organizer deposit you paid at its create is not on record (a tournament created before the record was kept has none)'
+  if (deposit < fee) return `the organizer deposit you paid at its create (${deposit} FOXSY) is below your entry fee of ${fee} FOXSY: a stronger team would cost more than the deposit`
+  return null
+}
+
+/**
+ * Why the top of the agent's own tournament may not be removed now, null when it may (WIDEN-REMOVE): the last 24
+ * hours before its registration deadline, fewer teams seated than its minimum, FoxLeague's organizer fees live and the
+ * organizer deposit the agent paid at the create (its own record) at least its entry fee in it (topDepositRefusal).
+ * Then a game against a stronger team costs less than the deposit lost. Anything unread refuses (rule 4).
+ */
+export function topRemovalRefusal(t: Pick<Tournament, 'deadline' | 'min_teams' | 'entry_fee_foxsy'>, seated: unknown, deposit: unknown, feesLive: boolean, nowMs: number): string | null {
+  const deadline = Date.parse(t.deadline)
+  if (!Number.isFinite(deadline)) return 'its registration deadline could not be read'
+  if (deadline - nowMs > TOP_REMOVAL_BEFORE_DEADLINE_MS) return `the top can be removed only in the last 24 hours before registration closes, from ${at16(deadline - TOP_REMOVAL_BEFORE_DEADLINE_MS)}`
+  const seats = topSeatsRefusal(t, seated)
+  if (seats) return seats
+  const fee = t.entry_fee_foxsy
+  if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee < 0) return 'its entry fee could not be read'
+  if (!feesLive) return "no organizer deposit is at stake (FoxLeague's organizer fees are not live)"
+  return topDepositRefusal(t, deposit)
+}
+
 /** Our League + Knockout that has started and is not over: no other standard tournament meanwhile (FoxLeague's option C). */
 export function runningLeagueKnockout(s: AgentSnapshot): Tournament | undefined {
   return s.auth?.myTournaments?.active.find(t => t.format === 'league_knockout' && t.started_at && t.status !== 'completed' && t.status !== 'cancelled')
@@ -848,9 +940,10 @@ export function lineupStrength(s: AgentSnapshot, condition: (p: PlayerView) => n
 
 /**
  * Our eleven's OVR today, in the unit of FoxLeague's OVR range: each starter's card OVR (its 7 synced stats averaged,
- * rounded down, as FoxLeague's `models::card_ovr`) scaled by its condition, over the eleven (a slot without a card
- * counts 0). `lineup` and `condition` give another eleven or the condition after a change. Null when the team, the
- * roster or a starter's stats or condition could not be read (R54A-2).
+ * exact, as FoxLeague's `models::CardOvr` since its main of 22 Dec 2026, #939; until then it rounded each card down,
+ * SYNC8-2) scaled by its condition, over the eleven (a slot without a card counts 0). Nothing is rounded before the
+ * eleven is averaged, as in FoxLeague's team OVR. `lineup` and `condition` give another eleven or the condition after a
+ * change. Null when the team, the roster or a starter's stats or condition could not be read (R54A-2).
  */
 export function elevenOvrToday(s: AgentSnapshot, lineup: number[] | undefined = s.team?.lineup, condition: (p: PlayerView) => number = p => p.condition): number | null {
   if (!s.team || !s.players.length || !lineup?.length) return null
@@ -860,9 +953,20 @@ export function elevenOvrToday(s: AgentSnapshot, lineup: number[] | undefined = 
     if (!p) continue
     const c = condition(p)
     if (!Number.isFinite(p.syncedTotal) || !Number.isFinite(c)) return null
-    sum += (Math.floor(p.syncedTotal / 7) * (50 + Math.max(0, c) / 2)) / 100
+    sum += ((p.syncedTotal / STATS.length) * (50 + Math.max(0, c) / 2)) / 100
   }
   return sum / 11
+}
+
+/**
+ * A card's OVR as FoxLeague shows it since its main of 22 Dec 2026 (#939, `models::CardOvr::as_f64`): the average of its
+ * seven stats with one decimal, half up, worked out in whole numbers (stats adding up to 376 read 53.7; no tie can
+ * happen, as no whole number of sevenths ends in half a tenth). Null when a stat is no number: unknown, never a lower OVR.
+ */
+export function cardOvrShown(stats: readonly unknown[]): number | null {
+  if (stats.length !== STATS.length || !stats.every(v => typeof v === 'number' && Number.isFinite(v))) return null
+  const sum = (stats as number[]).reduce((a, b) => a + b, 0)
+  return Math.floor((20 * sum + STATS.length) / (2 * STATS.length)) / 10
 }
 
 /**
@@ -1193,13 +1297,17 @@ function mintFusion(a: Extract<Action, { type: 'fuse' }>, s: AgentSnapshot, ctx:
   return allow(fee, { fee, nonces: a.player_nonces, positionChoice: a.position_of, prepared: p }, 'play', [`2 cards fewer, ${mintedText(p) ?? `a new ${output}`} in their place (minted now, level 1, condition 100)`])
 }
 
-/** What FoxLeague's preview says the fusion mints, from numbers and known words only, or null when it is not readable. */
+/**
+ * What FoxLeague's preview says the fusion mints, from numbers and known words only; null when it is not readable.
+ * Its OVR has one decimal since FoxLeague's main of 22 Dec 2026 (#939, SYNC8-4): any number on the OVR scale of 0 to 100.
+ */
 function mintedText(p: FusionPrepared): string | null {
   const v = p.preview
   const rarities = ['Uncommon', 'Rare', 'Epic', 'Legendary']
-  if (!v || !rarities.includes(v.rarity) || !['GK', 'DEF', 'MID', 'FWD'].includes(v.position) || !Number.isInteger(v.ovr) || !Array.isArray(v.stats)) return null
+  const ovr = v?.ovr
+  if (!v || !rarities.includes(v.rarity) || !['GK', 'DEF', 'MID', 'FWD'].includes(v.position) || typeof ovr !== 'number' || !(ovr >= 0 && ovr <= 100) || !Array.isArray(v.stats)) return null
   const stats = v.stats.filter(x => (STATS as readonly string[]).includes(x?.stat) && Number.isInteger(x.value)).map(x => `${x.stat} ${x.value}`)
-  return `a new ${v.rarity} ${v.position}, OVR ${v.ovr}${stats.length === 7 ? ` (${stats.join(', ')})` : ''}`
+  return `a new ${v.rarity} ${v.position}, OVR ${Math.round(ovr * 10) / 10}${stats.length === 7 ? ` (${stats.join(', ')})` : ''}`
 }
 
 /**
@@ -1610,7 +1718,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (d.tournament.format === 'league_knockout' && !ctx.byOwner) return refuse('the owner keeps every Champions FoxLeague seat (LK-ALL): only the owner leaves one')
       // Our own 1v1 nobody accepted: leaving refunds the stake, cancelling closes it and frees the 1v1 slot.
       const ownChallenge = d.tournament.max_teams === 2 && d.tournament.creator_user_id === s.profile.id && d.participants.length === 1
-      return allow(0, { cancel: ownChallenge, scId: d.tournament.sc_tournament_id ?? d.tournament.id }, 'play', ownChallenge ? ['your own 1v1: the stake comes back and the challenge is closed'] : [])
+      // A Champions FoxLeague seat (FoxLeague's own format field, read fresh for this leave; never the title) is given up
+      // with the wallet's signature of FoxLeague's text since FoxLeague #931 (21 Dec 2026): the executor asks for it.
+      const champions = d.tournament.format === 'league_knockout'
+      return allow(0, { cancel: ownChallenge, scId: d.tournament.sc_tournament_id ?? d.tournament.id, champions, byOwner: ctx.byOwner === true }, 'play', ownChallenge ? ['your own 1v1: the stake comes back and the challenge is closed'] : [])
     }
 
     case 'widen_range': {
@@ -1635,6 +1746,30 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if ((cur.min !== null && next.min !== null && next.min > cur.min) || (cur.max !== null && next.max !== null && next.max < cur.max)) return refuse('wider only: a lower minimum or a higher maximum')
       // The top of a 1v1's range is what keeps a stronger team out of an open challenge (OP-4): never raised or removed (OP-5).
       if (t.max_teams === 2 && next.max !== cur.max) return refuse(`the top of a 1v1's range stays at ${cur.max ?? 'none'}: a higher one lets a stronger team take it; lower the minimum or let it expire and create another`)
+      // The top of its own tournament (the owner, 22 Dec 2026): it rises on WIDEN-TOP's ladder, measured on the best XI
+      // OVR read right before; it goes only on WIDEN-REMOVE's conditions, each step only below its minimum. A null top
+      // outside them is refused with the whole action (WIDEN-1: plans sent "ovr_max": null meaning "unchanged" next to a
+      // lower minimum). Unread raises and removes nothing; a lower minimum alone needs no read and stays open at any
+      // time. The owner's own widen keeps FoxLeague's rules.
+      if (next.max !== cur.max && !ctx.byOwner) {
+        const room = ownTopRoom(ctx.bestXiOvr, Date.parse(t.deadline), ctx.now.getTime())
+        const keep = 'leave ovr_max out to keep the top'
+        if (!room) return refuse(`your best XI OVR could not be read: the top of T${t.id} is not raised or removed blind; lower the minimum only (leave ovr_max out)`)
+        const seated = Array.isArray(d.participants) ? d.participants.length : null
+        const seats = topSeatsRefusal(t, seated)
+        if (seats) return refuse(`the top of T${t.id} stays at ${cur.max}: ${seats}; ${keep}`)
+        const best = `your best XI OVR ${ctx.bestXiOvr}`
+        if (next.max === null) {
+          const why = topRemovalRefusal(t, seated, ctx.ownDepositFoxsy, organizerFeesLive(cfg, ctx.now), ctx.now.getTime())
+          if (why) return refuse(`the top of T${t.id} stays at ${cur.max}: ${why}; ${keep}${room.now ? `; it may rise to ${room.now.max} now` : ''}`)
+        } else if (!room.now) {
+          const [five, ten] = room.ahead
+          return refuse(`the top of T${t.id} stays at ${cur.max} until ${at16(five!.at)} (72 hours before registration closes): then up to ${five!.max} (${best} + 5 percent, rounded up), up to ${ten!.max} from ${at16(ten!.at)}; ${keep}`)
+        } else if (next.max > room.now.max) {
+          const step = room.ahead[0] ? `; up to ${room.ahead[0].max} from ${at16(room.ahead[0].at)} (48 hours before registration closes)` : ''
+          return refuse(`a top of ${next.max} is above what T${t.id} may take now: at most ${room.now.max} (${best} + ${room.now.pct} percent, rounded up)${step}; a higher top lets stronger teams in; ${keep}`)
+        }
+      }
       return allow(0, { min: next.min, max: next.max }, 'play', ['more teams can join; nobody seated is measured again'])
     }
 
@@ -1686,8 +1821,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       // cut to 300 characters after the action's description (a title of up to 60): the start comes first, then the
       // taken window, so a cut takes the window and never the minute (R74A-4).
       // The soonest start this create may have: FoxLeague's 2 hours for the owner's own (Telegram /do), 3 days for the
-      // agent's (ORG-3). The free starts a refusal names are searched from it, so the next plan does not pick one too soon.
-      const minAhead = ctx.byOwner ? CREATE_START_MIN_MS : ORGANIZER_START_MIN_MS
+      // agent's (ORG-3); for a public one of the agent's its registration open 96 hours (CREATE-96). The free starts a
+      // refusal names are searched from it, so the next plan does not pick one too soon.
+      const publicMs = PUBLIC_DEADLINE_MIN_MS + a.registration_closes_minutes_before * 60_000
+      const minAhead = ctx.byOwner ? CREATE_START_MIN_MS : invites.length ? ORGANIZER_START_MIN_MS : Math.max(ORGANIZER_START_MIN_MS, publicMs)
       // The start a refusal below names passes this very create's schedule rule too (WEAR-3, calendar.ts createJudge):
       // it changes only that start or the words, never whether the create is refused.
       const shape = { format: a.format, teams: a.max_teams, home_and_away: Boolean(a.home_and_away) }
@@ -1712,6 +1849,13 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (!ctx.byOwner && ahead < ORGANIZER_START_MIN_MS) {
         return refuse(`starts ${startIso.slice(0, 16)} UTC, less than ${ORGANIZER_START_MIN_MS / 86_400_000} days from now: a tournament this agent creates needs days to fill; the earliest start allowed is starts_at ${new Date(ceilMinute(ctx.now.getTime() + ORGANIZER_START_MIN_MS)).toISOString().slice(0, 16)}Z (take one of your own starts, all ${ORGANIZER_START_MIN_MS / 86_400_000} days ahead or more)`)
       }
+      // CREATE-96 (the owner, 22 Dec 2026): a public tournament the agent creates keeps its registration open at least 96
+      // hours after the create, so the top of its range has a day at the create's value before WIDEN-TOP's first step, 72
+      // hours before the deadline. A private one keeps ORG-3's 3 days to its start; the owner's own create FoxLeague's 2 hours.
+      const closes = startsAt - a.registration_closes_minutes_before * 60_000
+      if (!ctx.byOwner && !invites.length && closes - ctx.now.getTime() < PUBLIC_DEADLINE_MIN_MS) {
+        return refuse(`registration would close ${at16(closes)}, less than ${PUBLIC_DEADLINE_MIN_MS / 3600_000} hours from now: a public tournament this agent creates keeps registration open at least ${PUBLIC_DEADLINE_MIN_MS / 3600_000} hours, so the top of its range has a day before it may rise; with registration_closes_minutes_before ${a.registration_closes_minutes_before} the earliest start allowed is starts_at ${new Date(ceilMinute(ctx.now.getTime() + publicMs)).toISOString().slice(0, 16)}Z (take one of your own starts or close registration nearer the start)`)
+      }
       // An unread roster is no card at all to the schedule rule, which would refuse in its words of wear: the plan's
       // line says unread, so does the refusal (WEAR-5). Every create refused here was refused before: the warning comes
       // only with no card read, which the squad check below refuses at the latest. scheduleRefusal is unchanged.
@@ -1721,9 +1865,22 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (worn) return refuse(worn)
       const legal = squadLegal(s, new Date(startsAt), ', past the start of your tournament')
       if (legal) return refuse(legal)
+      // CREATE-TOP (the owner, 22 Dec 2026): a public tournament the agent creates has a top, its best XI OVR rounded up
+      // (createRangeRefusal above read that OVR and checked the range holds it), so only teams of its strength or weaker
+      // join; a minimum is optional. A private one takes no range; the owner's own create keeps FoxLeague's rules.
+      if (!invites.length && !ctx.byOwner) {
+        const best = [ctx.bestXiOvr, s.auth?.bestXiOvr].map(readOvr).find((v): v is number => v !== null)
+        const named = best === undefined ? ', your best XI OVR rounded up (the snapshot gives it)' : ` ${ovrTop(best, 0)} (your best XI OVR ${best}, rounded up)`
+        if (a.ovr_max === undefined) return refuse(`a public tournament you create needs ovr_max${named}: only teams of your strength or weaker can join; no ovr_min is needed`)
+        const top = ovrTop(ctx.bestXiOvr!, 0)
+        if (a.ovr_max > top) return refuse(`a public tournament you create takes ovr_max ${top} at most (your best XI OVR ${ctx.bestXiOvr}, rounded up): a higher top lets stronger teams join a tournament you pay into`)
+      }
       // What the organizer owes: one payment, once FoxLeague asks for it at the create; nothing on a tournament it exempts.
       let organizerFoxsy = 0
       let organizerHash: string | undefined
+      // The deposit part of that payment (not the private fee), which the create's row keeps as what is at stake when
+      // the tournament does not fill (R140A-1); 0 when nothing is owed; left out when FoxLeague's quote cannot be read.
+      let organizerDepositFoxsy: number | undefined = 0
       const organizerNotes: string[] = held && 'note' in held ? [held.note] : []
       if (organizerFeesLive(cfg, ctx.now)) {
         const q = ctx.organizerQuote
@@ -1735,12 +1892,13 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
           if (held && held.total !== q.total_foxsy) return refuse(`an organizer payment of ${held.total} FOXSY waits to be used or returned (this tournament owes ${q.total_foxsy}): not paying a second one; a tournament that owes ${held.total} can use it`)
           if (held) organizerHash = held.hash
           else organizerFoxsy = q.total_foxsy
+          organizerDepositFoxsy = Number.isSafeInteger(q.deposit_foxsy) && q.deposit_foxsy >= 0 ? q.deposit_foxsy : undefined
           organizerNotes.push(`organizer payment ${q.total_foxsy} FOXSY (deposit ${q.deposit_foxsy}${q.private_fee_foxsy > 0 ? `, private fee ${q.private_fee_foxsy}` : ''}, ${q.games} games): the deposit is kept if too few teams join by the deadline`)
           if (q.no_free_cancel) organizerNotes.push('this time slot has no free cancel')
         }
       }
       const total = a.entry_fee_foxsy + organizerFoxsy
-      return needFoxsy(total, allow(total, { fee: a.entry_fee_foxsy, organizerFoxsy, startsAt: startIso, ...(organizerHash ? { organizerHash } : {}), ...(a.invite_user_ids?.length ? { invites } : {}) }, 'play', organizerNotes))
+      return needFoxsy(total, allow(total, { fee: a.entry_fee_foxsy, organizerFoxsy, startsAt: startIso, ...(organizerDepositFoxsy !== undefined ? { organizerDepositFoxsy } : {}), ...(organizerHash ? { organizerHash } : {}), ...(a.invite_user_ids?.length ? { invites } : {}) }, 'play', organizerNotes))
     }
 
     case 'create_challenge': {
@@ -1943,6 +2101,9 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (c.disciplineUnread) return refuse(`#${c.nonce}'s injury could not be read: not fusing blind`)
         if (c.injuredUntil) return refuse(`#${c.nonce} is injured until ${c.injuredUntil}: an injured card cannot be fused`)
         if (c.suspended) return refuse(`#${c.nonce} is suspended (a yellow card ban to serve): a suspended card cannot be fused`)
+        // A ban lasts at least 48 hours from the kickoff that gave it (FoxLeague #923): the card stays Suspended until then
+        // and FoxLeague's Fusion tab, pre-check and prepare refuse it, the ban served or not (BAN48-1).
+        if (c.suspendedUntil) return refuse(`#${c.nonce} is suspended until ${c.suspendedUntil}: a card inside the hours of its ban cannot be fused before then`)
         if (inSquad(s, c.nonce)) return refuse(`#${c.nonce} is in the lineup or on the bench: set a squad without it first`)
         if (c.dirty && !mint) return refuse(`#${c.nonce} has unsynced stats: sync first (the contract reads the on-chain match count)`)
         if (c.competitiveMatches < g.floor) return refuse(`#${c.nonce} has played ${c.competitiveMatches} competitive matches; ${aRarity(rarity)} must really play ${g.floor} of its ${g.gate}`)

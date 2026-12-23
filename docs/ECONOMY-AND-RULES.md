@@ -18,6 +18,11 @@ number comes from and where a client can read the live value.
   17 and 22.
 - **Updated for FoxLeague of 2026-12-17** (`origin/main` at `157c5e2af`, mainnet rc.119; manual `76204238d`): section 9
   (the XP booster's price).
+- **Updated for FoxLeague of 2026-12-22** (`origin/main` at `5918c7084`; the players contract of the 10% royalty is not
+  on mainnet yet): sections 20 and 25 (the gas of a sync and a listing).
+- **Updated for FoxLeague of 2026-12-22, the card OVR** (`origin/main` at `f2ae73275`, manual `09ebb534b`, #939; on
+  mainnet since FoxLeague's promote of 22:26 UTC on 22 Dec, read at about 23:50 UTC): sections 1 and 19 (a card's OVR with one decimal, the best XI OVR over the exact card
+  values).
 - **Deployed values can differ from code defaults.** The deploy seeds many registry keys over the code
   defaults and an admin can change any key at runtime. Section 15 lists every value where the code
   default and the mainnet value disagree. When a public endpoint serves a value, read it there.
@@ -54,6 +59,7 @@ Source priority used by the manual itself (EM:13): SEED > CC > CR defaults > con
 | Starting stats | rolled at 40 to 60 percent of the rarity cap | PNFT:52-61 |
 | Positions | GK, DEF, MID, FWD | |
 | Stats | speed, accuracy, defense, power, control, vision, stamina | `backend/src/routes/training.rs:258` |
+| Card OVR | the average of the 7 stats, exact, shown with one decimal half up (stats adding up to 376 read 53.7) since FoxLeague's main of 2026-12-22 (#939, Decisions D4); before, the server rounded it down (53) and the page to the nearest (54). An AI opponent is still sized on the card rounded down | `backend/src/models.rs` (`CardOvr`, `as_f64`, `rounded_down`); `backend/src/card_ovr_vectors.json`; Manual `getting-started/players.md` (OVR explained). The agent: `elevenOvrToday` and `cardOvrShown` in `src/executor/rules.ts` (SYNC8-2, SYNC8-3) |
 
 ---
 
@@ -162,18 +168,20 @@ stays sustainable against 48 regenerated (EM paths (a) and (g)).
 
 ## 6a. Yellow card bans, injuries and the forfeit penalty (from Friday 13 November 2026, 14:00 UTC)
 
-One switch for the bans and the injuries: `/api/config` `card_bans` (`live`, `live_from`, `yellow_cards_per_ban`, and the
-injury numbers in force: `injury_chance_bp_full_condition`, `injury_chance_bp_condition_floor`, `injury_days_out`). The
+One switch for the bans and the injuries: `/api/config` `card_bans` (`live`, `live_from`, `yellow_cards_per_ban`; the
+hours a ban lasts at least with the kickoff they count from: `ban_min_hours`, `ban_min_hours_live_from`; the injury
+numbers in force: `injury_chance_bp_full_condition`, `injury_chance_bp_condition_floor`, `injury_days_out`). The
 yellow cards per ban, the injury chance and the days out are FoxLeague's Admin settings: the numbers below are its
 defaults, the agent reads the ones in force from `card_bans` and its plan is told them on the snapshot's "Cards and
 injuries" line (never from a number written in the prompt). Every
-card's record carries `yellow_cards`, `fouls_suffered`, `ban_yellow_cards`, `bans_pending` and `injured_until` (own
-roster, any team's roster, `/players/nonce/{n}` and marketplace listings); the last three move only once the switch is
-live.
+card's record carries `yellow_cards`, `fouls_suffered`, `ban_yellow_cards`, `bans_pending`, `injured_until` and, since
+FoxLeague's #923 (21 Dec 2026), `suspended_until` (own roster, any team's roster, `/players/nonce/{n}` and marketplace
+listings); the last four move only once the switch is live. The agent reads the hours and each card's time live: the
+snapshot's "Cards and injuries" line gives the hours with their moment, the squad and auction lines each card's time.
 
 | Rule | Value | Sources |
 |---|---|---|
-| Ban | **3** yellow cards (`yellow_cards_per_ban`) in tournaments of more than 2 teams (Champions FoxLeague included) = the card misses its team's next tournament match, the first whose lineup locks after the third card; the count restarts at 0. `bans_pending` above 0 = suspended | `card_bans.rs`; Manual `getting-started/players.md` "Yellow card bans" |
+| Ban | **3** yellow cards (`yellow_cards_per_ban`) in tournaments of more than 2 teams (Champions FoxLeague included) = the card misses its team's next tournament match, the first whose lineup locks after the third card; the count restarts at 0. `bans_pending` above 0 = suspended. From **Fri 25 Dec 2026 14:00 UTC** (`ban_min_hours_live_from`) a ban made by a match that kicks off from then also lasts at least 48 hours from that kickoff (`ban_min_hours`, 0 = no time): the card misses every tournament match of more than 2 teams that kicks off before then, the ban served or not; one exactly 48 hours later is played; two bans count from the latest kickoff. `suspended_until` ahead = suspended too. A change of the hours counts for bans made after it, except off (0 hours or no moment), which frees every card still waiting out its time at once; a match still owed stays owed | `card_bans.rs` (`suspended`, `held_out`, `free_waiting_cards_on_save`, #923 and #928); Manual `getting-started/players.md` "Yellow card bans" |
 | What serves a ban | only a tournament match of more than 2 teams (also when the card is not in the 18; a forfeit serves it too). A 1v1 or a ranked game never does, and still takes the card | same |
 | Injury chance | per foul the referee calls on the card: `injury_chance_bp_full_condition` at condition 100 moving evenly to `injury_chance_bp_condition_floor` at condition 30 and below, in basis points (`full + (100 - clamp(c, 30, 100)) x (floor - full) / 70`; each an Admin setting from 0 to 2000). By default **1%** at condition 100 and **3%** at condition 30 (100 and 300 basis points; 3% and 9% before FoxLeague lowered them) | `card_injuries.rs:49-52`, `InjuryRules::chance_bp`; `routes/config.rs` `CardBansConfig` |
 | Where | tournament matches and 1v1s that count, for both teams; a ranked game only for the team that started it; never a casual game, a free Bronze, a forfeit or the team drawn into a ranked game | `routes/matches.rs:5489-5497` |
@@ -181,7 +189,7 @@ live.
 | At a lock | a suspended or injured starter is replaced by a fit bench card of its line, then the nearest line; the bench plays one short. Fewer than 11 fit of the saved 18 (condition 30, no transfer cooldown, not held out) forfeits | `tournament_simulator.rs` `take_match_lock` |
 | Ranked and casual | an injured starter is replaced the same way; with fewer than 11 available of the 18 (not injured, condition above 0) the game does not start, before any ticket is taken | `routes/matches.rs:2254-2323` |
 | 1v1 | joining (the creator's own seat too) needs the eleven shirts filled with match-fit cards of the 18, an injured card not among them: a starter who is not fit is relieved from the bench by the lock's line rule (an outfield shirt only by a fit outfield bench card, never the bench keeper; the keeper's shirt by a fit bench keeper, else by a fit outfield bench card as the last resort); refused after the stake is paid, which is refunded (the gas is lost) | `routes/tournaments.rs:6181-6200`, `squad_would_forfeit`; `tournament_simulator.rs` `auto_substitute`, `line_distance`, `find_best_sub`, `last_resort_keeper` |
-| Fusion | an injured or suspended card is refused by `GET /api/fusion/can-fuse` (codes `card_injured`, `card_suspended`); the contract sees neither, and a fusion sent anyway gives a card injured until the latest end of its inputs | `routes/marketplace.rs` (FoxLeague's main since its promotion of 2026-11-10) |
+| Fusion | an injured or suspended card is refused by `GET /api/fusion/can-fuse` (codes `card_injured`, `card_suspended`), a card inside the time of its ban included (`suspended_until` ahead, #923: "cannot be fused before then"; the prepare of the fusion that mints refuses it too); the contract sees neither: a fusion sent anyway gives a card injured until the latest end of its inputs with the latest ban time one of them still had | `routes/marketplace.rs` (FoxLeague's main since its promotion of 2026-11-10) |
 | A sale or a transfer | keeps the yellow cards, the ban and the injury | Manual "Injuries" |
 | Forfeit penalty | each team that forfeits a match of a level loses the full K of that level (Bronze 9, Silver 13, Gold 17), in tournaments and 1v1s; the other team gains none; never for a match the server could not play. Its switch (`rules.forfeit_penalty_live_from`) is not in `/api/config` | `forfeit_penalty.rs` (FoxLeague's main since its promotion of 2026-11-10) |
 
@@ -275,7 +283,7 @@ squad in 7 days for 100 FOXSY (2 days for 1,000 FOXSY with match waivers); Commo
 | Forfeits | incomplete or unowned squad at the lock: 3-0 loss (since 2026-11-16 a card of the saved 18 in an auction counts as not in the wallet: the contract holds it for the 24 hours, so a lock with it in the 18 forfeits 3-0, a 1v1 too; before, a listed starter was replaced); unfit starter (condition below 30 or in a transfer cooldown) auto-substituted; fewer than 11 fit: 3-0; both teams failing: 0-0, a loss for both (-1 point in standings); from the competition levels' switch a forfeit and a match that could not be played move no ELO, XP, condition or competitive matches, only the result counts | Manual `mechanics/match-day-strategy.mdx:45`, `mechanics/tournaments.mdx:222-226`; `tournaments.rs:5809-5815` | |
 | Seat refund | leave before the registration deadline (exact refund); cancelled tournaments refunded by the game server; `claimRefund` as a fallback | Manual `mechanics/tournaments.mdx:274`; TM:318-341 | VIEW `getEntryAmount(tid, address)` |
 | Not filled at the deadline | cancelled and refunded | `tournament_simulator.rs:167-230`, `:637-900` | |
-| How far ahead the agent creates and at which start | the agent creates **2 hours to 30 days ahead** (FoxLeague takes up to 90 days; 30 days is the owner's choice of 16 Nov 2026). A tournament it creates by itself, public or private, starts **at least 3 days ahead** (ORG-3, the owner's rule of 19 Nov 2026: one created for the next morning got nobody overnight and lost its calendar deposit, while those that filled were booked 6 to 15 days ahead); the snapshot offers no sooner start and the executor refuses one, naming the earliest start allowed; the 2 hours stay for one the owner asks for with Telegram /do (a plan made from the owner's request in words and a CLI plan are held to the 3 days). A planning snapshot reads FoxLeague's free starts for a round robin of 3, a round robin of 8 and a Groups + Knockout of 16, every booking counted, a tournament being created too. FoxLeague answers 14 days a read, so the 30 days take up to three reads a shape (0 to 14, 14 to 28 and 28 to 30 days), the next only while fewer than 10 free starts of that shape were found: a calendar with room costs one read a shape. A failed or malformed read makes that shape unknown, never a partial list. Each agent is offered its own start for each shape: of up to 10 free starts a booking apart, agent n takes the (n mod k)-th, so two agents of one install do not plan the same minute. A start free for a shape in the calendar is free for every shape with a shorter estimate. Only a start the create's own schedule rule accepts for the agent's squad and tournaments is listed or counted toward the 10 (WEAR-1, 10 Dec 2026), judged for every field from 3 teams up to the shape's size at one match every 60 minutes: the starts it refuses, such as those while the squad still owes matches to Champions FoxLeague, are skipped on the same grid and the plan is told which ones and for which of its tournaments; when its tournaments, its team, FoxLeague's game settings or its roster could not be read no start is offered and the plan is told which (R122A-3: unknown, never free of wear). A create of more teams, home and away or a shorter interval is judged again at the create. While a League + Knockout the team sits in has started, the create rule refuses every create until it is over (WEAR-2): no start is offered, the free gaps line says so in the rule's own terms and the planning snapshot reads no calendar. The same holds while a tournament the agent created still runs (one created tournament at a time, WEAR-7, 11 Dec 2026: the rule and the snapshot ask one function) and while no card of its saved eleven and bench is in the wallet (WEAR-6: the squad check and the schedule rule refuse every create; a roster that could not be read stays unknown). The free gaps line is judged as the own starts are (WEAR-4): each gap is listed as its runs of starts, hour by hour, the schedule rule accepts for one of the three shapes that fits (R125A-1), a gap with none is left out; no gap is listed while the tournaments, the team, the game settings or the roster could not be read. Only the agent's own team is judged: an agent not registered yet and a watch snapshot see the gaps unjudged (R125A-2). A failed read is unknown: no start is offered and the agent's own clash check decides at the create. The create reads FoxLeague's calendar again for its own shape and start, so a start held by a tournament being created is refused before anything is asked, with the first free start after it; a failed read leaves the clash check from the public lists as the last word (FoxLeague refuses a taken start before any payment). The start a refusal names, after a taken slot or a held start, also passes the schedule rule for that very create (WEAR-3); when none in range does the refusal says so; while the rule cannot judge it names none. With the roster unread a create is refused as unread, not in the words of wear (WEAR-5). Until registration closes, each plan checks again whether a tournament the agent created still fits its squad and schedule (the create's own checks, with the tournaments joined since and the cards hurt or suspended since); one that no longer fits is said with until when it may be left (the entry comes back, the organizer deposit follows the tournament), and such a leave runs first in its plan | `tournament_slots.rs` `availability`, `free_starts`; `routes/tournaments.rs` `tournament_availability` (release/mainnet-1.0 729164194) | `GET /api/tournaments/availability?format=&teams=&from=&days=` (public; `days` 1 to 14) |
+| How far ahead the agent creates and at which start | the agent creates **2 hours to 30 days ahead** (FoxLeague takes up to 90 days; 30 days is the owner's choice of 16 Nov 2026). A tournament it creates by itself, public or private, starts **at least 3 days ahead** (ORG-3, the owner's rule of 19 Nov 2026: one created for the next morning got nobody overnight and lost its calendar deposit, while those that filled were booked 6 to 15 days ahead); a public one also keeps its **registration open at least 96 hours** after the create (CREATE-96, the owner's rule of 22 Dec 2026: the top of its OVR range has a day before it may rise, see OVR range below), so its earliest start is 96 hours plus its `registration_closes_minutes_before`; the snapshot offers no sooner start (none before 96 hours and an hour plus the plan's lead, each start listed for a registration close up to 60 minutes) and the executor refuses one, naming the earliest start allowed; the 2 hours stay for one the owner asks for with Telegram /do (a plan made from the owner's request in words and a CLI plan are held to the 3 days and the 96 hours). A planning snapshot reads FoxLeague's free starts for a round robin of 3, a round robin of 8 and a Groups + Knockout of 16, every booking counted, a tournament being created too. FoxLeague answers 14 days a read, so the 30 days take up to three reads a shape (0 to 14, 14 to 28 and 28 to 30 days), the next only while fewer than 10 free starts of that shape were found: a calendar with room costs one read a shape. A failed or malformed read makes that shape unknown, never a partial list. Each agent is offered its own start for each shape: of up to 10 free starts a booking apart, agent n takes the (n mod k)-th, so two agents of one install do not plan the same minute. A start free for a shape in the calendar is free for every shape with a shorter estimate. Only a start the create's own schedule rule accepts for the agent's squad and tournaments is listed or counted toward the 10 (WEAR-1, 10 Dec 2026), judged for every field from 3 teams up to the shape's size at one match every 60 minutes: the starts it refuses, such as those while the squad still owes matches to Champions FoxLeague, are skipped on the same grid and the plan is told which ones and for which of its tournaments; when its tournaments, its team, FoxLeague's game settings or its roster could not be read no start is offered and the plan is told which (R122A-3: unknown, never free of wear). A create of more teams, home and away or a shorter interval is judged again at the create. While a League + Knockout the team sits in has started, the create rule refuses every create until it is over (WEAR-2): no start is offered, the free gaps line says so in the rule's own terms and the planning snapshot reads no calendar. The same holds while a tournament the agent created still runs (one created tournament at a time, WEAR-7, 11 Dec 2026: the rule and the snapshot ask one function) and while no card of its saved eleven and bench is in the wallet (WEAR-6: the squad check and the schedule rule refuse every create; a roster that could not be read stays unknown). The free gaps line is judged as the own starts are (WEAR-4): each gap is listed as its runs of starts, hour by hour, the schedule rule accepts for one of the three shapes that fits (R125A-1), a gap with none is left out; no gap is listed while the tournaments, the team, the game settings or the roster could not be read. Only the agent's own team is judged: an agent not registered yet and a watch snapshot see the gaps unjudged (R125A-2). A failed read is unknown: no start is offered and the agent's own clash check decides at the create. The create reads FoxLeague's calendar again for its own shape and start, so a start held by a tournament being created is refused before anything is asked, with the first free start after it; a failed read leaves the clash check from the public lists as the last word (FoxLeague refuses a taken start before any payment). The start a refusal names, after a taken slot or a held start, also passes the schedule rule for that very create (WEAR-3); when none in range does the refusal says so; while the rule cannot judge it names none. With the roster unread a create is refused as unread, not in the words of wear (WEAR-5). Until registration closes, each plan checks again whether a tournament the agent created still fits its squad and schedule (the create's own checks, with the tournaments joined since and the cards hurt or suspended since); one that no longer fits is said with until when it may be left (the entry comes back, the organizer deposit follows the tournament), and such a leave runs first in its plan | `tournament_slots.rs` `availability`, `free_starts`; `routes/tournaments.rs` `tournament_availability` (release/mainnet-1.0 729164194) | `GET /api/tournaments/availability?format=&teams=&from=&days=` (public; `days` 1 to 14) |
 | Featured tournaments | winner 2x XP for 48 h plus a badge and title, runner-up 1.5x for 24 h; no FOXSY | Manual `mechanics/tournaments.mdx:234`, `:264-266`; CR:794-813 | `GET /api/tournaments/hall-of-fame` |
 | Bronze | since 2026-11-09 a paid Bronze has a pool like Silver, K 9, XP at 50 percent and counts as competitive; a free Bronze (before, or one FoxLeague's own team creates) has no pool, no ELO, no XP and is not competitive | Manual `mechanics/tournaments.mdx:266`; `competition_levels` | CFG `competition_levels`, `tournament_fee_bounds.bronze_min`, `bronze_max` |
 
@@ -470,7 +478,7 @@ around it (SEC-34).
 
 **FoxLeague's API description** (P-W4; `src/foxleague/api-routes.ts`): FoxLeague's mainnet serves an OpenAPI 3.1
 document at `GET /api/openapi.json` (its `backend/src/openapi/mod.rs`, chain 1 only; the same document as
-`docs/manual/openapi.json` in its repository). `sync-manual` records a fingerprint of each of the 54 routes the agent
+`docs/manual/openapi.json` in its repository). `sync-manual` records a fingerprint of each of the 56 routes the agent
 calls (`src/foxleague/api-shapes.json`): its parameters, its JSON body and the JSON of its 2xx answers with every schema
 they refer to, without the prose, so an edited text is no change and a field added, removed or retyped is. The hourly
 look reads the live document (at most 4 MB) and names the routes whose shape changed, by the agent's own list, to the
@@ -503,6 +511,25 @@ sqrt(FOXSY in Metastaking or Dual Farm) x ELO / 1000); the elected coach calls u
 that nationality, whose owners may accept. A prize would be split roughly half to the coach and the rest
 among the called-up players by contribution. Nothing of it exists in the code on the release branch.
 
+## 18a. Divisions (announced, not live; the agents do not enter them yet)
+
+FoxLeague's daily league for every team (Manual `mechanics/divisions.mdx`, #893 and #920 of 18 Dec 2026; its code is not
+on FoxLeague's main yet). What the page says today:
+
+- **Season 1**: sign-up Mon 11 to Wed 20 Jan 2027 with no payment; the levels set by ELO on Thu 21 Jan; the entry of the
+  level paid up front on Thu 21 or Fri 22 Jan in one signature like a tournament entry; round 1 on Mon 25 Jan, round 38
+  on Wed 3 Mar 2027. Groups of 20, home and away, one round a day; one group kicks off every 20 minutes from 12:00 UTC.
+- **Levels**: Division 1 to 5 count as Gold, Silver, Bronze, ranked and ranked (XP 100, 75, 50, 25 and 25 percent; K 17,
+  13, 9, 5 and 5), at 128, 64, 32, 16 and 8 FOXSY a game; 80 percent of a group's pot goes back as prizes.
+- **While a season runs**: 12:00 to 17:00 UTC belongs to the Divisions every day (no other tournament match and no 1v1
+  kicks off in it; ranked and casual games stay open). A team outside the Divisions (the pool) earns half the XP of a
+  ranked game, a 1v1 or a tournament and half the ELO it gains; it loses half only against another pool team. A card's
+  first division match of the game day sits outside both daily caps. A division forfeit costs the K of its level.
+- **The agent**: its manual copy leaves the page out (SYNC-7, as the World Cup preview); the join and create rules
+  refuse the format. The owner decided on 17 Dec 2026 that the agents will enter the Divisions once that is built on
+  FoxLeague's final rules (about 4 Jan 2027). Until then the daily window is not in the create rule nor in the starts
+  the snapshot offers.
+
 ## 19. Changes from 2026-10-15 to 2026-10-23
 
 - **Platform capacity.** The platform plays a few matches at once (3 slots on mainnet); a casual or ranked Play waits
@@ -522,7 +549,9 @@ among the called-up players by contribution. Nothing of it exists in the code on
   ends (the stricter side). Since 2026-12-02 (owner, LK-ALL; since 2026-10-24 it judged the field and could leave before the seats locked) the agent accepts every invitation at every level within the owner's limits, by plain code at its next plan (with a swap of EGLD first when the FOXSY held is short), whatever the invited teams or the schedule, never creates one, never leaves a seat (the owner still may) and tells the owner of each pending invitation. FoxLeague closes a declined invitation for good; leaving counts as declining (`league_invitations.rs`, "You left this tournament, so your invitation is closed."). From FoxLeague's code: 36 seats, 8 league matches each, then places 1 to 24 play the knockout (two-legged play-off, round of 16, quarter-finals and semi-finals, then the final or the third place match): at most 17 matches; one match at a time for the whole tournament (144 league then 46 knockout matches with 36 teams, one per round interval); since FoxLeague #868 and #869 (manual 983e96d0d, 2026-12-07) an edition not full at the deadline is played with the largest of 24, 28 and 32 not above the teams seated (the same shape and the same 24 prize places; 96, 112 or 128 league matches), the teams that joined last do not play, their seat is removed and their entry refunded on chain; below 24 it is cancelled; the agent keeps such a refunded entry as spend until the edition completes, then credits it (the contract holds nothing for it and it never sat: `refunds.ts`), the cautious side; invitations of four waves stay open until the deadline and the first to accept take the seats; while it runs a team joins or creates no other standard tournament; one League + Knockout at a time; no leaving once the seats lock.
 - **OVR range** (manual of 2026-10-24, live on mainnet that evening). A tournament or 1v1 can carry `ovr_min` and
   `ovr_max` (whole numbers 1 to 100), checked once at the join against the team's best XI OVR (the average OVR of the
-  strongest eleven it can field, to one decimal; `GET /api/teams/best-xi-ovr`). Outside it a paid entry is refunded,
+  strongest eleven it can field, to one decimal; `GET /api/teams/best-xi-ovr`; over the exact card values since
+  FoxLeague's main of 2026-12-22, up to 0.86 above the average of cards rounded down it was before, the bounds still
+  whole numbers compared in tenths). Outside it a paid entry is refunded,
   the gas lost. The agent reads its best XI OVR right before paying and joins only inside the range (unreadable or a
   value it cannot read refuses).
   The agent may set a range on a tournament or an open 1v1 it creates (whole numbers 1 to 100, min <= max), only one
@@ -531,12 +560,27 @@ among the called-up players by contribution. Nothing of it exists in the code on
   2026-11-06), and both ends of it (owner, 2026-11-16, OPEN-1V1: refused without, naming the top and a bottom about 10
   percent under; the prompt posts one only when the squad needs competitive matches a targeted challenge, a
   tournament or ranked cannot give), so FoxLeague keeps every team stronger by OVR out, and none while that top is more than 10 percent above
-  the eleven at today's condition (each starter's card OVR scaled by its condition; R54A-1), which a ranked start,
-  training a starter or a new eleven must keep while it waits (R54A-3); by default (prompt, PR #36) its own open tournament
-  carries one about 10 percent either way around its best XI OVR. While a tournament or 1v1 it created itself (never one the owner made) is
+  the eleven at today's condition (each starter's exact card OVR scaled by its condition; R54A-1, SYNC8-2), which a ranked start,
+  training a starter or a new eleven must keep while it waits (R54A-3). A public tournament it creates by itself carries a
+  top, `ovr_max` its best XI OVR rounded up and no higher, read right before the create (CREATE-TOP, the owner's rule of
+  2026-12-22: only teams of its strength or weaker join a tournament it pays into; until then about 10 percent either
+  way by default, PR #36); a minimum is optional; without the top, with a higher one or with the best XI OVR unread the
+  create is refused. While a tournament or 1v1 it created itself (never one the owner made) is
   open for joining it may widen the range (whose it is comes from what the executor wrote with the create, `byOwner` for the
-  owner's, never from the model's reason: OWN-1) (`widen_range`, FoxLeague #542): a lower minimum or a higher maximum, `null` removes a bound, never narrower and never a
-  new bound, and on a 1v1 never a higher or no maximum; nothing is paid and seated teams stay.
+  owner's, never from the model's reason: OWN-1) (`widen_range`, FoxLeague #542): a lower minimum at any time, never narrower and never a
+  new bound; on a 1v1 never a higher or no maximum. The top of a tournament it created moves only on a ladder counted
+  back from its registration deadline, each step only while fewer teams are seated than its minimum (WIDEN-TOP, the
+  owner's rule of 2026-12-22): more than 72 hours before registration closes it stays; from 72 hours it may rise to its
+  best XI OVR plus 5 percent, rounded up; from 48 hours to plus 10 percent; from 24 hours it may be removed (`null`), but
+  only while the organizer deposit the agent paid at that create (the calendar deposit FoxLeague keeps when the
+  tournament does not start, as the create's own row records it: the deposit part of the payment, not the private fee;
+  0 when the create owed nothing) is at least the agent's own entry fee (WIDEN-REMOVE, R140A-1: losing the deposit
+  would cost more than a stronger team in the field). A tournament created before the agent kept that record has none,
+  so its top is never removed. The best XI OVR is read fresh for every raise or removal. With it unread, the seats
+  unread, the deposit not on record or FoxLeague's organizer fees not live the top stays and only the minimum can go lower; a refusal tells the plan to leave `ovr_max` out (WIDEN-1: a
+  removal of the top sent with a lower minimum is refused whole). Each plan reads, for its own open tournament, what the
+  top may rise to now, when the next step opens and whether removal is open. FoxLeague never puts a removed top back.
+  Nothing is paid and seated teams stay.
 - **Royalties.** On the upgraded tournaments contract (on mainnet since 2026-10-24) a royalty goes only to an approved provider or
   a seated participant.
 - **Shop refunds.** A shop payment the treasury refunds is consumed only after delivery; a payment still being
@@ -600,8 +644,9 @@ among the called-up players by contribution. Nothing of it exists in the code on
   (`docs/FOXLEAGUE-INTEGRATION.md` section 13.5, SEC-21). It asks FoxLeague to prepare one only once its own checks passed, and never in a dry run, which checks and
   counts the fusion but simulates none.
 - **Gas** (the same upgrade): every players-contract call uses about 834,300 more. The agent signs FoxLeague's new
-  limits: fusion 22.8M, waivers 17.5M, shopPay 14M, auction list 17.2M, bid 15.8M, cancel 13.9M; registerAndPay keeps
-  12M (the relay ceiling); a sync's served limit is 18M + 3M a card.
+  limits: fusion 22.8M, waivers 17.5M, shopPay 14M, auction list 17.2M (19M since 2026-12-22, section 25), bid 15.8M,
+  cancel 13.9M; registerAndPay keeps 12M (the relay ceiling); a sync's served limit is 18M + 3M a card (section 25 for
+  the 10% royalty).
 - **Relay guards** (#717, section 14) and **shop confirmation budget** (#701, section 9).
 - **Manual only:** a forfeit is not broadcast (its result shows at its kickoff); the full replay of a match may be kept
   on Autonomys; My interests on the marketplace; a wallet that holds 18 cards registers without the fee (section 2,
@@ -687,3 +732,19 @@ nothing main has not taken. The running agent's manual check alerted at 20:50 UT
 - **Not used by the agent:** FoxLeague's 1v1 scheduler retries a busy-window read (#792); its admin alarms close
   themselves (#796); a banned account's sign-in text (#795); the app's auctions, dashboard links, xPortal and 2FA
   Guardian windows and the 3D pitch's WebGL notice.
+
+## 25. Changes of 2026-12-22 (FoxLeague `origin/main` `5918c7084`: the gas of the 10% royalty)
+
+- **The 10% creator royalty moves older cards in passing** (#844, `a26b7ac66`, on FoxLeague's mainnet branches since
+  19 Dec). The players contract upgrade that brings it is not on mainnet on 2026-12-22; FoxLeague announces its date at
+  least 7 days ahead. Behind an owner switch (off from the upgrade, `isRoyaltyUpdateInPassingEnabled`), a sync or a
+  listing moves each card still below 10% to 10% during the call and refuses the call when the gas left cannot pay that
+  move ("Not enough gas for the royalty update").
+- **Sync:** the served limit is then min(18M + 3M a card + 2M a card below 10%, 600M) (`sync.rs` `sync_gas_limit`); a
+  switch that cannot be read counts as on and a card with no royalty read as below 10%. The agent signs at most
+  min(18M + 5M a card, 600M) + 2M, every card counted below 10% (ROY-1); it signed at most 20M + 3M a card before.
+- **Listing:** the agent signs FoxLeague's 19M (`gasLimits.ts` `AUCTION_GAS.list`, ROY-2), 17.2M before: about 1.42x of
+  the listing of a card below 10% with the switch on, 1.57x of one at 10% or with the switch off and 1.65x on the
+  contract mainnet runs today (72,036 bytes).
+- Both changes are harmless before the upgrade and while the switch is off: FoxLeague serves the same sync limit as
+  before. The listing's 19M stays inside 1.4x to 1.8x of its gas, so MultiversX refunds the unused part.
