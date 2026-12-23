@@ -529,7 +529,8 @@ test('R41-1: an answer that settles the hash forgets it; a refunded payment stop
   const m = setup({ fox: { organizerFeeQuote: async () => OWED, createTournament: async () => { throw new ApiRefusal('This payment was already refunded and cannot be used for a purchase.') } }, chain: { send: async () => assert.fail('nothing is paid'), query: REFUNDED_ON_CHAIN } })
   const id = m.store.recordSpend({ agentIndex: 0, at: new Date(), gameDay: 'd', category: 'play', action: 'shop:organizer_fee', foxsyAtomic: wholeToAtomic(150), egldAtomic: 0n, usd: 0.4, txHash: 'hashfee', dryRun: false })
   assert.ok(id)
-  m.store.addPending('hashfee', 0, 'organizer_fee', { total: 150 })
+  // The row a payment keeps since R134A-1b: the quote's private fee with it (0: the payment is its deposit alone).
+  m.store.addPending('hashfee', 0, 'organizer_fee', { total: 150, private_fee: 0 })
   await withLive(m.store, async () => {
     const [r] = await m.exec.run(m.agent(), liveWallet, liveSnapshot(), [{ action: SILVER_CUP, reason: '' }])
     assert.equal(r!.status, 'error', r!.summary)
