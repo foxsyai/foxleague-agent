@@ -76,9 +76,10 @@ The dashboard answers the sign-in only at `/login`, written exactly so: another 
 
 The dashboard keeps its own lock on wrong passwords, per IPv4 address and per /64 for IPv6: 5 wrong passwords, then a
 pause that doubles from 30 seconds up to an hour. A whole IPv6 /48 has the same kind of lock after 20 wrong passwords.
-The lock of a /48 never holds back a /64 you signed in from since the agent started. A browser you signed in with before
-has a count of its own, so strangers cannot lock it out, whatever address they use. The password a change asks for again
-counts per session, the same way.
+The lock of a /48 never holds back a /64 you signed in from since the agent started. A browser that signed in here keeps
+a count of its own for up to a year, until the password changes or the agent ends every session (as it does after
+another program held its port), so strangers cannot lock it out, whatever address they use. The password a change asks
+for again counts per session, the same way.
 
 Other programs on the server can reach port 8870 without nginx and write any address in `X-Real-IP`. So nginx proves that
 a request came through it: each location of the template includes `/etc/foxleague-agent/nginx-proxy.conf`, one line that
@@ -87,7 +88,8 @@ request without the proof counts as the server's own address, whatever `X-Real-I
 server it comes from, so all local programs together have the 5 tries of one address. Never copy that line into the nginx file itself, which every user of the server can read.
 
 A server set up from an older template has no proof yet. It keeps working after an update, but all visitors then share one
-count: a stranger's 5 wrong passwords hold back every browser that has not signed in since the update. The log says so
+count: a stranger's 5 wrong passwords hold back every browser but one that signed in here (a browser that signed in here
+keeps a count of its own for up to a year, until the password changes or the agent ends every session). The log says so
 once at each start. Set the proof up before the new version starts and there is no such time (an older version ignores
 the header):
 

@@ -360,7 +360,7 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
     // only its service user reads: an install it did not set up (install.sh runs the agent as the owner's own user) needs
     // a file of its own (R134C-1).
     service.notify(
-      `web UI: ${what} every visitor counts as one address. A stranger's wrong passwords then hold back each browser that has not signed in here before. ` +
+      `web UI: ${what} every visitor counts as one address. A stranger's wrong passwords then hold back every browser but one that signed in here: a browser that signed in here keeps a count of its own for up to a year, until the password changes or the agent ends every session. ` +
         (unreadable
           ? `deploy/bootstrap.sh makes ${proofFile} for the system user it adds, which an install it did not set up does not run as. `
           : `To set the proof up: on a server deploy/bootstrap.sh set up, run it again as root if ${proofFile} is missing or empty. `) +

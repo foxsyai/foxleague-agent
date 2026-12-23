@@ -21,7 +21,9 @@ In short:
    `deploy/nginx-foxleague-agent.conf`. Set up from an older template, raise its `proxy_read_timeout` to `1080s`:
    Talk to the manager can take up to 17 minutes at the highest effort. Add the line
    `include /etc/foxleague-agent/nginx-proxy.conf;` to its locations too, by which the dashboard knows a request came
-   through nginx; the full guide has the steps.
+   through nginx; the full guide has the steps. Until then all visitors share one count of wrong passwords, except that
+   a browser that signed in here keeps a count of its own for up to a year, until the password changes or the agent ends
+   every session.
 
 An install made by `install.sh` behind nginx of your own (with `WEB_UI_TRUST_PROXY=1`) takes a proof file of its own
 instead of the one `bootstrap.sh` makes, which its user cannot read: one line
