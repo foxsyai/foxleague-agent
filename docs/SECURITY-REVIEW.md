@@ -3384,6 +3384,46 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Opus 5.6 and Sonnet 5.6 offered in place of 5.5 (2026-12-23)
+
+The owner's product decision for release 1.1.6: the agent offers Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet
+5.6 (`claude-sonnet-5-6`) in place of Opus 5.5 and Sonnet 5.5. Haiku 5.5, Fable 5.2 and the two DeepSeek models stay.
+Anthropic's pages read on 23 Dec (platform.claude.com: the overview and the migration guide of each model, pricing,
+prompt caching and server-side fallback) give both models the prices of their 5.5, the same cache read of 5 percent of
+the input price, 128,000 tokens of output and adaptive thinking always on. Our requests needed no other change: they
+use adaptive thinking, name the effort on every request (so the new default of medium is never used), ask
+`tool_choice` auto and send no sampling parameter, no prefill and no `between_tools`. Each is one user turn with no
+thinking blocks sent back. The smallest prompt that is cached stays 512 tokens. Tests first: `MODELS-56.test.ts` failed
+on 5c2d008 (8 of 8) and `MODELS-56-SEF.test.ts` (3 of 3); both are in `test/fix-1223/` and pass now. The older tests
+that pin the offered list name 5.6 now. LIST-5 and LIST-9 (`test/model-list.test.ts`) assert that the saved choice is
+kept where they asserted the successor written over it, as this change asks; XROOM (`test/strategist.test.ts`) reads
+the prices of the 5.5 pair its section names by id and checks that the 5.6 in their place costs the same. No assertion
+was weakened.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| MODELS-56 | info (the owner, 2026-12-23) | The list offered Opus 5.5 and Sonnet 5.5; Anthropic released Opus 5.6 and Sonnet 5.6 at the same prices | The list offers `claude-opus-5-6` ($4 / $20, cache read $0.20) and `claude-sonnet-5-6` ($2 / $10, cache read $0.10). A 5.5 saved before the update (the all-agents choice, an agent's own model, `AGENT_MODEL`) reads as its 5.6 where it is read and is said once a run. The database keeps what was saved, so an undone update finds its own choice; before 1.1.6 the successor was written over it. `raisesAiSpend` counts a saved 5.5 as its 5.6, so the move asks for no password; a 5.6 picked fresh asks where its 5.5 did. The 5.5 prices stay in `PRICES`: a fallback can serve a 5.6 request on 5.5 and is booked at the price of the model that served it |
+| MODELS-56-FB | info | Both 5.6 models take the server-side fallback in the form `"default"` with the beta `server-side-fallback-2026-07-01` (the migration guides). The fallback models they name are Opus 5.5, Opus 5 and Opus 4.8 for Opus 5.6, Sonnet 5.5 and Sonnet 5 for Sonnet 5.6 | Both are in `WITH_FALLBACK`, as their 5.5 was; the fallback is dropped for a model when the API refuses it, as before. Every fallback model they name has a price in `PRICES` |
+| MODELS-56-SEF | low | Opus 5.6 and Sonnet 5.6 can end an answer with the new stop reason `schema_enforcement_failed` when a call of a strict tool does not match its schema; the guides say to run tool calls only at `tool_use` and to discard such an answer. Every plan request carries the strict tool `propose_strategy`. The planner read a `submit_plan` call from any end but `refusal` and `max_tokens`, so the plan of a discarded answer ran (each action still through the rules and the caps) | A plan is read only from an answer that ended with `tool_use`. Any other end runs nothing, the plan's summary says which end it was and the next plan tries again (rule 5). The chat offers no strategy proposal from such an answer |
+| MODELS-56-SH | info (design) | A shadow list is a setting on the machine. Moving every entry of a model that left the list to its successor would start the shadow plans of entries left out since 2026-11-11 (`claude-sonnet-5`, `claude-opus-5:low`), a raise in spending with no password | Only a 5.5 entry moves to its 5.6 (`SHADOW_SUCCESSORS`): the shadow plans that ran before the update run after it at the same price; an older entry stays left out. The setting keeps what was written |
+
+Stays open:
+- **Data retention.** Anthropic's Opus 5.6 page: the model needs 30-day data retention unless the organization may use
+  it with zero data retention; a request that does not meet this gets a 400. On such an account every Opus 5.6 plan
+  fails and runs nothing until the owner picks another model or turns on 30-day retention for the workspace. Sonnet
+  5.6's pages name no such rule.
+- **Going back to 1.1.5.** A choice saved as 5.6 with 1.1.6 is a model 1.1.5 does not know. The all-agents choice then
+  plays `AGENT_MODEL`, else Haiku 5.5, at the saved effort; an agent's own 5.6 is ignored and it plays the all-agents
+  model; a 5.6 shadow entry is left out. A choice saved before 1.1.6 is still 5.5 in the database and reads as before.
+- **The words for 5.6.** The bubble of the Strategist box and the help pages said that Sonnet 5.5 plans more carefully
+  and acts less and that Opus 5.5 is the most active. That was seen with 5.5, so the text now speaks only of cost until
+  the owner has seen 5.6 play; the words are the owner's to choose.
+- **How 5.6 plays is not measured.** The guides warn of more refusals (a new category `cryptanalysis`, some biology,
+  writing about other AI models). A refusal runs nothing; refusals of the categories `general_harms` and
+  `reasoning_extraction` never fall back.
+- **The GitHub review** still falls back to Opus 5.5; that is `.github/` and another pull request.
+- Production was not read for this change and nothing was deployed.
+
 ## Review of the three partial fixes (2026-12-23)
 
 A read-only review of PR #134 (SEC-16, SEC-21 and SEC-44, "Three partial fixes closed" above, by Viorel) with `main` of
