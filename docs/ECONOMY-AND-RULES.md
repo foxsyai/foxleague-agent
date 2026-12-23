@@ -585,7 +585,10 @@ on FoxLeague's main yet). What the page says today:
   a seated participant.
 - **Shop refunds.** A shop payment the treasury refunds is consumed only after delivery; a payment still being
   refunded cannot be used for a purchase. The agent's caps count it until the players contract marks that very payment
-  refunded (`getShopPaymentSettled`, SEC-16; `docs/FOXLEAGUE-INTEGRATION.md` 12.1).
+  refunded (`getShopPaymentSettled`, SEC-16; `docs/FOXLEAGUE-INTEGRATION.md` 12.1). The mark says no amount, so a
+  condition recovery (its part not applied comes back) and an organizer payment with a private fee (the deposit can
+  come back without it) keep counting even then, until the game day and the calendar month they were paid in are over
+  (R134A-1).
 - **Config fields.** `tournament_defaults.league_knockout_enabled`, `.league_knockout_min_invite_window_minutes`,
   `tx_signature_check_mode`.
 - **XP booster timing.** The multiplier is read when a match result is applied (at the reveal for tournament and 1v1

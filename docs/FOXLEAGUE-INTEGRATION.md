@@ -1557,6 +1557,14 @@ So the agent takes a shop payment out of its caps only when FoxLeague's answer i
 asked about too, except a condition recovery and an organizer payment. A refund by hand keeps counting until the game day
 and the calendar month it was paid in are over, the safe side.
 
+Because the mark says no amount, only a payment it can prove whole is credited on it (review of PR #134, R134A-1 and
+R134A-1b). A condition recovery never is. An organizer payment is only when FoxLeague's quote at the payment owed no
+private fee (the payment's row keeps `private_fee`; a row without it, kept before this change, counts as having one).
+On FoxLeague's final answer any other is closed without a watch and keeps counting until its game day and calendar month
+are over. What the owner reads says whether the agent still looks for the refund (R134A-2): only a payment whose mark is
+open or unread is said to count "until the players contract shows the refund". One closed (the mark `01` or `02` with
+nothing of it still counting) is said not to be looked for again.
+
 **Final refusals for a hash** (`shop.rs:1143-1159`): `Transaction already processed`,
 `This payment was already refunded and cannot be used for a purchase.`,
 `This transaction was already used for a badge regeneration.`,
@@ -1814,7 +1822,8 @@ signature, gas inside 24.3M to 48.6M. The card the answer says it mints (`previe
 (`fusionPreviewCheck`, SEC-21): the next rarity, the position chosen and each stat at least what the formula above gives
 from the live stats in the snapshot, before any floor; a better card is signed, an answer without a readable preview is
 not. The signed bytes must match it (`fusionSignedCheck`, SEC-21): each input's signed stats at least the card's live
-ones (at most the cap), and the preview exactly the card the formula gives from the signed stats and the signed floors.
+ones (at most the cap) and never above the cap of the inputs' rarity, which the contract refuses (R134B-2). The
+preview must be exactly the card the formula gives from the signed stats and the signed floors.
 Bytes that cannot be read are not signed. Its own card checks stay (the gate on the live count, no listing, no transfer
 lock, no fusion cooldown, no injury or ban, outside the 18, 18 cards left); the sync check, can-fuse and the pool are
 not asked from the switch. The prepare is a write on FoxLeague, so the agent asks it only once every check of its own
