@@ -1025,6 +1025,11 @@ export class Strategist {
       const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join(' ')
       return empty('no_call', `no plan submitted${text ? `: ${cut(text, 500)}` : ''}`)
     }
+    // A call is read only from an answer that ended with it (MODELS-56-SEF). Opus 5.6 and Sonnet 5.6 end with
+    // schema_enforcement_failed when a call of a strict tool does not match its schema, and Anthropic's migration guides
+    // say to run tool calls only at tool_use and to discard such an answer. Any other end runs nothing either: the next
+    // plan tries again (rule 5).
+    if (response.stop_reason !== 'tool_use') return empty('no_call', `plan not used: the answer ended with "${cut(String(response.stop_reason), 60)}", not with its tool call; nothing executed`)
     const submitted = call.input as { summary?: unknown; actions?: unknown }
     const actions: PlannedAction[] = []
     const rejected: Plan['rejected'] = []
@@ -1056,7 +1061,10 @@ export class Strategist {
     if (response.stop_reason === 'refusal') return { reply: 'The model declined to answer that.', proposal: null, usd: cost }
     const reply = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim()
     const call = response.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use' && b.name === 'propose_strategy')
-    if (!call || response.stop_reason === 'max_tokens') return { reply: reply || '(no answer)', proposal: null, usd: cost }
+    // Not from an answer cut short or one whose strict tool call did not match its schema (MODELS-56-SEF; a stop reason
+    // newer than the SDK's types).
+    const stop: string | null = response.stop_reason
+    if (!call || stop === 'max_tokens' || stop === 'schema_enforcement_failed') return { reply: reply || '(no answer)', proposal: null, usd: cost }
     const raw = call.input as { agents?: unknown; strategy?: unknown; changes?: unknown }
     const known = new Set(input.agents.map(b => b.index))
     // The model names agents the way the owner does (agent 1 = index 0).
