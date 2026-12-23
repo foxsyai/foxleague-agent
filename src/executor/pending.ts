@@ -104,12 +104,15 @@ export function creditShopPayment(store: Store, agentIndex: number, hash: string
 
 /**
  * Whether the mark `02` can prove that this payment came back whole. The mark says no amount: the part of a condition
- * recovery FoxLeague did not apply comes back under it too (docs/FOXLEAGUE-INTEGRATION.md 12.1), so such a payment keeps
- * counting whatever the mark (review of PR #134, R134A-1). `kind` and `payload` as the pending row keeps them.
+ * recovery FoxLeague did not apply and an organizer's deposit given back without the private fee come back under it too
+ * (docs/FOXLEAGUE-INTEGRATION.md 12.1), so such a payment keeps counting whatever the mark (review of PR #134, R134A-1 and
+ * R134A-1b). An organizer payment is whole only when FoxLeague's quote at the payment owed no private fee (`private_fee`
+ * 0 in its row); a row without it is not. `kind` and `payload` as the pending row keeps them.
  */
 export function refundedWhole(kind: string, payload: unknown): boolean {
-  if (kind === 'ranked_ticket' || kind === 'organizer_fee') return true
+  if (kind === 'ranked_ticket') return true
   if (kind === 'shop') return (payload as Partial<ShopOrder> | null)?.product !== 'condition_recovery'
+  if (kind === 'organizer_fee') return (payload as { private_fee?: unknown } | null)?.private_fee === 0
   return false
 }
 

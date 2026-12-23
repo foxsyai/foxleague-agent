@@ -23,7 +23,7 @@ import { agentName } from '../names.ts'
 import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
-import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, confirmShop, settleShopAnswer } from './pending.ts'
+import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, confirmShop, refundedWhole, settleShopAnswer } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
@@ -1510,7 +1510,8 @@ export class Executor {
           } catch (err) {
             if (!(err instanceof ApiRefusal && err.code === 'organizer_fee_required')) throw err
             // Kept from the signature on, as FoxLeague's own app does: a create that does not use it leaves it for the next one.
-            const hash = await this.send(wallet, built.txs[0]!, booking.organizer, { kind: 'organizer_fee', payload: { total: v.facts.organizerFoxsy } })
+            // With the private fee of the quote paid: a refund under the mark 02 proves the whole payment back only without one (R134A-1b).
+            const hash = await this.send(wallet, built.txs[0]!, booking.organizer, { kind: 'organizer_fee', payload: { total: v.facts.organizerFoxsy, private_fee: v.facts.organizerPrivateFeeFoxsy } })
             const outcome = await this.outcome(hash)
             if (outcome.kind === 'failed') {
               store.resolvePending(hash, 'failed')
@@ -1571,9 +1572,17 @@ export class Executor {
               return finish('error', `${desc}: organizer payment ${organizerHash} made; FoxLeague may have created it: its creation is still pending on chain (${why}); the payment is on that tournament, not refunded, so the next plan reads your tournaments`, 0, organizerHash)
             }
             // An answer that settles the hash (used or refunded): it is forgotten, and a refund the chain shows stops counting.
+            // Not one with a private fee: FoxLeague can give the deposit back without it under the same mark (R134A-1b).
             if (err instanceof ApiRefusal && !err.isTxPending && ORGANIZER_HASH_ANSWER.test(err.message) && SHOP_FINAL.test(err.message)) {
-              const settled = await settleShopAnswer(store, chain, agent.index, organizerHash, err.message, true)
-              return finish('error', `${desc}: organizer payment ${organizerHash} cannot be used: ${why}${settled === 'counting' ? '; it keeps counting against the budget until the players contract shows its refund' : ''}`, 0, organizerHash)
+              const held = store.pending(agent.index).find(p => p.hash === organizerHash)
+              const settled = await settleShopAnswer(store, chain, agent.index, organizerHash, err.message, refundedWhole('organizer_fee', held?.payload))
+              const counting = {
+                used: '',
+                credited: '',
+                counting: '; it keeps counting against the budget until the players contract shows its refund',
+                part: '; FoxLeague can keep its private fee and the players contract does not say how much came back, so it keeps counting against the budget until its game day and its calendar month are over',
+              }[settled]
+              return finish('error', `${desc}: organizer payment ${organizerHash} cannot be used: ${why}${counting}`, 0, organizerHash)
             }
             if (noAnswer) return finish('error', `${desc}: organizer payment ${organizerHash} made; the create got no answer (${why}): FoxLeague may have created it all the same, so the next plan reads your tournaments; if it did not, the next create of this amount uses this payment (FoxLeague refunds one that stays unused)`, 0, organizerHash)
             return finish('error', `${desc}: organizer payment ${organizerHash} made, nothing created: ${why}; the next create of this amount uses this payment (FoxLeague refunds one that stays unused)`, 0, organizerHash)
