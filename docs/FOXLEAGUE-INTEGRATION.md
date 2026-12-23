@@ -2576,3 +2576,22 @@ serves is its copy of 22 Dec (`manual-check` names the three pages) and the lead
 | #943 (after the manual's commit, no manual or API change): FoxLeague reads a transaction's data as the network runs it; a stat sync's confirm also asks the execution's own verdict (a sync may wait for it up to about an hour when the public gateway does not answer) | Not examined beyond its changelog: a real transaction is accepted as before | Nothing changed |
 
 The game manual copy is synced to `09ebb534b` (16 pages; 3 changed).
+
+## 36. FoxLeague of 2026-12-23 (origin/main 924c1c1d1, promote #949 merged at 09:28 UTC; manual 248a54db4): a tie on air shows LIVE
+
+Read on 2026-12-23 through git only (FoxLeague's repository next to this one, read only). One page of FoxLeague's manual
+changed, Champions FoxLeague, one of the 16 the agents take in. No route shape changed (56 routes), no request changes,
+no settings key is new.
+
+Not served to the agents' check when read (about 13:30 UTC, read only): docs.foxleague.ai already shows the new
+sentence, but the manual FoxLeague's MCP server serves (`get_manual_page`, the source of the agents' hourly check) is
+still its copy of 22 Dec. `manual-check` on this copy names the Champions FoxLeague page as changed; on the deployed copy
+(`09ebb534b`) it says the game knowledge matches. So this copy goes to the server once FoxLeague's MCP server serves the
+new page; before that the hourly check would name the page.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #946: on the Play-off and Knockout tabs of a Champions FoxLeague edition a tie on air shows LIVE; a tap opens its match | None: a display | The manual copy carries the wording |
+| #948 (no manual or API change): the window of the Google and Ramp popup, 13 to 15 January 2027 | None: a popup of the app | Nothing changed |
+
+The game manual copy is synced to `248a54db4` (16 pages; 1 changed).

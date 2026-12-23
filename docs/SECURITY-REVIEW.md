@@ -3384,6 +3384,26 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Manual sync to FoxLeague of 23 December: a tie on air shows LIVE (2026-12-23)
+
+FoxLeague's `origin/main` 924c1c1d1 (its promote #949, merged at 09:28 UTC on 23 Dec) carries its manual at
+`248a54db4`. Its #946 adds one sentence to the Champions FoxLeague page: on the Play-off and Knockout tabs a tie on air
+shows LIVE and a tap opens its match. A display, no rule. No route shape and no settings key changed. FoxLeague's
+repository next to this one was read through git only (read only). Read at about 13:30 UTC: docs.foxleague.ai shows the
+sentence, the manual FoxLeague's MCP server serves to the agents' hourly check does not yet. Details in
+`docs/FOXLEAGUE-INTEGRATION.md`, section 36. `docs/ECONOMY-AND-RULES.md` is unchanged: no rule changed. In
+`test/sync-1223/SYNC-9.test.ts` SYNC9-1 failed on a3d0b87 (the manual named `09ebb534b`); it passes now. SYNC8-1 keeps
+its wording checks; the commit is pinned by SYNC9-1 now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-9 | info | The agents' manual was FoxLeague's of 22 Dec; one page of FoxLeague's manual changed by 23 Dec, Champions FoxLeague, one of the 16 the agents take in (#946: a tie on air shows LIVE, a display) | `sync-manual` at `248a54db4`: the manual copy, its page record and the route record (56 routes, no shape changed). SYNC9-1 checks the commit, the sentence, the 16 pages, the 56 routes and that every page is decided |
+
+Stays open:
+- To deploy once FoxLeague's MCP server serves the new page: before that `manual-check` on this copy names the
+  Champions FoxLeague page as changed, while the deployed copy matches what FoxLeague serves. Installed agents get it
+  with the next release.
+
 ## astro 7 for the site (2026-12-23)
 
 GHSA-26w7-cxv4-gfx2 (critical, no CVE), published 2026-09-08, holds astro below 7.2.8: astro's image optimization
