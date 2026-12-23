@@ -11,9 +11,10 @@
 # Taken from foxsyai/next-foxleague's claude-review (verdict script, workspace gate, backup token), with these
 # differences:
 #   - the model and the effort: Claude Fable 5.2 at high effort (the owner's choice of 2026-11-10) and, when Fable
-#     reaches no model (its weekly limit used up, no credit left), Claude Opus 5.5 at extra-high effort (the owner's
-#     choice of 2026-11-23). Since 2026-12-22 Fable runs on both tokens before Opus (the owner's choice): Fable on the
-#     main token, Fable on the backup token, Opus on the main token and last Opus on the backup token;
+#     reaches no model (its weekly limit used up, no credit left), Claude Opus 5.6 at extra-high effort (Opus at
+#     extra-high effort is the owner's choice of 2026-11-23, Opus 5.6 since 2026-12-23). Since 2026-12-22 Fable runs on
+#     both tokens before Opus (the owner's choice): Fable on the main token, Fable on the backup token, Opus on the main
+#     token and last Opus on the backup token;
 #   - pull_request_target, so a pull request from a fork (a community contributor) is reviewed too: the workflow
 #     and the secrets come from main, the pull request's code is only READ (never built or run here; CI builds it
 #     without secrets), and everything that steers Claude Code comes from main: every .claude/, .claude-plugin/,
@@ -372,7 +373,7 @@ jobs:
 
       # Who reviews next (owner, 2026-12-22: Fable on both tokens before Opus): when a run reached no model (a weekly
       # limit used up, no credit left, a token expired or revoked), Fable on the backup token, then the main token with
-      # Claude Opus 5.5 at extra-high effort, last the backup token with Opus. Without a backup token, Opus on the main
+      # Claude Opus 5.6 at extra-high effort, last the backup token with Opus. Without a backup token, Opus on the main
       # token follows Fable on the main token. Only a run's own record that proves its model wrote nothing starts the
       # next one (since 2026-12-22, REV-11): a run whose model wrote something is never followed by another, so no
       # comment is posted or billed twice (next-foxleague, owner 2026-10-08). Claude Code's --fallback-model cannot do
@@ -455,11 +456,13 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           path_to_claude_code_executable: ${{ env.CLAUDE_CLI }}
           prompt: *review_prompt
-          # The owner's choice of 2026-11-23: Claude Opus 5.5 at extra-high effort when Fable reached no model (on both
-          # tokens since 2026-12-22). The rest is the first run's (test/review-workflow.test.ts REV-3: only the model
-          # and the effort differ).
+          # The owner's choice of 2026-11-23: Claude Opus at extra-high effort when Fable reached no model (on both
+          # tokens since 2026-12-22), Claude Opus 5.6 since 2026-12-23 (REV-13). The pinned Claude Code does not know
+          # claude-opus-5-6 yet: it runs it at xhigh, prints one harmless line [claude-code:unrecognized_model] on
+          # stderr (no step reads stderr) and asks at most 32,000 output tokens per answer. The rest is the first run's
+          # (test/review-workflow.test.ts REV-3: only the model and the effort differ).
           claude_args: &opus_args |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort xhigh
             --max-turns 100
             --settings "${{ runner.temp }}/review-settings.json"
@@ -510,8 +513,8 @@ jobs:
           by=""
           if ran "$RUN_MAIN_FABLE"; then by="Fable 5.2 high on the main token"; fi
           if ran "$RUN_BACKUP_FABLE"; then by="Fable 5.2 high on the backup token"; fi
-          if ran "$RUN_MAIN_OPUS"; then by="Opus 5.5 xhigh on the main token"; fi
-          if ran "$RUN_BACKUP_OPUS"; then by="Opus 5.5 xhigh on the backup token"; fi
+          if ran "$RUN_MAIN_OPUS"; then by="Opus 5.6 xhigh on the main token"; fi
+          if ran "$RUN_BACKUP_OPUS"; then by="Opus 5.6 xhigh on the backup token"; fi
           echo "by=$by" >> "$GITHUB_OUTPUT"
           f="$RUNNER_TEMP/claude-review-verdict"
           if [[ ! -s "$f" ]]; then

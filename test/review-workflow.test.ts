@@ -239,8 +239,8 @@ type Review = { name: string; id: string; token: string; model: string; effort: 
 const REVIEWS: Review[] = [
   { name: 'Claude Code review', id: 'review', token: 'CLAUDE_CODE_OAUTH_TOKEN', model: 'claude-fable-5-2', effort: 'high', when: null },
   { name: 'Claude Code review on the backup token', id: 'review_backup', token: 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP', model: 'claude-fable-5-2', effort: 'high', when: "steps.started.outputs.next == 'backup'" },
-  { name: 'Claude Code review with Opus', id: 'review_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN', model: 'claude-opus-5-5', effort: 'xhigh', when: "steps.started.outputs.next == 'main' || steps.started_backup.outputs.next == 'main'" },
-  { name: 'Claude Code review on the backup token with Opus', id: 'review_backup_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP', model: 'claude-opus-5-5', effort: 'xhigh', when: "steps.started_opus.outputs.next == 'backup'" },
+  { name: 'Claude Code review with Opus', id: 'review_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN', model: 'claude-opus-5-6', effort: 'xhigh', when: "steps.started.outputs.next == 'main' || steps.started_backup.outputs.next == 'main'" },
+  { name: 'Claude Code review on the backup token with Opus', id: 'review_backup_opus', token: 'CLAUDE_CODE_OAUTH_TOKEN_BACKUP', model: 'claude-opus-5-6', effort: 'xhigh', when: "steps.started_opus.outputs.next == 'backup'" },
 ]
 // The check after each run but the last: its id, the run it checks, the token of the run it may start and, after Fable
 // on the main token only, the token it uses instead when no backup token is set.
@@ -389,7 +389,26 @@ test('REV-10 every YAML alias of the review comes after its anchor', () => {
 test('REV-10 AGENTS.md names the order of the review runs', () => {
   const agents = readFileSync(join(REPO, 'AGENTS.md'), 'utf8').replace(/\s+/g, ' ')
   const said = /the agent review \(([^)]*)\)/.exec(agents)?.[1]
-  assert.equal(said, 'Claude Fable 5.2 at high effort; when Fable reaches no model, Claude Opus 5.5 at extra-high effort; Fable on both tokens first, then Opus on the main token and last on the backup token')
+  assert.equal(said, 'Claude Fable 5.2 at high effort; when Fable reaches no model, Claude Opus 5.6 at extra-high effort; Fable on both tokens first, then Opus on the main token and last on the backup token')
+})
+
+// REV-13 (owner, 2026-12-23): the two Opus runs move from Claude Opus 5.5 to Claude Opus 5.6 (`claude-opus-5-6`), at
+// the same effort (xhigh) and in the same order; so do the fixes of an audit in AGENTS.md. The pinned Claude Code runs
+// claude-opus-5-6 and sends effort xhigh. It does not know the model yet: it prints one line
+// `[claude-code:unrecognized_model]` on stderr and asks at most 32,000 output tokens per answer (128,000 for Opus 5.5).
+// No step of the workflow reads stderr: the checks read the record (the SDK messages), the verdict file and the gate's
+// log. The pinned action judges a run by its result message alone.
+test('REV-13 the Opus runs are Claude Opus 5.6 at extra-high effort; the workflow, the result and AGENTS.md say so', () => {
+  for (const id of ['review_opus', 'review_backup_opus']) {
+    const args = claudeArgs(stepBlock(review(id).name))
+    assert.match(args, /^--model claude-opus-5-6$/m, `${id} runs Opus 5.6`)
+    assert.match(args, /^--effort xhigh$/m, `${id} runs at extra-high effort`)
+  }
+  assert.doesNotMatch(WORKFLOW, /opus-5-5|Opus 5\.5/, 'no line of the workflow names Opus 5.5 any more')
+  assert.equal((stepScript('Enforce verdict').match(/by="Opus 5\.6 xhigh on the (main|backup) token"/g) ?? []).length, 2, 'the result names Opus 5.6 for both tokens')
+  const agents = readFileSync(join(REPO, 'AGENTS.md'), 'utf8').replace(/\s+/g, ' ')
+  assert.doesNotMatch(agents, /Opus 5\.5/, 'AGENTS.md names Opus 5.6 for the review and for the fixes of an audit')
+  assert.match(agents, /its fixes by Claude Opus 5\.6 at extra-high effort/)
 })
 
 test('REV-10 each next run starts only after a check that the run before it reached no model', () => {
@@ -449,7 +468,7 @@ test('REV-10 the check names the token of the run it starts, only when the run b
 // message names the same model id that keys modelUsage.
 const init = (model?: unknown) => ({ type: 'system', subtype: 'init', cwd: '/home/runner/work/x/x', session_id: 's', ...(model === undefined ? {} : { model }) })
 const INIT_FABLE = init('claude-fable-5-2')
-const INIT_OPUS = init('claude-opus-5-5')
+const INIT_OPUS = init('claude-opus-5-6')
 // Only Haiku answered: mvxsafe's record of 22 Dec 2026 ($0.0003, Haiku alone).
 const ONLY_HAIKU = { type: 'result', subtype: 'success', is_error: true, total_cost_usd: 0.0003352, modelUsage: { 'claude-haiku-5-5': { inputTokens: 210, outputTokens: 12, costUSD: 0.0003352 } } }
 // Fable is in the usage but wrote nothing: mvxsafe's other record of that day.
@@ -503,7 +522,7 @@ test("REV-11 a run whose own model wrote something is never followed by another;
     ['Fable on the main token wrote', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
     ['Fable on the main token wrote, no backup secret: no Opus run on the main token either', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'backup', ifNoBackup: 'main', backup: false }, ''],
     ['Fable on the backup token wrote', { record: records(INIT_FABLE, wrote('claude-fable-5-2')), next: 'main', backup: true }, ''],
-    ['Opus on the main token wrote', { record: records(INIT_OPUS, wrote('claude-opus-5-5')), next: 'backup', backup: true }, ''],
+    ['Opus on the main token wrote', { record: records(INIT_OPUS, wrote('claude-opus-5-6')), next: 'backup', backup: true }, ''],
     ['a verdict was recorded although only Haiku answered', { record: records(INIT_FABLE, ONLY_HAIKU), verdict: 'block\na finding', next: 'backup', ifNoBackup: 'main', backup: true }, ''],
     ['the run ended without an error', { record: records(INIT_FABLE, { ...FABLE_SILENT, is_error: false }), next: 'backup', ifNoBackup: 'main', backup: true }, ''],
   ])
@@ -605,7 +624,7 @@ function chain(backup: boolean, does: Record<string, Does>, record = oldRecord):
 
 test('REV-10 a run starts only when the one before it reached no model: Fable on both tokens, then Opus on both', () => {
   const MF = 'Fable 5.2 high on the main token', BF = 'Fable 5.2 high on the backup token'
-  const MO = 'Opus 5.5 xhigh on the main token', BO = 'Opus 5.5 xhigh on the backup token'
+  const MO = 'Opus 5.6 xhigh on the main token', BO = 'Opus 5.6 xhigh on the backup token'
   const cases: [string, boolean, Record<string, Does>, string[], string, number][] = [
     ['Fable answers on the main token', true, { review: 'verdict' }, ['review'], MF, 0],
     ['Fable reaches no model on the main token and answers on the backup token', true, { review: 'no model', review_backup: 'verdict' }, ['review', 'review_backup'], BF, 0],
@@ -634,7 +653,7 @@ test('REV-11 the chain goes on when only Haiku answered before the first turn an
   // answered; the run's own model wrote nothing or something.
   const haiku = (model: string, what: Does) => records(init(model), what === 'no model' ? ONLY_HAIKU : wrote(model))
   const MF = 'Fable 5.2 high on the main token', BF = 'Fable 5.2 high on the backup token'
-  const MO = 'Opus 5.5 xhigh on the main token', BO = 'Opus 5.5 xhigh on the backup token'
+  const MO = 'Opus 5.6 xhigh on the main token', BO = 'Opus 5.6 xhigh on the backup token'
   const cases: [string, boolean, Record<string, Does>, string[], string, number][] = [
     ['Fable gets no answer on the main token and answers on the backup token', true, { review: 'no model', review_backup: 'verdict' }, ['review', 'review_backup'], BF, 0],
     ['Fable gets no answer on both tokens, Opus answers on the main token', true, { review: 'no model', review_backup: 'no model', review_opus: 'verdict' }, ['review', 'review_backup', 'review_opus'], MO, 0],
@@ -654,10 +673,10 @@ test('REV-3 the result says which model and token gave the verdict, in the job s
   const cases: [Outcomes, string][] = [
     [{ mainFable: 'success', backupFable: 'skipped', mainOpus: 'skipped', backupOpus: 'skipped' }, 'Fable 5.2 high on the main token'],
     [{ mainFable: 'failure', backupFable: 'success', mainOpus: 'skipped', backupOpus: 'skipped' }, 'Fable 5.2 high on the backup token'],
-    [{ mainFable: 'failure', backupFable: 'failure', mainOpus: 'success', backupOpus: 'skipped' }, 'Opus 5.5 xhigh on the main token'],
+    [{ mainFable: 'failure', backupFable: 'failure', mainOpus: 'success', backupOpus: 'skipped' }, 'Opus 5.6 xhigh on the main token'],
     // No backup token: Opus on the main token follows Fable on the main token.
-    [{ mainFable: 'failure', backupFable: 'skipped', mainOpus: 'success', backupOpus: 'skipped' }, 'Opus 5.5 xhigh on the main token'],
-    [{ mainFable: 'failure', backupFable: 'failure', mainOpus: 'failure', backupOpus: 'success' }, 'Opus 5.5 xhigh on the backup token'],
+    [{ mainFable: 'failure', backupFable: 'skipped', mainOpus: 'success', backupOpus: 'skipped' }, 'Opus 5.6 xhigh on the main token'],
+    [{ mainFable: 'failure', backupFable: 'failure', mainOpus: 'failure', backupOpus: 'success' }, 'Opus 5.6 xhigh on the backup token'],
   ]
   for (const [outcomes, by] of cases) {
     withTemp(temp => {
@@ -672,8 +691,8 @@ test('REV-3 the result says which model and token gave the verdict, in the job s
   withTemp(temp => {
     const none = runScript('Enforce verdict', runs({ mainFable: 'failure', backupFable: 'failure', mainOpus: 'failure', backupOpus: 'skipped' }), temp)
     assert.notEqual(none.status, 0)
-    assert.match(none.outputs, /^by=Opus 5\.5 xhigh on the main token$/m)
-    assert.match(none.out, /the last run: Opus 5\.5 xhigh on the main token/)
+    assert.match(none.outputs, /^by=Opus 5\.6 xhigh on the main token$/m)
+    assert.match(none.out, /the last run: Opus 5\.6 xhigh on the main token/)
   })
   // The job hands it to the report, which writes it into the status.
   assert.match(WORKFLOW, /^ {6}by: \$\{\{ steps\.verdict\.outputs\.by \}\}$/m, 'the job output')
