@@ -2627,12 +2627,13 @@ export class Service {
         const question = first !== undefined ? raw.slice(args[0]!.length).trim() : raw
         if (!question) return 'usage: /ask [N] question'
         const snap = await takeSnapshot({ chain: this.chain, fox: this.fox }, { wallet: this.wallet(index) })
-        const about = active.length > 1 ? { index, teams: this.teamsText({ index, snapshot: snap }) } : undefined
+        const about = active.length > 1 ? { index, teams: this.teamsText({ index, snapshot: snap }), named: first !== undefined } : undefined
         const { answer, usd } = await strategist.ask(snap, question, about).catch((err: unknown) => {
           throw new Error(describeModelError(err, provider))
         })
         this.addModelUsd(usd)
-        return `${agentName(index)}: ${untappable(answer)}`
+        // Labelled with the agent the owner numbered; without a number the answer may be about any team or all (ASK-LABEL).
+        return first !== undefined ? `${agentName(index)}: ${untappable(answer)}` : untappable(answer)
       }
       case 'do': {
         const [i] = this.agentsArg(args[0])

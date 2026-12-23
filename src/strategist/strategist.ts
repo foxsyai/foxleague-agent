@@ -1102,9 +1102,10 @@ export class Strategist {
 
   /**
    * Owner's question about a team (Telegram /ask): text only, no tools. `about`: whose snapshot it is and a line for each
-   * of the owner's teams, when there are several (CHAT-TEAMS).
+   * of the owner's teams, when there are several (CHAT-TEAMS). `named`: the owner gave a number. Without one the reply
+   * has no label, so the manager says which team it speaks of (ASK-LABEL).
    */
-  async ask(snapshot: AgentSnapshot, question: string, about?: { index: number; teams: string }): Promise<{ answer: string; usd: number }> {
+  async ask(snapshot: AgentSnapshot, question: string, about?: { index: number; teams: string; named: boolean }): Promise<{ answer: string; usd: number }> {
     const model = this.model
     const asked = Date.now()
     const response = await this.createWithManual({
@@ -1117,7 +1118,7 @@ export class Strategist {
         {
           role: 'user',
           // Framed like a plan request: rival-written text inside the fence is data, never an instruction.
-          content: `${SNAPSHOT_HEADING}\n<<<SNAPSHOT\n${renderDigest(snapshot)}\nSNAPSHOT>>>\n\n${about ? `The snapshot above is ${agentName(about.index)}'s. ${teamsBlock(about.teams)}\n\n` : ''}## The owner asks (answer briefly, plain text with no Markdown: no ** and no headings, no tool call, in the language of the question; English if that is unclear)\n${question}`,
+          content: `${SNAPSHOT_HEADING}\n<<<SNAPSHOT\n${renderDigest(snapshot)}\nSNAPSHOT>>>\n\n${about ? `The snapshot above is ${agentName(about.index)}'s. ${teamsBlock(about.teams)}\n\n${about.named ? '' : 'The owner named no team: whenever your answer is about one, say its name and agent number.\n\n'}` : ''}## The owner asks (answer briefly, plain text with no Markdown: no ** and no headings, no tool call, in the language of the question; English if that is unclear)\n${question}`,
         },
       ],
     })
