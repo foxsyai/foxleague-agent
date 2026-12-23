@@ -1026,9 +1026,9 @@ export class Strategist {
       return empty('no_call', `no plan submitted${text ? `: ${cut(text, 500)}` : ''}`)
     }
     // A call is read only from an answer that ended with it (MODELS-56-SEF). Opus 5.6 and Sonnet 5.6 end with
-    // schema_enforcement_failed when a call of a strict tool does not match its schema, and Anthropic's migration guides
-    // say to run tool calls only at tool_use and to discard such an answer. Any other end runs nothing either: the next
-    // plan tries again (rule 5).
+    // schema_enforcement_failed when a call of a strict tool does not match its schema. Anthropic's migration guides say
+    // to run tool calls only at tool_use and to discard such an answer. Any other end runs nothing either: the next plan
+    // tries again (rule 5).
     if (response.stop_reason !== 'tool_use') return empty('no_call', `plan not used: the answer ended with "${cut(String(response.stop_reason), 60)}", not with its tool call; nothing executed`)
     const submitted = call.input as { summary?: unknown; actions?: unknown }
     const actions: PlannedAction[] = []
