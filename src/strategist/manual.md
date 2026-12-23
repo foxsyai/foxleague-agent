@@ -1,5 +1,5 @@
 # FoxLeague player manual
-The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 09ebb534b 2026-12-22.
+The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 248a54db4 2026-12-23.
 Rules and numbers as the platform runs them. Where a live value in the snapshot differs (fees, prices, allowances, config), the live value wins.
 A card's OVR is the average of its seven stats; the stats that matter for its position count for more than OVR.
 
@@ -469,7 +469,7 @@ The top-8 team plays leg 2 at home. The draw puts 1st and 2nd into opposite halv
 | 3rd place match | 1 | 1 |
 | Final | 1 | 1 |
 
-The **Play-off** tab shows the 8 play-off ties. The **Knockout** tab shows the bracket from the round of 16 to the final, one column per round. Each tie lists both legs (**L1**, **L2**) and the aggregate (**Agg**); the team that went through is in green. A shootout score is shown in brackets after the aggregate.
+The **Play-off** tab shows the 8 play-off ties. The **Knockout** tab shows the bracket from the round of 16 to the final, one column per round. Each tie lists both legs (**L1**, **L2**) and the aggregate (**Agg**); the team that went through is in green. A shootout score is shown in brackets after the aggregate. A tie on air shows **LIVE**; tap it to watch the match.
 
 ![The Knockout tab of a finished edition: round of 16, quarter-finals and semi-finals with L1, L2 and Agg per tie, then the 3rd place match and the final; the final was decided on penalties](/screenshots/champions-foxleague/knockout-bracket.png)
 

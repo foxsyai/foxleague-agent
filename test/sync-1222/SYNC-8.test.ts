@@ -40,9 +40,8 @@ const near = (a: number | null, b: number, what: string) => assert.ok(a !== null
 
 // ---- SYNC8-1 ----
 
-test('SYNC8-1 the agents\' manual and the route record are FoxLeague\'s main of 22 Dec (09ebb534b); every page is decided', () => {
+test('SYNC8-1 the agents\' manual keeps FoxLeague\'s wording of 22 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-9)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
-  assert.match(manual.split('\n', 3).join('\n'), / main at 09ebb534b 2026-12-22\./)
   // A card's OVR with one decimal, the same number on every page; the best XI OVR over the exact card values.
   assert.match(manual, /Every player shows an \*\*OVR\*\* number: the average of their seven stats, with one decimal, for example \*\*53\.7\*\*\. It is the same number on every page/)
   assert.match(manual, /One point gained or lost on any stat moves it by about 0\.14, so you see every change\./)
@@ -53,10 +52,8 @@ test('SYNC8-1 the agents\' manual and the route record are FoxLeague\'s main of 
   assert.match(manual, /Tap a team in the pots panel: its 8 league opponents light up in the pots and its 8 league games are listed under them\./)
   assert.deepEqual(undecidedPages(['getting-started/players.md', 'mechanics/marketplace.mdx', 'mechanics/champions-foxleague.mdx', 'reference/glossary.md']), [])
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string>; config: string[] }
-  assert.equal(record.synced, '09ebb534b 2026-12-22')
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(shapes.synced, '09ebb534b 2026-12-22')
   assert.equal(Object.keys(shapes.routes).length, 56, 'no route the agent calls came or went')
 })
 
