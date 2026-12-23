@@ -3384,6 +3384,35 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The manager compares every team, its answers without Markdown marks (2026-12-23)
+
+The owner asked `/ask Which is the best team our agents coach?` on Telegram. The answer knew one team of ten and showed
+its `**` marks as text. Both are fixed for release 1.1.7. No action, cap or game rule changed and nothing here reaches a
+plan. The tests are in `test/fix-1223/CHAT-TEAMS.test.ts`: five of the six failed on 5f1b9c7 and pass now; the sixth is
+a guard that passed before too (one agent alone gets no list and a plan request never carries it).
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| CHAT-TEAMS | low (a wrong answer to the owner; no money path) | `/ask` without a number sent only the first active agent's snapshot and did not say whose it was. The dashboard's chat sent the snapshots of at most three agents. A question that compares the teams was answered from what was there | With more than one active agent both requests carry one line for each team (`renderTeams`): ELO and league, best XI OVR, wins, draws and losses, tournament wins, cards, FOXSY and when it was read. The lines come from the last snapshot the service holds, so no read is added. What could not be read says unknown, never zero (rule 4). The block sits in the snapshot frame and the names pass through `txt()` (rule 6). `/ask` also says whose snapshot it carries |
+| CHAT-PLAIN | low (display) | Both requests asked for plain text. The models write Markdown anyway and neither Telegram nor the chat box draws it, so the owner read `**Fox Steady XI**` | Both requests name what is not wanted (no `**` and no headings). `plainReply` takes the marks that still come out of the answer, the chat's reply and the line that describes a proposal. The words stay. So do products, bullets, hashtags and names with underscores. A proposed strategy stays letter for letter, because that is the text the owner applies. The step that makes a command in the text untappable (`untappable`) runs after it, so a mark inside a command hides nothing |
+| R153A-1 | low (the agent review of PR #153; display) | `plainReply` changed words in two cases: `2**3 and 4**5` became `23 and 45`; a code fence opened and closed on one line lost the whole line, so a reply that was only that line read "(no answer)" | Bold opens only where no word ends, closes only where no word goes on and never runs over another pair of marks. A line goes only when it is a fence mark with its language; any other fence mark goes alone |
+| R153A-2 | low (the agent review of PR #153; missing test) | No test failed when the choice between the snapshot `/ask` has just read and the one before it was turned around | Pinned both ways: the fresh read is used when it has the profile; when it has none the earlier one stays; with nothing earlier the line says the record could not be read |
+
+The test of R153A-1 failed on 421705d and passes now. The code of R153A-2 was right: its test fails with the condition
+turned either way.
+
+What was checked and needs no change:
+- The agents still play alone (the owner's rule of 27 Oct 2026): `renderPlanRequest` has no field for the list and the
+  planner never calls `renderTeams`.
+- The system prompt and the manual are unchanged byte for byte, so the prompt cache is shared as before. The list adds
+  about 60 tokens a team to a question.
+
+Stays open:
+- A line is as old as the team's last read. Outside the active hours that can be hours ago; the line says the time. An
+  agent not read since the service started says so.
+- Retired agents are not in the list.
+- Production was not read for this change and nothing was deployed.
+
 ## Opus 5.6 and Sonnet 5.6 offered in place of 5.5 (2026-12-23)
 
 The owner's product decision for release 1.1.6: the agent offers Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet

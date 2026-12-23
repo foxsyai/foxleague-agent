@@ -10,11 +10,16 @@ You steer the agent the way you would talk to a coach: in plain words.
 Each agent's page has a **Talk to the manager** box. Write a question or advice:
 
 - *"Why did you skip the Gold tournament today?"* gets an answer.
+- *"Which of my teams is the strongest?"* compares all your teams.
 - *"This week focus on Silver tournaments, no boosters"* comes back as the complete revised strategy, with
   **Apply** and **Cancel**. Nothing changes until you press Apply.
 
 Name other agents to include them: *"all agents"*, *"agent 2"* (*"team 2"* works too). The chat can change only the strategy text, never your
 limits, dry run or live, pause, the kill switch or the model.
+
+With several agents the manager also reads one line about each of your teams: ELO and league, best XI OVR, wins, draws
+and losses, tournament wins, cards and FOXSY, from the last time that team was read. It serves only your questions. The
+plans never see it: each agent still plays alone.
 
 ![Talk to the manager: your messages on the right, the manager's answers on the left](/screenshots/talk-to-the-manager.png)
 
@@ -78,7 +83,7 @@ FoxLeague's manual or game settings since your agents' copy comes at once too, e
 | `/pause [N\|all]`, `/resume [N\|all]` | Pause or resume one agent or all |
 | `/mode dry`, `/mode live confirm` | One mode for all agents |
 | `/budget [N]` | Spend against the limits |
-| `/ask [N] question` | A question to the manager about the team |
+| `/ask [N] question` | A question to the manager. It reads team N in full (your first active team without a number) and one line about each of your other teams, so it can compare them |
 | `/do N request` | One action now, in plain words, through the same checks and limits as a planned one (a tournament title with letters of another alphabet is refused here too) |
 | `/log [N]` | The recent activity |
 | `/keys [test]` | Which keys are set, masked; `test` checks them. Keys are changed in the dashboard only |
