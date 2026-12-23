@@ -3401,8 +3401,9 @@ on both.
 Stays open:
 - Nothing to deploy or publish: the built site is the same files and the next publish builds with 7.3.8. Installed
   agents carry no vite.
-- Dependabot alerts are off on this repository, so GitHub raised no alert for the site's lockfile. Switching them on is
-  the owner's decision; this change leaves the setting as it is.
+- Dependabot alerts were off on this repository, so GitHub raised no alert for the site's lockfile. The owner switched
+  them on on 23 Dec (alerts only, no automatic pull requests): they list 48 open alerts, all in the site's lockfile. The
+  move of the site to astro 7, which most of the remaining ones need, is planned as its own change.
 - CI's dependency audit (`ci.yml` and the daily `audit.yml`) reads only the root lockfile, what ships to installed
   agents; no job audits the site's lockfile. Adding one is a change to `.github/`, which the owner checks by hand.
 - `npm audit` inside `site/` still reports 18 (1 critical, 10 high, 6 moderate, 1 low), all in the build tools and none
