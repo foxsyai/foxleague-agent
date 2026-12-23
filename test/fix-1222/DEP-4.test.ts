@@ -25,7 +25,8 @@ import { join, resolve } from 'node:path'
 const REPO = resolve(import.meta.dirname, '..', '..')
 const SITE = join(REPO, 'site')
 type Entry = Record<string, unknown> & { version?: string, dependencies?: Record<string, string>, optionalDependencies?: Record<string, string> }
-const LOCK = JSON.parse(readFileSync(join(SITE, 'package-lock.json'), 'utf8')) as { packages: Record<string, Entry> }
+type Lock = { packages: Record<string, Entry> }
+const LOCK = JSON.parse(readFileSync(join(SITE, 'package-lock.json'), 'utf8')) as Lock
 
 type Version = [number, number, number]
 
@@ -73,6 +74,29 @@ function taken(version: string, astroRange: string): boolean {
   return !held(version) && inCaret(version, astroRange)
 }
 
+/** The registry's address of a package's tarball (`@scope/name/-/name-1.0.0.tgz` for a scoped one). */
+function registryUrl(name: string, version: unknown): string {
+  return `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${String(version)}.tgz`
+}
+
+/** What is wrong with the packages `parent` depends on, as the lockfile records them; empty when nothing is. */
+function depProblems(lock: Lock, parent: string): string[] {
+  const entry = lock.packages[parent]
+  assert.ok(entry, `${parent} is in the lockfile`)
+  const problems: string[] = []
+  for (const name of Object.keys({ ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) })) {
+    const path = `node_modules/${name}`
+    const dep = lock.packages[path]
+    if (!dep) {
+      problems.push(`${name}, which ${parent} depends on, is not in the lockfile`)
+      continue
+    }
+    if (dep.resolved !== registryUrl(name, dep.version)) problems.push(`${path} does not come from the registry`)
+    if (!/^sha512-/.test(String(dep.integrity))) problems.push(`${path} carries no sha512 integrity`)
+  }
+  return problems
+}
+
 function astroAsks(): string {
   const astro = LOCK.packages['node_modules/astro']
   assert.ok(astro, 'astro is in the site\'s lockfile')
@@ -93,14 +117,41 @@ test('DEP-4 the site\'s lockfile names vite 7.3.8 or later (GHSA-p4f5-76q4-ffq7)
   assert.equal(entry.resolved, `https://registry.npmjs.org/vite/-/vite-${version}.tgz`, `${path} comes from the registry`)
   assert.match(String(entry.integrity), /^sha512-[A-Za-z0-9+/]{86}==$/, `${path} carries a sha512 integrity`)
   assert.equal(entry.hasInstallScript, undefined, `${path} runs no install script`)
-  const deps = { ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) }
-  assert.ok(Object.keys(deps).length > 0, 'vite depends on packages')
-  for (const name of Object.keys(deps)) {
-    const dep = LOCK.packages[`node_modules/${name}`]
-    assert.ok(dep, `${name}, which vite depends on, is in the site's lockfile`)
-    assert.equal(dep.resolved, `https://registry.npmjs.org/${name}/-/${name}-${String(dep.version)}.tgz`, `${name} comes from the registry`)
-    assert.match(String(dep.integrity), /^sha512-/, `${name} carries a sha512 integrity`)
-  }
+  assert.ok(Object.keys({ ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) }).length > 0, 'vite depends on packages')
+  assert.deepEqual(depProblems(LOCK, path), [], 'what vite depends on comes from the registry with a sha512 integrity')
+})
+
+test('DEP-4 nested (control, R145A-1) the copy of a dependency that vite loads is the one checked, nested before hoisted', () => {
+  // A made-up lockfile: vite with two dependencies, both hoisted and well formed (esbuild marks its install script, as
+  // the real one does). Node loads node_modules/vite/node_modules/<name> before node_modules/<name>.
+  const sha = `sha512-${'A'.repeat(86)}==`
+  const good = (name: string, version: string): Entry => ({ version, resolved: registryUrl(name, version), integrity: sha })
+  const lock = (extra: Record<string, Entry> = {}): Lock => ({
+    packages: {
+      'node_modules/vite': { version: '7.3.8', dependencies: { esbuild: '^0.27.0', fdir: '^6.5.0' } },
+      'node_modules/esbuild': { ...good('esbuild', '0.27.7'), hasInstallScript: true },
+      'node_modules/fdir': good('fdir', '6.5.0'),
+      ...extra,
+    },
+  })
+  const V = 'node_modules/vite'
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/esbuild': { ...good('esbuild', '0.27.7'), resolved: 'https://registry.example.org/esbuild/-/esbuild-0.27.7.tgz' } }), V),
+    ['node_modules/vite/node_modules/esbuild does not come from the registry'], 'a nested esbuild from another address is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/fdir': { version: '6.4.0', resolved: registryUrl('fdir', '6.4.0') } }), V),
+    ['node_modules/vite/node_modules/fdir carries no sha512 integrity'], 'a nested copy with no integrity is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/fdir': { ...good('fdir', '6.4.0'), integrity: 'sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA=' } }), V),
+    ['node_modules/vite/node_modules/fdir carries no sha512 integrity'], 'a nested copy with a sha1 integrity is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/fdir': { ...good('fdir', '6.4.0'), hasInstallScript: true } }), V),
+    ['node_modules/vite/node_modules/fdir marks an install script'], 'a nested copy that marks an install script is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/fdir': { ...good('fdir', '6.5.0'), hasInstallScript: true } }), V),
+    ['node_modules/fdir marks an install script'], 'a hoisted copy that marks an install script is refused')
+  const { 'node_modules/fdir': _gone, ...withoutFdir } = lock().packages
+  assert.deepEqual(depProblems({ packages: withoutFdir }, V), ['fdir, which node_modules/vite depends on, is not in the lockfile'], 'a missing dependency is refused')
+  assert.deepEqual(depProblems(lock(), V), [], 'hoisted copies from the registry with a sha512 integrity are taken')
+  assert.deepEqual(depProblems(lock({
+    'node_modules/esbuild': { ...good('esbuild', '0.25.0'), resolved: 'https://registry.example.org/esbuild/-/esbuild-0.25.0.tgz' },
+    'node_modules/vite/node_modules/esbuild': { ...good('esbuild', '0.27.7'), hasInstallScript: true },
+  }), V), [], 'the nested copy is the one vite loads, whatever the hoisted one is')
 })
 
 test('DEP-4 versions (control) only 7.3.8 or later inside astro\'s ^7.3.1 is taken', () => {
