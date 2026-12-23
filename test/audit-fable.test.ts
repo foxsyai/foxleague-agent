@@ -40,9 +40,9 @@ test('F-S2 a model id must be an own key of MODELS: constructor, __proto__ and t
   for (const bad of ['constructor', '__proto__', 'toString', 'hasOwnProperty', '']) assert.equal(isKnownModel(bad), false, bad)
   for (const good of Object.keys(MODELS)) assert.equal(isKnownModel(good), true, good)
   const store = new Store('', ':memory:')
-  const cfg = { model: 'claude-sonnet-5-5' } as Config
+  const cfg = { model: 'claude-sonnet-5-6' } as Config
   store.setKv('strategist_model', 'constructor')
-  assert.equal(strategistChoice(store, cfg).model, 'claude-sonnet-5-5', 'a stored bad id falls back to the configured model')
+  assert.equal(strategistChoice(store, cfg).model, 'claude-sonnet-5-6', 'a stored bad id falls back to the configured model')
 })
 
 test('F-S3 a forwarded message is not a command: any forward marker makes it ignored', () => {

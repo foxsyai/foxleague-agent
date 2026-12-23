@@ -25,8 +25,8 @@ const REPO = resolve(import.meta.dirname, '../..')
 const read = (f: string) => readFileSync(join(REPO, f), 'utf8')
 const flat = (f: string) => read(f).replace(/\s+/g, ' ')
 const HAIKU = 'claude-haiku-5-5'
-const SONNET = 'claude-sonnet-5-5'
-const OPUS = 'claude-opus-5-5'
+const SONNET = 'claude-sonnet-5-6'
+const OPUS = 'claude-opus-5-6'
 const FABLE = 'claude-fable-5-2'
 
 /**
@@ -193,7 +193,7 @@ test('DEF-1 every page that names the default or the recommended AI says Haiku 5
   const bubble = read('src/web/dashboard.html').match(/k_strat: \['Strategist', `([^`]*)`/)?.[1]?.replace(/<\/?b>/g, '').replace(/\s+/g, ' ') ?? ''
   for (const [f, text] of [[`${DOCS}/help/faq.md`, flat(`${DOCS}/help/faq.md`)], [`${DOCS}/use/dashboard.md`, flat(`${DOCS}/use/dashboard.md`)], ['the Strategist bubble', bubble]] as const) {
     assert.match(text, /Haiku 5\.5 at high effort is the default and plays well at the lowest cost\./, f)
-    assert.match(text, /Sonnet 5\.5 plans more carefully and acts less; Opus 5\.5 is the most active and costs the most of the three\./, f)
+    assert.match(text, /Sonnet 5\.6 costs more for each plan; Opus 5\.6 costs the most of the three\./, f)
     assert.match(text, /Fable 5\.2, the most capable, costs more still\./, f)
     assert.doesNotMatch(text, /Sonnet 5\.5 is the default|for trying things out|has not been measured/, f)
     const said = text.slice(text.indexOf('Haiku 5.5 at high effort is the default'), text.indexOf('costs more still.'))

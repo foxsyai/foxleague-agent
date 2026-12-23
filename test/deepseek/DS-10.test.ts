@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs'
 import { MODELS } from '../../src/strategist/strategist.ts'
 import { DEFAULT_AI } from '../../src/store/settings.ts'
 
-test('DS-10 the list: Local model (coming soon), DeepSeek Flash, DeepSeek V4 Pro, then Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.2', () => {
-  assert.deepEqual(Object.keys(MODELS), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
+test('DS-10 the list: Local model (coming soon), DeepSeek Flash, DeepSeek V4 Pro, then Haiku 5.5, Sonnet 5.6, Opus 5.6 and Fable 5.2', () => {
+  assert.deepEqual(Object.keys(MODELS), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'])
   const page = readFileSync(new URL('../../src/web/dashboard.html', import.meta.url), 'utf8')
   const local = page.indexOf("text: 'Local model (coming soon)'")
   const models = page.indexOf('for (const m of i.models) sm.append(')

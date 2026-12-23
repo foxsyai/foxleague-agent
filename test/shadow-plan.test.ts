@@ -16,10 +16,10 @@ import { Store } from '../src/store/db.ts'
 import { snapshot } from './fixtures.ts'
 
 const REPO = resolve(import.meta.dirname, '..')
-const PLAYING = 'claude-sonnet-5-5'
+const PLAYING = 'claude-sonnet-5-6'
 const SHADOW = 'claude-haiku-5-5'
 /** A second shadow model next to Haiku 5.5 (the owner, 2026-11-12: several shadow models at once). */
-const THIRD = 'claude-opus-5-5'
+const THIRD = 'claude-opus-5-6'
 const BOTH = `${SHADOW}, ${THIRD}`
 
 function testConfig(dir: string): Config {
@@ -249,7 +249,7 @@ test('SHADOW-4 (d) with no shadow setting not one extra request is sent and noth
   assert.ok(Math.abs(Number(off.svc.store.getKv('model_usd_total')) - 0.008) < 1e-12)
   assert.equal(logged.some(l => /shadow/i.test(l)), false, 'nothing about shadow plans in the log')
 
-  for (const [setting, why] of [[PLAYING, /shadow plans are off: claude-sonnet-5-5 is the model that plays/], ['claude-sonnet-5', /shadow plans are off: claude-sonnet-5 is not a model on the list/], ['gpt-oss', /shadow plans are off: gpt-oss is not a model on the list/], ['constructor', /shadow plans are off: constructor is not a model on the list/]] as const) {
+  for (const [setting, why] of [[PLAYING, /shadow plans are off: claude-sonnet-5-6 is the model that plays/], ['claude-sonnet-5', /shadow plans are off: claude-sonnet-5 is not a model on the list/], ['gpt-oss', /shadow plans are off: gpt-oss is not a model on the list/], ['constructor', /shadow plans are off: constructor is not a model on the list/]] as const) {
     logged.length = 0
     const m = await service({ shadow: setting })
     await m.svc.tick(0)
@@ -357,25 +357,25 @@ test('R63A-2 a model switch while the plan request is on its way: the record nam
   const m = await service({ shadow: SHADOW, real: () => { asked(); return new Promise(r => { release = r }) } })
   const ticking = m.svc.tick(0)
   await onItsWay
-  assert.equal(m.of(PLAYING).length, 1, 'the request went to Sonnet 5.5 at medium')
+  assert.equal(m.of(PLAYING).length, 1, 'the request went to Sonnet 5.6 at medium')
   assert.deepEqual(m.of(PLAYING)[0]!.output_config, { effort: 'medium' })
   // The owner switches the strategist in the dashboard before the answer is in.
-  m.svc.setStrategist('claude-opus-5-5', 'high', 'test')
+  m.svc.setStrategist('claude-opus-5-6', 'high', 'test')
   release(realAnswer())
   await ticking
   await m.settled()
   const [kept] = m.shadowPlans() as unknown as { realModel: string; realEffort: string; shadowModel: string }[]
-  assert.deepEqual([kept!.realModel, kept!.realEffort, kept!.shadowModel], [PLAYING, 'medium', SHADOW], 'the real plan was made by Sonnet 5.5 at medium')
+  assert.deepEqual([kept!.realModel, kept!.realEffort, kept!.shadowModel], [PLAYING, 'medium', SHADOW], 'the real plan was made by Sonnet 5.6 at medium')
   const { shadowReport } = await import('../src/strategist/shadow.ts')
-  assert.match(shadowReport(m.svc.store.shadowPlans(null)), /^Models: Haiku 5\.5 \(medium\) next to Sonnet 5\.5 \(medium\)$/m)
+  assert.match(shadowReport(m.svc.store.shadowPlans(null)), /^Models: Haiku 5\.5 \(medium\) next to Sonnet 5\.6 \(medium\)$/m)
   // Nor is the plan called a fallback because another model plays by now.
   assert.doesNotMatch(m.rows('plan')[0]!.summary, /fallback|served by/)
-  // The switch holds from the next plan on, and its shadow plan is recorded next to Opus 5.5 at high.
-  ;(m.svc.strategist as unknown as { client: unknown }).client = { beta: { messages: { stream: (p: Request) => ({ finalMessage: async () => (m.requests.push(p), p.model === 'claude-opus-5-5' ? planned('claude-opus-5-5', 'OPUS plan', REAL_ACTIONS) : shadowAnswer()) }) } } }
+  // The switch holds from the next plan on, and its shadow plan is recorded next to Opus 5.6 at high.
+  ;(m.svc.strategist as unknown as { client: unknown }).client = { beta: { messages: { stream: (p: Request) => ({ finalMessage: async () => (m.requests.push(p), p.model === 'claude-opus-5-6' ? planned('claude-opus-5-6', 'OPUS plan', REAL_ACTIONS) : shadowAnswer()) }) } } }
   await m.svc.tick(0)
   await m.settled()
   const [newest] = m.shadowPlans() as unknown as { realModel: string; realEffort: string }[]
-  assert.deepEqual([newest!.realModel, newest!.realEffort], ['claude-opus-5-5', 'high'])
+  assert.deepEqual([newest!.realModel, newest!.realEffort], ['claude-opus-5-6', 'high'])
 })
 
 // ---- several shadow models at once (the owner, 2026-11-12) ----
@@ -443,7 +443,7 @@ test('SHADOWS-1 two shadow models: one real plan gets one shadow request per mod
   assert.match(kept[0]!.real.summary, /^REALMARKER/)
   const usdOf = (model: string) => kept.find(k => k.shadowModel === model)!.usd
   assert.ok(Math.abs(usdOf(SHADOW) - 0.0002) < 1e-12, 'Haiku 5.5: 1,000 tokens in and 200 out')
-  assert.ok(Math.abs(usdOf(THIRD) - 0.008) < 1e-12, 'Opus 5.5: 1,000 tokens in and 200 out')
+  assert.ok(Math.abs(usdOf(THIRD) - 0.008) < 1e-12, 'Opus 5.6: 1,000 tokens in and 200 out')
   // The bill the owner sees stays true: the real plan and each shadow plan are in the AI spend.
   assert.ok(Math.abs(Number(m.svc.store.getKv('model_usd_total')) - (0.004 + 0.0002 + 0.008)) < 1e-12, m.svc.store.getKv('model_usd_total'))
   assert.ok(Math.abs(Object.values(m.svc.modelUsdByDay()).reduce((x, y) => x + y, 0) - 0.0122) < 1e-12)
@@ -462,7 +462,7 @@ test('SHADOWS-2 the setting: one id as before, several separated by commas; an u
     store.setKv('shadow_model', setting)
     return shadow.shadowChoices!(store, playing)
   }
-  const LIST = '(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)'
+  const LIST = '(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2)'
   const prev = [process.env.AGENT_SHADOW_MODEL, process.env.AGENT_SHADOW_EFFORT]
   delete process.env.AGENT_SHADOW_MODEL
   delete process.env.AGENT_SHADOW_EFFORT
@@ -488,10 +488,10 @@ test('SHADOWS-2 the setting: one id as before, several separated by commas; an u
     // The model that plays rests; the other runs. Under another playing model both run.
     const rests = choices(`${SHADOW}, ${PLAYING}`)
     assert.deepEqual(rests.models, [SHADOW])
-    assert.deepEqual(rests.leftOut, ['claude-sonnet-5-5 is the model that plays; a shadow plan needs another one'])
+    assert.deepEqual(rests.leftOut, ['claude-sonnet-5-6 is the model that plays; a shadow plan needs another one'])
     assert.deepEqual(choices(`${SHADOW}, ${PLAYING}`, THIRD), { models: [SHADOW, PLAYING], effort: 'medium', leftOut: [] })
     assert.deepEqual(shadow.shadowModelsSet!(store), [SHADOW, PLAYING], 'what is set, whatever model plays')
-    assert.deepEqual(choices(PLAYING), { models: [], effort: 'medium', leftOut: ['claude-sonnet-5-5 is the model that plays; a shadow plan needs another one'] })
+    assert.deepEqual(choices(PLAYING), { models: [], effort: 'medium', leftOut: ['claude-sonnet-5-6 is the model that plays; a shadow plan needs another one'] })
     // A repeated id counts once, said nowhere.
     assert.deepEqual(choices(`${SHADOW}, ${THIRD},${SHADOW} , ${SHADOW}`), { models: [SHADOW, THIRD], effort: 'medium', leftOut: [] })
     assert.deepEqual(shadow.shadowModelsSet!(store), [SHADOW, THIRD])
@@ -543,11 +543,11 @@ test('SHADOWS-3 in the service: an unknown id in the list is left out and said o
   const logged: string[] = []
   t.mock.method(console, 'log', (...a: unknown[]) => void logged.push(a.join(' ')))
   const cases: [string, string[], RegExp | null][] = [
-    [`gpt-oss, ${SHADOW}`, [SHADOW], /shadow plans run by claude-haiku-5-5 only: gpt-oss is not a model on the list \(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\)$/],
-    [`${PLAYING}, ${THIRD}`, [THIRD], /shadow plans run by claude-opus-5-5 only: claude-sonnet-5-5 is the model that plays; a shadow plan needs another one$/],
+    [`gpt-oss, ${SHADOW}`, [SHADOW], /shadow plans run by claude-haiku-5-5 only: gpt-oss is not a model on the list \(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2\)$/],
+    [`${PLAYING}, ${THIRD}`, [THIRD], /shadow plans run by claude-opus-5-6 only: claude-sonnet-5-6 is the model that plays; a shadow plan needs another one$/],
     [`${SHADOW}, ${SHADOW},${SHADOW}`, [SHADOW], null],
-    [`${SHADOW}, nope, ${THIRD}, ${PLAYING}`, [SHADOW, THIRD], /shadow plans run by claude-haiku-5-5, claude-opus-5-5 only: nope is not a model on the list \([^)]*\); claude-sonnet-5-5 is the model that plays; a shadow plan needs another one$/],
-    [`nope, ${PLAYING}`, [], /shadow plans are off: nope is not a model on the list \([^)]*\); claude-sonnet-5-5 is the model that plays; a shadow plan needs another one$/],
+    [`${SHADOW}, nope, ${THIRD}, ${PLAYING}`, [SHADOW, THIRD], /shadow plans run by claude-haiku-5-5, claude-opus-5-6 only: nope is not a model on the list \([^)]*\); claude-sonnet-5-6 is the model that plays; a shadow plan needs another one$/],
+    [`nope, ${PLAYING}`, [], /shadow plans are off: nope is not a model on the list \([^)]*\); claude-sonnet-5-6 is the model that plays; a shadow plan needs another one$/],
   ]
   for (const [setting, run, said] of cases) {
     logged.length = 0
@@ -604,7 +604,7 @@ test('SHADOWS-4 one shadow model that throws or never answers does not stop the 
       assert.equal(m.svc.store.killSwitch, false, `${name}: the kill switch`)
       assert.equal(m.rows('tick').filter(r => r.status === 'error').length, 0, `${name}: no failed tick`)
       assert.equal(m.told.some(x => /kill switch|internal error/.test(x)), false)
-      // Only what answered is in the AI spend: the real plan and the Opus 5.5 shadow plan.
+      // Only what answered is in the AI spend: the real plan and the Opus 5.6 shadow plan.
       assert.ok(Math.abs(Number(m.svc.store.getKv('model_usd_total')) - (0.004 + 0.008)) < 1e-12, `${name}: ${m.svc.store.getKv('model_usd_total')}`)
       // The next tick plans, runs and asks both again.
       assert.equal(await m.svc.tick(0), result, `${name}: the next tick`)
@@ -622,8 +622,8 @@ test('SHADOWS-5 the guard is per agent and per shadow model: a model still on it
   m.inner.shadowTimeoutMs = 60_000
   try {
     await m.svc.tick(0)
-    await until(() => rowBy(m, THIRD).length === 1, 'the Opus 5.5 shadow plan of the first tick is recorded')
-    // Haiku 5.5 has not answered. The next plan asks Opus 5.5 again and leaves Haiku 5.5 alone.
+    await until(() => rowBy(m, THIRD).length === 1, 'the Opus 5.6 shadow plan of the first tick is recorded')
+    // Haiku 5.5 has not answered. The next plan asks Opus 5.6 again and leaves Haiku 5.5 alone.
     await m.svc.tick(0)
     await until(() => rowBy(m, THIRD).length === 2, 'a slow shadow model blocked the other model\'s next shadow plan')
     assert.deepEqual([m.of(PLAYING).length, m.of(SHADOW).length, m.of(THIRD).length], [2, 1, 2])
@@ -631,7 +631,7 @@ test('SHADOWS-5 the guard is per agent and per shadow model: a model still on it
     // Another agent's plan asks both: the first agent's slow request is its own.
     m.svc.store.addAgent(1, (m.svc as unknown as { wallet(i: number): { address: string } }).wallet(1).address)
     await m.svc.tick(1)
-    await until(() => m.svc.store.activity(1, 50).filter(r => r.kind === 'shadow').length === 1, 'the second agent\'s Opus 5.5 shadow plan is recorded')
+    await until(() => m.svc.store.activity(1, 50).filter(r => r.kind === 'shadow').length === 1, 'the second agent\'s Opus 5.6 shadow plan is recorded')
     assert.deepEqual([m.of(PLAYING).length, m.of(SHADOW).length, m.of(THIRD).length], [3, 2, 3])
   } finally {
     // Ends the requests that never answer, whatever failed above.

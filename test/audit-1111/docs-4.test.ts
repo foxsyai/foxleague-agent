@@ -16,7 +16,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type Anthropic from '@anthropic-ai/sdk'
-import { MODELS, usd } from '../../src/strategist/strategist.ts'
+import { MODELS, PRICES, usd } from '../../src/strategist/strategist.ts'
 import { SYSTEM_PROMPT } from '../../src/strategist/prompt.ts'
 import { DEFAULT_AI, DEFAULT_SETTINGS } from '../../src/store/settings.ts'
 
@@ -123,7 +123,7 @@ test('KEEP-1 (guard, arithmetic at the list prices) a default day costs less wit
 test('DOCS-4 no page states a cost measured in our own testing (NUM-6, the owner 2026-11-22: general rules, never figures of a moment)', () => {
   // The measurement of 2026-11-11 (ten agents on Opus 5.5 at high effort) stays here as the record it was; the pages
   // say the rule (agents that plan within the same hour share the cache and pay far less for that text).
-  const [inP, , readP] = MODELS['claude-opus-5-5']!.price
+  const [inP, , readP] = PRICES['claude-opus-5-5']!.price
   const rest = MEASURED.planInputTokens - MEASURED.systemTokens
   assert.ok((MEASURED.systemTokens * readP + rest * inP) / 1e6 < MEASURED.opusHigh.cached, 'the record holds the input at the list prices')
   for (const f of PLACES) {

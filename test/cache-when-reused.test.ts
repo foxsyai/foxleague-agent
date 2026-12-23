@@ -130,7 +130,7 @@ test('no keep-alive when no other call of the pair is due, after a call that nei
 
   const moved = recording()
   await moved.s.ask(snapshot(), 'one')
-  moved.s.configure('claude-opus-5-5', 'medium')
+  moved.s.configure('claude-opus-5-6', 'medium')
   t.mock.timers.tick(50 * 60_000)
   await settle()
   assert.equal(moved.plain.length, 0, 'the old model\'s cache is no longer this strategist\'s')
@@ -170,10 +170,10 @@ test('a keep-alive that fails or did not read the cache ends the chain, and stop
 
 test('the keep-alive is sent at the effort of the request it follows, with the same fallback parameters, and one chain keeps a pair however many strategists use it', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
-  const r = recording(() => true, {}, 'claude-opus-5-5', 'high')
+  const r = recording(() => true, {}, 'claude-opus-5-6', 'high')
   const plan = (r.s as unknown as { planFromRequest(q: string, c?: AbortSignal, e?: string): Promise<unknown> }).planFromRequest.bind(r.s)
   await plan('one', undefined, 'low')
-  const twin = recording(() => true, {}, 'claude-opus-5-5', 'high')
+  const twin = recording(() => true, {}, 'claude-opus-5-6', 'high')
   await (twin.s as unknown as { planFromRequest(q: string, c?: AbortSignal, e?: string): Promise<unknown> }).planFromRequest('one', undefined, 'low')
   t.mock.timers.tick(50 * 60_000)
   await settle()
@@ -182,7 +182,7 @@ test('the keep-alive is sent at the effort of the request it follows, with the s
   const call = twin.streamed[0]!
   assert.deepEqual((k.output_config as { effort: string }).effort, 'low', 'the pair\'s effort, not the strategist\'s own')
   assert.deepEqual([(k as { betas?: unknown }).betas, (k as { fallbacks?: unknown }).fallbacks], [(call as { betas?: unknown }).betas, (call as { fallbacks?: unknown }).fallbacks])
-  assert.deepEqual((k as { fallbacks?: unknown }).fallbacks, 'default', 'Opus 5.5 is asked with fallbacks, the keep-alive too')
+  assert.deepEqual((k as { fallbacks?: unknown }).fallbacks, 'default', 'Opus 5.6 is asked with fallbacks, the keep-alive too')
   r.s.stopKeepAlive()
   twin.s.stopKeepAlive()
 })
@@ -237,7 +237,7 @@ test('a keep-alive that writes instead of reading, or that the API refuses, is t
   assert.equal(miss.plain.length, asked, 'and no keep-alive follows')
 
   const { default: Anthropic } = await import('@anthropic-ai/sdk')
-  const refused = recording(() => true, { keepAlive: new Anthropic.BadRequestError(400, { error: { message: 'max_tokens: 0 is not supported with fallbacks' } }, 'max_tokens: 0 is not supported with fallbacks', new Headers()) }, 'claude-opus-5-5', 'xhigh')
+  const refused = recording(() => true, { keepAlive: new Anthropic.BadRequestError(400, { error: { message: 'max_tokens: 0 is not supported with fallbacks' } }, 'max_tokens: 0 is not supported with fallbacks', new Headers()) }, 'claude-opus-5-6', 'xhigh')
   await refused.s.ask(snapshot(), 'one')
   t.mock.timers.tick(50 * 60_000)
   await settle()
@@ -306,12 +306,12 @@ test('R128A-1 a keep-alive stopped by the account (a usage limit reached, no cre
     // The next plan is due in two hours: within the keep-alive's horizon, never within the hour, so only KEEP-1's rule
     // caches it (CR1's, the rule of a pair given up, would not). A pair no other test of this file uses.
     const usage: { keepAlive: Usage | Error } = { keepAlive: err }
-    const r = recording((_m, _e, within = 9 * 60 * 60_000) => within > 60 * 60_000, usage, 'claude-sonnet-5-5', effort)
+    const r = recording((_m, _e, within = 9 * 60 * 60_000) => within > 60 * 60_000, usage, 'claude-sonnet-5-6', effort)
     await r.s.ask(snapshot(), 'one')
     t.mock.timers.tick(50 * 60_000)
     await settle()
     assert.equal(r.plain.length, 1, `${effort}: the keep-alive was sent and failed`)
-    assert.match(errors.join('\n'), /keep-alive claude-sonnet-5-5 at .* failed \(.*\): the cache is left to expire/)
+    assert.match(errors.join('\n'), /keep-alive claude-sonnet-5-6 at .* failed \(.*\): the cache is left to expire/)
     assert.deepEqual(r.told, [], `${effort}: nothing is said about the cache: the plans' account alert says what is wrong`)
     // The limit lifts: the next plan writes the cache again and the chain starts again.
     usage.keepAlive = { read: 60_000 }
@@ -332,7 +332,7 @@ test('R128A-2 a new API key drops the pending keep-alive: the next real call sta
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   t.mock.method(console, 'log', () => undefined)
   const usage: { keepAlive: Usage } = { keepAlive: { write: 90_000 } }
-  const r = recording(() => true, usage, 'claude-sonnet-5-5', 'medium')
+  const r = recording(() => true, usage, 'claude-sonnet-5-6', 'medium')
   await r.s.ask(snapshot(), 'one')
   // setApiKey makes a new connection; the test keeps its recorder in its place (no request leaves this computer).
   const client = (r.s as unknown as { client: unknown }).client
@@ -361,7 +361,7 @@ test('R128A-5 a request on its way when the owner saves a new API key arms no ke
   t.mock.method(console, 'log', () => undefined)
   type Client = { beta: { messages: { stream: (p: Sent) => { finalMessage: () => Promise<unknown> }; create: (p: Sent) => Promise<unknown> } } }
   const usage: { keepAlive: Usage } = { keepAlive: { write: 90_000 } }
-  const r = recording(() => true, usage, 'claude-sonnet-5-5', 'medium')
+  const r = recording(() => true, usage, 'claude-sonnet-5-6', 'medium')
   const client = (r.s as unknown as { client: Client }).client
   // setApiKey makes a new connection; the test keeps its recorder in its place (no request leaves this computer).
   const newKey = () => {
@@ -468,7 +468,7 @@ test('the service books a keep-alive in the AI spend, tells the owner through it
   const inner = svc as unknown as { strategistFor(m: string): Strategist; shadowStrategistFor(m: string, e: string): Strategist; notify(t: string): void; stopOnce(): Promise<void> }
   const all = svc.strategist!
   const own = inner.strategistFor('claude-haiku-5-5')
-  const shadow = inner.shadowStrategistFor('claude-opus-5-5', 'high')
+  const shadow = inner.shadowStrategistFor('claude-opus-5-6', 'high')
   const told: string[] = []
   inner.notify = (text: string) => void told.push(text)
   const total = () => Number(svc.store.getKv('model_usd_total') ?? 0)

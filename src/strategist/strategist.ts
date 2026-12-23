@@ -49,8 +49,10 @@ export interface Rates {
 /**
  * The price of every model a request can be served by: the four the owner chooses from, and the models Anthropic's
  * server-side fallback re-runs a declined request on (the response names the one that served it, see `usd`): Opus 4.8
- * and Opus 5 for Fable and Opus, Sonnet 5 for Sonnet 5.5; Fable 5.1 for a request that still names it. A model that
- * is not here is booked at the price of the model that was asked for, and the log says so.
+ * and Opus 5 for Fable and Opus, Opus 5.5 for Opus 5.6, Sonnet 5 and Sonnet 5.5 for Sonnet 5.6; Fable 5.1 for a
+ * request that still names it. A model that is not here is booked at the price of the model that was asked for, and
+ * the log says so. Claude Opus 5.6 and Claude Sonnet 5.6 cost what their 5.5 cost, a cache read 5 percent of the input
+ * price (Anthropic's model pages, read 2026-12-23).
  *
  * Claude Haiku 5.5 has two rate cards, chosen by the length of the prompt: $0.10 in and $0.50 out when the prompt is
  * 100,000 tokens or fewer, $0.50 and $2.50 when it is longer; a cache read costs 0.1 times the input price of the
@@ -65,9 +67,11 @@ export const PRICES: Record<string, Rates> = {
   'claude-haiku-5-5': { price: [0.1, 0.5, 0.01], long: { over: 100_000, price: [0.5, 2.5, 0.05] } },
   'claude-sonnet-5': { price: [2, 10, 0.2] },
   'claude-sonnet-5-5': { price: [2, 10, 0.1] },
+  'claude-sonnet-5-6': { price: [2, 10, 0.1] },
   'claude-opus-4-8': { price: [5, 25, 0.5] },
   'claude-opus-5': { price: [5, 25, 0.5] },
   'claude-opus-5-5': { price: [4, 20, 0.2] },
+  'claude-opus-5-6': { price: [4, 20, 0.2] },
   'claude-fable-5-1': { price: [10, 50, 0.25] },
   'claude-fable-5-2': { price: [8, 40, 0.2] },
   'deepseek-flash': { price: [0.15, 0.6, 0.003], peak: [0.3, 1.2, 0.006] },
@@ -89,8 +93,9 @@ export function inPeakHours(ms: number): boolean {
 
 /**
  * The models the owner can pick in the web UI, from the least to the most capable, like the efforts (the owner's list
- * of 2026-11-11). All take adaptive thinking and every effort level. Haiku 5.5 is the cheapest, for trying things
- * out: how well it plays this game has not been measured. `maxOutput`: the most tokens one answer of the model may
+ * of 2026-11-11; Sonnet 5.6 and Opus 5.6 in place of Sonnet 5.5 and Opus 5.5 since 2026-12-23, MODELS-56). All take
+ * adaptive thinking and every effort level. Haiku 5.5 is the cheapest, for trying things out: how well it plays this
+ * game has not been measured. `maxOutput`: the most tokens one answer of the model may
  * write (max_tokens), from Anthropic's model table ("Max output"): 128,000 for each of the four. roomFor never asks a
  * model for more, so a model added later with a lower limit gets a smaller room instead of a refused request.
  *
@@ -104,8 +109,8 @@ export const MODELS: Record<string, { label: string; maxOutput: number; provider
   'deepseek-flash': { label: 'DeepSeek Flash', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-flash']! },
   'deepseek-v4-pro': { label: 'DeepSeek V4 Pro', maxOutput: 384_000, provider: 'deepseek', runsAt: { medium: 'high', xhigh: 'high' }, ...PRICES['deepseek-v4-pro']! },
   'claude-haiku-5-5': { label: 'Haiku 5.5', maxOutput: 128_000, ...PRICES['claude-haiku-5-5']! },
-  'claude-sonnet-5-5': { label: 'Sonnet 5.5', maxOutput: 128_000, ...PRICES['claude-sonnet-5-5']! },
-  'claude-opus-5-5': { label: 'Opus 5.5', maxOutput: 128_000, ...PRICES['claude-opus-5-5']! },
+  'claude-sonnet-5-6': { label: 'Sonnet 5.6', maxOutput: 128_000, ...PRICES['claude-sonnet-5-6']! },
+  'claude-opus-5-6': { label: 'Opus 5.6', maxOutput: 128_000, ...PRICES['claude-opus-5-6']! },
   'claude-fable-5-2': { label: 'Fable 5.2', maxOutput: 128_000, ...PRICES['claude-fable-5-2']! },
 }
 /** MODELS is a plain object: "constructor" or "toString" would pass a bare lookup, so ask for an own key. */
@@ -140,18 +145,45 @@ export function keyRefusal(model: string, keys: AiKeys): string | null {
 }
 
 /**
- * The models that left the list on 2026-11-11, each with its successor: the newer model of the same tier, which costs
- * the same or less on every price. An install that saved one of them (the dashboard's choice in the database, or
- * AGENT_MODEL in the env file) runs the successor: never a dearer model and never a weaker tier.
+ * The models that left the list (2026-11-11; Sonnet 5.5 and Opus 5.5 on 2026-12-23, MODELS-56), each with its
+ * successor: the newest model of the same tier, which costs the same or less on every price. An install that saved one
+ * of them (the dashboard's choice in the database, an agent's own model or AGENT_MODEL in the env file) runs the
+ * successor: never a dearer model and never a weaker tier. The older ones go straight to the newest, not through 5.5.
+ * A shadow entry follows SHADOW_SUCCESSORS instead.
  */
 export const SUCCESSORS: Record<string, string> = {
-  'claude-sonnet-5': 'claude-sonnet-5-5',
-  'claude-opus-5': 'claude-opus-5-5',
+  'claude-sonnet-5': 'claude-sonnet-5-6',
+  'claude-sonnet-5-5': 'claude-sonnet-5-6',
+  'claude-opus-5': 'claude-opus-5-6',
+  'claude-opus-5-5': 'claude-opus-5-6',
   'claude-fable-5-1': 'claude-fable-5-2',
 }
 
 /** The model that runs when this id is asked for: the successor of one that left the list, else the id itself. */
 export const currentModel = (id: string): string => (Object.hasOwn(SUCCESSORS, id) ? SUCCESSORS[id]! : id)
+
+/**
+ * The id to save when `picked` is chosen where `saved` stands: `saved` itself while `picked` is only its successor. The
+ * dashboard posts the model it shows with every save, so a changed cap would otherwise write Opus 5.6 over a saved Opus
+ * 5.5. The version before does not know that id after an undone update and would play the all-agents model, which can be
+ * dearer (R151A-1). The model that runs is the same either way.
+ */
+export const modelToSave = (saved: string | undefined, picked: string): string => (saved && currentModel(saved) === picked ? saved : picked)
+
+/**
+ * The models of a shadow entry that run as their successor: only the two that left the list on 2026-12-23 (MODELS-56).
+ * An entry naming one of them ran until then, so it keeps running, as the newer model at the same price. An entry of a
+ * model that left the list earlier (claude-sonnet-5, claude-opus-5, claude-fable-5-1) has been left out since then and
+ * stays left out: an update never starts a shadow plan that did not run, which would raise the AI spend without the
+ * owner's word (AGENTS.md rule 7).
+ */
+export const SHADOW_SUCCESSORS: Record<string, string> = {
+  'claude-sonnet-5-5': 'claude-sonnet-5-6',
+  'claude-opus-5-5': 'claude-opus-5-6',
+}
+
+/** The model a shadow entry runs: the successor of one of SHADOW_SUCCESSORS, else the id itself. */
+export const shadowModel = (id: string): string => (Object.hasOwn(SHADOW_SUCCESSORS, id) ? SHADOW_SUCCESSORS[id]! : id)
 
 /** Every rate card of a model with a price, the usual one first; none for a model without a price. */
 export function rateCards(id: string): Price[] {
@@ -173,19 +205,24 @@ export const EFFORTS = AI_EFFORTS
 export type Effort = (typeof EFFORTS)[number]
 
 /**
- * Models behind safety classifiers whose declined request is re-run server-side on Anthropic's recommended fallback.
+ * Models behind safety classifiers whose declined request is re-run server-side on Anthropic's recommended fallback
+ * (`fallbacks: "default"`, which the migration guides of Opus 5.6 and Sonnet 5.6 name for both, read 2026-12-23).
  * Claude Haiku 5.5 is not one of them: it has no server-side fallback, so its refusal is the answer.
  */
-const WITH_FALLBACK = new Set(['claude-sonnet-5-5', 'claude-opus-5', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-fable-5-2'])
+const WITH_FALLBACK = new Set(['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5', 'claude-opus-5-5', 'claude-opus-5-6', 'claude-fable-5-1', 'claude-fable-5-2'])
 
 /** The env file's model that left the list is said once per run, not at every read. */
 const movedSaid = new Set<string>()
+/** The saved choice whose move to its successor was said, in the database: once, not at each start and each command (R151A-2). */
+const MOVE_SAID_KV = 'strategist_model_move_said'
 
 /**
  * The web UI's choice (kv), else AGENT_MODEL / AGENT_MODEL_EFFORT from the env, else the AI of a new install
- * (DEFAULT_AI: Haiku 5.5 at high). A model that left the list becomes its successor here, where the choice is read. A
- * saved choice is saved again as the successor, so it happens once and is said once, in the log and in the activity;
- * the env file cannot be rewritten, so its one is said once per run.
+ * (DEFAULT_AI: Haiku 5.5 at high). A model that left the list becomes its successor here, where the choice is read, and
+ * is said once, in the log and in the activity (the env file's one once per run). The database keeps the choice as it was
+ * saved (MODELS-56), also when the page saves the successor it shows (modelToSave): an update can be undone and the
+ * version before reads the same database; it may not know the successor (one before 1.1.6 knows Opus 5.5, not Opus 5.6).
+ * Before 1.1.6 the successor was saved over it.
  *
  * The effort nobody chose (neither saved nor AGENT_MODEL_EFFORT) is high only with the model nobody chose. A model that
  * was named (saved in the dashboard, AGENT_MODEL, or a cfg.model other than the default) without an effort plays at
@@ -198,11 +235,13 @@ export function strategistChoice(store: Store, cfg: Config, say?: (text: string)
   const moved = (old: string, where: string): string => `strategist: ${old} is no longer on the list: the strategist now runs its successor ${currentModel(old)}${where}`
   let picked = store.getKv('strategist_model')
   if (picked && currentModel(picked) !== picked) {
-    const text = moved(picked, ' (the choice saved in the dashboard)')
+    if (store.getKv(MOVE_SAID_KV) !== picked) {
+      store.setKv(MOVE_SAID_KV, picked)
+      const text = moved(picked, ' (the choice saved in the dashboard)')
+      store.log({ agentIndex: null, kind: 'control', status: 'info', summary: text })
+      tell(text)
+    }
     picked = currentModel(picked)
-    store.setKv('strategist_model', picked)
-    store.log({ agentIndex: null, kind: 'control', status: 'info', summary: text })
-    tell(text)
   }
   const fromEnv = currentModel(cfg.model)
   const model = picked && isKnownModel(picked) ? picked : fromEnv
@@ -645,7 +684,7 @@ const CACHE_LIFE_MS = 55 * 60_000
  * A cache read costs r times the plain input price (the larger share over the model's rate cards); a keep-alive reads
  * once every 50 minutes and a plan once, so any stretch of 50 minutes x (floor(1/r) - 1) carries at most floor(1/r)
  * reads: never more than sending the manual once at the plain price, which is what the rule before KEEP-1 (CR1) paid
- * for each plan of a lone agent. Haiku 5.5: 450 minutes; Sonnet 5.5 and Opus 5.5: 950; Fable 5.2: 1,950. A model with
+ * for each plan of a lone agent. Haiku 5.5: 450 minutes; Sonnet 5.6 and Opus 5.6: 950; Fable 5.2: 1,950. A model with
  * no price: the cache's own life, CR1's rule.
  */
 export function keepHorizonMs(model: string): number {
@@ -993,6 +1032,11 @@ export class Strategist {
       const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join(' ')
       return empty('no_call', `no plan submitted${text ? `: ${cut(text, 500)}` : ''}`)
     }
+    // A call is read only from an answer that ended with it (MODELS-56-SEF). Opus 5.6 and Sonnet 5.6 end with
+    // schema_enforcement_failed when a call of a strict tool does not match its schema. Anthropic's migration guides say
+    // to run tool calls only at tool_use and to discard such an answer. Any other end runs nothing either: the next plan
+    // tries again (rule 5).
+    if (response.stop_reason !== 'tool_use') return empty('no_call', `plan not used: the answer ended with "${cut(String(response.stop_reason), 60)}", not with its tool call; nothing executed`)
     const submitted = call.input as { summary?: unknown; actions?: unknown }
     const actions: PlannedAction[] = []
     const rejected: Plan['rejected'] = []
@@ -1024,7 +1068,8 @@ export class Strategist {
     if (response.stop_reason === 'refusal') return { reply: 'The model declined to answer that.', proposal: null, usd: cost }
     const reply = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim()
     const call = response.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use' && b.name === 'propose_strategy')
-    if (!call || response.stop_reason === 'max_tokens') return { reply: reply || '(no answer)', proposal: null, usd: cost }
+    // Only from an answer that ended with its tool call, the planner's rule (MODELS-56-SEF).
+    if (!call || response.stop_reason !== 'tool_use') return { reply: reply || '(no answer)', proposal: null, usd: cost }
     const raw = call.input as { agents?: unknown; strategy?: unknown; changes?: unknown }
     const known = new Set(input.agents.map(b => b.index))
     // The model names agents the way the owner does (agent 1 = index 0).

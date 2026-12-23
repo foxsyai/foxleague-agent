@@ -464,7 +464,7 @@ written into the request (set in, UTF-8: R2T-2) and cut on whole characters;
 only slugs of their shape that the copy knows. A page new to the copy is named only. Nothing is added while the copy is
 current, while the check could not tell or for another copy; the system prompt does not change, so the prompt cache
 holds. The text never reaches Telegram, the dashboard, the summary or the snapshot the executor checks. A plan costs
-more only while the copy is behind: up to about 15,000 input tokens (about $0.06 a plan on Opus 5.5 at its input
+more only while the copy is behind: up to about 15,000 input tokens (about $0.06 a plan on Opus 5.6 at its input
 price, under a cent on Haiku 5.5, the default), usually one or two pages, about 2,000 to 6,000 tokens.
 
 **What a plan request marks as data** (audit of 20 Dec 2026, SEC-30 to SEC-32; `src/strategist/strategist.ts`): the snapshot, the agent's

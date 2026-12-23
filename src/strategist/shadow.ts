@@ -2,7 +2,7 @@
 // second model and only records what that model would have done, so an owner can compare a cheaper model with the one
 // that plays before switching. A shadow plan is never carried out, never shown to the playing model and changes
 // nothing the agents play by. Since 2026-11-12 several shadow models can be set at once: each gets the request and is
-// recorded by itself. Since 2026-11-13 each entry may carry its own effort (`claude-opus-5-5:low`) and each agent may
+// recorded by itself. Since 2026-11-13 each entry may carry its own effort (`claude-opus-5-6:low`) and each agent may
 // have its own list (kv shadow_model_agent_N, N as agents are numbered from 1), so the same model can plan in the
 // shadow at other efforts next to the one that plays. Also since 2026-11-13 the entry `same` asks the very model and
 // effort of the real plan again (a repeat): the same model at the same effort does not plan the same twice either, and
@@ -12,7 +12,7 @@
 
 import type { Store } from '../store/db.ts'
 import { agentName } from '../names.ts'
-import { EFFORTS, MODELS, isKnownModel, runEffort, type Effort, type Plan, type PlanOutcome } from './strategist.ts'
+import { EFFORTS, MODELS, isKnownModel, runEffort, shadowModel, type Effort, type Plan, type PlanOutcome } from './strategist.ts'
 
 /** The kind of a shadow plan's row in the activity. Every reader of the activity that counts or replays rows leaves it out. */
 export const SHADOW_KIND = 'shadow'
@@ -78,7 +78,7 @@ export interface ShadowPlanRow {
 export interface ShadowChoices {
   /**
    * The entries that get this plan's request, in the order they were written, each (model and effort) once: a model
-   * id, a model id and its effort after a colon (`claude-opus-5-5:low`) or `same`. Empty: no shadow plans. shadowRuns
+   * id, a model id and its effort after a colon (`claude-opus-5-6:low`) or `same`. Empty: no shadow plans. shadowRuns
    * reads them as models and efforts.
    */
   readonly models: string[]
@@ -123,10 +123,15 @@ function entriesSet(store: Store, agentIndex?: number | null): { read: string[];
   return { read: ids.slice(0, MAX_ENTRIES), unread: Math.max(0, ids.length - MAX_ENTRIES) }
 }
 
-/** One entry of the setting: its model and its own effort, null when it has none (`claude-opus-5-5:low`, `claude-haiku-5-5`). */
+/**
+ * One entry of the setting: its model and its own effort, null when it has none (`claude-opus-5-6:low`,
+ * `claude-haiku-5-5`). A model that left the list on 2026-12-23 reads as its successor (shadowModel): `claude-opus-5-5:low`,
+ * written before 1.1.6, is Opus 5.6 at low (MODELS-56). One that left earlier stays as written, so it is left out as
+ * before. The setting itself is never rewritten.
+ */
 export function entryOf(entry: string): { model: string; effort: string | null } {
   const at = entry.indexOf(':')
-  return at < 0 ? { model: entry, effort: null } : { model: entry.slice(0, at), effort: entry.slice(at + 1) }
+  return at < 0 ? { model: shadowModel(entry), effort: null } : { model: shadowModel(entry.slice(0, at)), effort: entry.slice(at + 1) }
 }
 
 const isEffort = (effort: string): effort is Effort => (EFFORTS as readonly string[]).includes(effort)
@@ -247,12 +252,15 @@ export function shadowNote(choices: ShadowChoices): string | null {
  * starts its shadow plans and asks for the password (wakesShadow in src/web/server.ts). `same` follows the pair that
  * plays, so a switch between pairs of the list does not start it (a dearer pair asks for the password anyway); a switch
  * from a model the list does not have, where it cannot run, to one of the list starts it and asks too (R67A-1). An
- * effort is given as its model runs it (runEffort), so `deepseek-flash:medium` reads `deepseek-flash:high`.
+ * entry is given as it runs: its model that left the list on 2026-12-23 as its successor (`claude-opus-5-5:low` reads
+ * `claude-opus-5-6:low`, MODELS-56) and its effort as its model runs it (runEffort), so `deepseek-flash:medium` reads
+ * `deepseek-flash:high`.
  */
 export function shadowModelsSet(store: Store, agentIndex?: number | null): string[] {
   const asRun = (entry: string): string => {
+    if (entry === SAME) return entry
     const e = entryOf(entry)
-    return entry === SAME || e.effort === null ? entry : `${e.model}:${runEffort(e.model, e.effort as Effort)}`
+    return e.effort === null ? e.model : `${e.model}:${runEffort(e.model, e.effort as Effort)}`
   }
   return [...new Set(entriesSet(store, agentIndex).read.filter(runnable).map(asRun))]
 }
@@ -412,9 +420,9 @@ function byRealPlan(rows: ShadowPlanRow[]): ShadowPlanRow[][] {
  * The report of `cli shadow-report`: how many shadow plans, how many answered with a plan, how many of their actions
  * parsed, how often the shadow proposed the same action types as the real plan of the same tick and the average cost
  * and time, once per shadow model when there are several, and once per model and effort when a model planned at
- * several efforts (each block then named like "Opus 5.5 (low)"); then the last real plans, each with its model and
+ * several efforts (each block then named like "Opus 5.6 (low)"); then the last real plans, each with its model and
  * effort and its shadow plans below it. Repeats (`same`: a row whose shadow model and effort are its real plan's own)
- * are a block of their own per model and effort, named "Opus 5.5 (xhigh), the real plan's own model and effort again",
+ * are a block of their own per model and effort, named "Opus 5.6 (xhigh), the real plan's own model and effort again",
  * and marked "repeat" under their real plan. `rows` newest first, as the store gives them; rows of one agent for `N`.
  * Rows without a repeat give the report as before, line for line.
  */

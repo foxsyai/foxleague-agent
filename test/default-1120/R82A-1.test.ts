@@ -25,8 +25,8 @@ import * as web from '../../src/web/server.ts'
 
 const REPO = resolve(import.meta.dirname, '../..')
 const HAIKU = 'claude-haiku-5-5'
-const SONNET = 'claude-sonnet-5-5'
-const OPUS = 'claude-opus-5-5'
+const SONNET = 'claude-sonnet-5-6'
+const OPUS = 'claude-opus-5-6'
 const FABLE = 'claude-fable-5-2'
 type Pair = { model: string; effort: string }
 
@@ -120,8 +120,8 @@ test('R82A-1 an agent with its own model and the all-agents effort keeps medium 
   for (const i of [0, 1]) store.addAgent(i, `erd1agent${i}`)
   const r = cli('2', OPUS, 'same')
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout.trim(), 'agent 2 plays Opus 5.5 at medium effort from its next plan (its own model)')
-  assert.deepEqual(cli().stdout.trim().split('\n').slice(0, 3), ['all agents: Haiku 5.5 at high effort (the Strategist box)', 'agent 1: Haiku 5.5 at high effort (same as all agents)', 'agent 2: Opus 5.5 at medium effort (its own model)'])
+  assert.equal(r.stdout.trim(), 'agent 2 plays Opus 5.6 at medium effort from its next plan (its own model)')
+  assert.deepEqual(cli().stdout.trim().split('\n').slice(0, 3), ['all agents: Haiku 5.5 at high effort (the Strategist box)', 'agent 1: Haiku 5.5 at high effort (same as all agents)', 'agent 2: Opus 5.6 at medium effort (its own model)'])
 })
 
 test('R82A-1 the Strategist box asks for the password when it would raise the effort an agent with its own model inherits', async () => {
@@ -129,12 +129,12 @@ test('R82A-1 the Strategist box asks for the password when it would raise the ef
   const ownOpus = [{ settings: { aiModel: OPUS, aiEffort: '' }, shadows: [] as string[] }]
   const followers = [{ settings: { aiModel: '', aiEffort: '' }, shadows: [] as string[] }, { settings: { aiModel: OPUS, aiEffort: 'low' }, shadows: [] as string[] }]
   // Picking Haiku 5.5 at high saves that effort for all agents: the Opus agent goes from medium to high.
-  assert.equal(web.allAgentsAiNeedsPassword(all, { model: HAIKU, effort: 'high' }, ownOpus), true, 'Opus 5.5 at medium to Opus 5.5 at high')
+  assert.equal(web.allAgentsAiNeedsPassword(all, { model: HAIKU, effort: 'high' }, ownOpus), true, 'Opus 5.6 at medium to Opus 5.6 at high')
   assert.equal(web.allAgentsAiNeedsPassword(all, { model: HAIKU, effort: 'medium' }, ownOpus), false, 'medium keeps it where it is')
   assert.equal(web.allAgentsAiNeedsPassword(all, { model: HAIKU, effort: 'low' }, ownOpus), false, 'a lower effort is one click')
   assert.equal(web.allAgentsAiNeedsPassword(all, { model: HAIKU, effort: 'high' }, followers), false, 'nobody inherits more')
 
-  // The route, with an agent saved as Opus 5.5 and Effort "Same as all agents".
+  // The route, with an agent saved as Opus 5.6 and Effort "Same as all agents".
   await withoutEnvChoice(async () => {
     const svc = await service({ 1: { aiModel: OPUS, aiEffort: '' } })
     ;(svc as unknown as { schedule: unknown }).schedule = () => undefined
@@ -151,7 +151,7 @@ test('R82A-1 the Strategist box asks for the password when it would raise the ef
       const state = async () => (await (await fetch(`${url}/api/state`, { headers: { cookie: `foxagent_session=${cookie}` } })).json()) as { instance: { aiAll: Pair & { ownModelEffort?: string } } }
       assert.deepEqual((await state()).instance.aiAll, all, 'the page gets what an agent with its own model inherits')
       let res = await post({ model: HAIKU, effort: 'high' })
-      assert.equal(res.status, 403, 'Haiku 5.5 at high picked in the box would raise agent 2 to Opus 5.5 at high')
+      assert.equal(res.status, 403, 'Haiku 5.5 at high picked in the box would raise agent 2 to Opus 5.6 at high')
       assert.equal(svc.aiOf(svc.store.agent(1)!).effort, 'medium', 'nothing changed')
       res = await post({ model: HAIKU, effort: 'medium' })
       assert.equal(res.status, 200, await res.text())
@@ -196,7 +196,7 @@ test('R82A-1 the dashboard asks by the same rule and says what an agent with its
   // The agent form: the page and the server agree on every choice.
   const costsMore = fn(['agentAiCostsMore'], S) as (b: unknown, form: unknown) => boolean
   const hint = fn(['ownAiHint'], S) as (b: unknown, form: unknown) => string
-  assert.equal(hint(ownOpus, { aiModel: OPUS, aiEffort: '' }), 'Plays Opus 5.5 at medium effort, its own.')
+  assert.equal(hint(ownOpus, { aiModel: OPUS, aiEffort: '' }), 'Plays Opus 5.6 at medium effort, its own.')
   assert.equal(costsMore(ownOpus, { aiModel: OPUS, aiEffort: '' }), false, 'an unchanged save')
   const ids = Object.keys(strategist.MODELS)
   for (const ownModel of ['', ...ids]) {

@@ -23,8 +23,8 @@ export const DEEP_KEY = 'sk-deepmark0000not0a0real0key0000'
 export const DEEP_KEY_2 = 'sk-deepmark1111second0not0real111'
 
 export const HAIKU = 'claude-haiku-5-5'
-export const SONNET = 'claude-sonnet-5-5'
-export const OPUS = 'claude-opus-5-5'
+export const SONNET = 'claude-sonnet-5-6'
+export const OPUS = 'claude-opus-5-6'
 export const FLASH = 'deepseek-flash'
 export const PRO = 'deepseek-v4-pro'
 

@@ -24,8 +24,8 @@ import * as web from '../src/web/server.ts'
 import { snapshot } from './fixtures.ts'
 
 const REPO = resolve(import.meta.dirname, '..')
-const OPUS = 'claude-opus-5-5'
-const SONNET = 'claude-sonnet-5-5'
+const OPUS = 'claude-opus-5-6'
+const SONNET = 'claude-sonnet-5-6'
 const HAIKU = 'claude-haiku-5-5'
 const FABLE = 'claude-fable-5-2'
 
@@ -56,7 +56,7 @@ function withoutEnv<T>(f: () => T): T {
 test('RS-1 the setting: `same` asks the real plan\'s own model and effort again and never rests; an explicit entry at the playing pair still rests, and with `same` beside it the pair runs once', () => withoutEnv(() => {
   const store = new Store('', ':memory:')
   const runs = (playing: string | Pair, index: number | null = null) => S.shadowRuns(S.shadowChoices(store, playing, index))
-  // Agent 7 (index 6) plays Opus 5.5 at xhigh: the repeat first, then the three other efforts, in the order written.
+  // Agent 7 (index 6) plays Opus 5.6 at xhigh: the repeat first, then the three other efforts, in the order written.
   store.setKv('shadow_model_agent_7', `same,${OPUS}:low,${OPUS}:medium,${OPUS}:high`)
   const opusX = { model: OPUS, effort: 'xhigh' }
   const seven = S.shadowChoices(store, opusX, 6)
@@ -194,15 +194,15 @@ test('RS-2 in the service: a repeat gets the real plan\'s request word for word 
     assert.deepEqual(kept.map(k => [k.realModel, k.realEffort, k.shadowModel, k.shadowEffort, k.outcome]).sort(), [[OPUS, 'xhigh', OPUS, 'low', 'plan'], [OPUS, 'xhigh', OPUS, 'xhigh', 'plan']])
     // The activity line says it is the same model and effort again; the other shadow's line reads as before.
     const lines = m.svc.store.activity(0, 20).filter(r => r.kind === 'shadow').map(r => r.summary.match(/^shadow plan by [^$]+\$[\d.]+/)?.[0]).sort()
-    assert.deepEqual(lines, ['shadow plan by Opus 5.5 (low), $0.0080', 'shadow plan by Opus 5.5 (xhigh), the real plan\'s own model and effort again, $0.0080'])
-    // The bill: the real plan and both shadow plans at Opus 5.5's price.
+    assert.deepEqual(lines, ['shadow plan by Opus 5.6 (low), $0.0080', 'shadow plan by Opus 5.6 (xhigh), the real plan\'s own model and effort again, $0.0080'])
+    // The bill: the real plan and both shadow plans at Opus 5.6's price.
     assert.ok(Math.abs(Number(m.svc.store.getKv('model_usd_total')) - 3 * 0.008) < 1e-12, m.svc.store.getKv('model_usd_total'))
     // Another agent follows the all-agents list, which is off: one request, no repeat.
     let before = m.requests.length
     await m.svc.tick(1)
     await m.settled()
     assert.deepEqual(m.requests.slice(before).map(asked), [[SONNET, 'medium', 16_000]])
-    // It follows the pair that plays: agent 1 moved to Opus 5.5 at high, its repeat is at high too.
+    // It follows the pair that plays: agent 1 moved to Opus 5.6 at high, its repeat is at high too.
     m.svc.store.updateSettings(0, { aiEffort: 'high' })
     before = m.requests.length
     await m.svc.tick(0)
@@ -240,7 +240,7 @@ test('RS-3 shadow-report: the repeats are their own group, named in plain words,
     const id = store.addShadowPlan(row(more))
     store.db.prepare('UPDATE shadow_plans SET at = ? WHERE id = ?').run(`2026-11-13T${at}:07.000Z`, id)
   }
-  // Agent 7 on Opus 5.5 at xhigh, two plans, each with a repeat and Opus 5.5 at low.
+  // Agent 7 on Opus 5.6 at xhigh, two plans, each with a repeat and Opus 5.6 at low.
   for (const [at, real] of [['10:00', 'REAL sync and a casual game'], ['11:00', 'REAL nothing to do']] as const) {
     const r = { summary: real, actions: real.includes('sync') ? [ok('sync'), ok('play_match')] : [], usd: 0.2, servedBy: OPUS }
     add(at, { real: r, shadowEffort: 'xhigh', usd: 0.19, ms: 50_000, shadow: { summary: 'REPEAT sync and a game', actions: [ok('play_match'), ok('sync')] } })
@@ -250,16 +250,16 @@ test('RS-3 shadow-report: the repeats are their own group, named in plain words,
   assert.deepEqual(text.split('\n'), [
     'Shadow plans (agent 7): 4, from 2026-11-13 10:00 to 2026-11-13 11:00 UTC; 2 of them by the real plan\'s own model and effort again',
     '',
-    'Opus 5.5 (low): 2 shadow plans',
-    'Models: Opus 5.5 (low) next to Opus 5.5 (xhigh)',
+    'Opus 5.6 (low): 2 shadow plans',
+    'Models: Opus 5.6 (low) next to Opus 5.6 (xhigh)',
     'With a valid tool call: 2 of 2',
     'Actions proposed by the shadow: 2, of which 2 parsed',
     'Same action types as the real plan of the same tick: 0 of 2',
     'Average cost: $0.0050 a shadow plan ($0.01 in all); the real plans of the same ticks: $0.2000 each',
     'Average time: 6 s over the 2 that answered',
     '',
-    'Opus 5.5 (xhigh), the real plan\'s own model and effort again: 2 shadow plans',
-    'Models: Opus 5.5 (xhigh) next to Opus 5.5 (xhigh)',
+    'Opus 5.6 (xhigh), the real plan\'s own model and effort again: 2 shadow plans',
+    'Models: Opus 5.6 (xhigh) next to Opus 5.6 (xhigh)',
     'With a valid tool call: 2 of 2',
     'Actions proposed by the shadow: 4, of which 4 parsed',
     'Same action types as the real plan of the same tick: 1 of 2',
@@ -271,20 +271,20 @@ test('RS-3 shadow-report: the repeats are their own group, named in plain words,
     '',
     'The last 1:',
     '2026-11-13 11:00 agent 7',
-    '  real   Opus 5.5 (xhigh): no actions',
+    '  real   Opus 5.6 (xhigh): no actions',
     '         REAL nothing to do',
-    '  shadow Opus 5.5 (low), $0.0050, 6 s: sync',
+    '  shadow Opus 5.6 (low), $0.0050, 6 s: sync',
     '         SHADOW sync',
-    '  repeat Opus 5.5 (xhigh), $0.1900, 50 s: play_match, sync',
+    '  repeat Opus 5.6 (xhigh), $0.1900, 50 s: play_match, sync',
     '         REPEAT sync and a game',
   ])
-  // Another agent plays Opus 5.5 at high and lets Opus 5.5 at xhigh plan in the shadow: the same shadow pair, but not a
+  // Another agent plays Opus 5.6 at high and lets Opus 5.6 at xhigh plan in the shadow: the same shadow pair, but not a
   // repeat. All agents: it is its own group, apart from agent 7's repeats.
   add('11:30', { agentIndex: 0, realEffort: 'high', shadowEffort: 'xhigh', usd: 0.18 })
   const all = shadowReportOf(store.shadowPlans(null), { agentIndex: null }).split('\n')
   assert.equal(all[0], 'Shadow plans (all agents): 5, from 2026-11-13 10:00 to 2026-11-13 11:30 UTC; 2 of them by the real plan\'s own model and effort again')
-  assert.deepEqual(all.filter(l => / shadow plans?$/.test(l)), ['Opus 5.5 (low): 2 shadow plans', 'Opus 5.5 (xhigh): 1 shadow plan', 'Opus 5.5 (xhigh), the real plan\'s own model and effort again: 2 shadow plans'])
-  assert.ok(all.includes('Models: Opus 5.5 (xhigh) next to Opus 5.5 (high)'))
+  assert.deepEqual(all.filter(l => / shadow plans?$/.test(l)), ['Opus 5.6 (low): 2 shadow plans', 'Opus 5.6 (xhigh): 1 shadow plan', 'Opus 5.6 (xhigh), the real plan\'s own model and effort again: 2 shadow plans'])
+  assert.ok(all.includes('Models: Opus 5.6 (xhigh) next to Opus 5.6 (high)'))
   assert.equal(all.filter(l => l.startsWith('  repeat ')).length, 2)
   assert.equal(all.filter(l => l.startsWith('  shadow ')).length, 3)
   // Only repeats: still named as such.
@@ -292,11 +292,11 @@ test('RS-3 shadow-report: the repeats are their own group, named in plain words,
   only.addShadowPlan(row({ shadowEffort: 'xhigh' }))
   const one = shadowReportOf(only.shadowPlans(null)).split('\n')
   assert.equal(one[0]!.endsWith('; 1 of them by the real plan\'s own model and effort again'), true, one[0])
-  assert.equal(one[2], 'Opus 5.5 (xhigh), the real plan\'s own model and effort again: 1 shadow plan')
+  assert.equal(one[2], 'Opus 5.6 (xhigh), the real plan\'s own model and effort again: 1 shadow plan')
   // No repeat: the report reads as before (SHADOW-13, SHADOWS-10 and PAM-12 pin every line of it).
   const none = new Store('', ':memory:')
   none.addShadowPlan(row())
-  assert.match(shadowReportOf(none.shadowPlans(null)), /^Shadow plans \(all agents\): 1, from [^\n]+ UTC\nModels: Opus 5\.5 \(low\) next to Opus 5\.5 \(xhigh\)\n/)
+  assert.match(shadowReportOf(none.shadowPlans(null)), /^Shadow plans \(all agents\): 1, from [^\n]+ UTC\nModels: Opus 5\.6 \(low\) next to Opus 5\.6 \(xhigh\)\n/)
 })
 const shadowReportOf = (rows: Parameters<typeof shadow.shadowReport>[0], o?: Parameters<typeof shadow.shadowReport>[1]) => shadow.shadowReport(rows, o)
 
@@ -323,7 +323,7 @@ test('RS-4 the readers: cli model and the page name `same` in plain words; /api/
   store.setKv('shadow_model_agent_1', `same,${OPUS}:low`)
   const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', join(REPO, 'src/cli.ts'), 'model', '1'], { env, cwd: dir, encoding: 'utf8', timeout: 90_000 })
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout.trim(), `agent 1: Opus 5.5 at xhigh effort (its own model and its own effort); shadow plans by same (the real plan's model and effort again), ${OPUS}:low (its own list)`)
+  assert.equal(r.stdout.trim(), `agent 1: Opus 5.6 at xhigh effort (its own model and its own effort); shadow plans by same (the real plan's model and effort again), ${OPUS}:low (its own list)`)
 
   // /api/state: the agent's entries with `same`; the models of the all-agents list without it (it names no model).
   const { Service } = await import('../src/service.ts')
@@ -371,7 +371,7 @@ test('RS-4 the readers: cli model and the page name `same` in plain words; /api/
   const instance = { model: SONNET, effort: 'medium', models, efforts: [...strategist.EFFORTS], shadowModels: [], shadowEntries: ['same'], ownAi: 1 }
   const hint = pageFunctions<(b: unknown, form: unknown) => string>(['ownAiHint'], { instance })
   assert.equal(hint({ ai: { model: OPUS, effort: 'xhigh', own: { model: OPUS, effort: 'xhigh' }, ignored: [], shadows: ['same', `${OPUS}:low`, `${OPUS}:medium`], ownShadows: true } }, { aiModel: OPUS, aiEffort: 'xhigh' }),
-    'Plays Opus 5.5 at xhigh effort, its own. Shadow plans set on the server for this agent: a repeat of the model and effort it plays, Opus 5.5 (low) and Opus 5.5 (medium).')
+    'Plays Opus 5.6 at xhigh effort, its own. Shadow plans set on the server for this agent: a repeat of the model and effort it plays, Opus 5.6 (low) and Opus 5.6 (medium).')
   const costsMore = pageFunctions<(model: string, effort: string) => boolean>(['wakesShadow', 'aiCostsMore'], { instance, agents: [{ index: 0, ai: { own: {}, shadows: ['same'] } }] })
   assert.equal(costsMore(HAIKU, 'low'), false, 'a cheaper pair with a repeat set is one click')
   assert.equal(costsMore(SONNET, 'high'), true)
@@ -411,7 +411,7 @@ test('RS-5 the guides: the server guide gives the three test agents\' lists with
     /It never rests: it follows the model and effort the agent plays, also after you change them\./,
     /An entry that names the playing model and effort itself still rests, as before; with `same` beside it that pair runs once\./,
     /A repeat costs what the real plan costs, on top of it\./,
-    /"Opus 5\.5 \(xhigh\), the real plan's own model and effort again"/,
+    /"Opus 5\.6 \(xhigh\), the real plan's own model and effort again"/,
     /marked "repeat"/,
   ]) assert.match(part, said)
   assert.doesNotMatch(guide.slice(guide.indexOf('## Shadow plans')), /—|\bbot\b/i)
@@ -474,10 +474,10 @@ test('R67A-1 rule 7: `same` rests under a playing model the list does not have, 
     // An agent with its own model of the list is not moved by the all-agents switch: its repeat ran before and after.
     assert.equal(rules.wakesShadow(['same'], strategist.agentChoice({ aiModel: HAIKU }, cur), strategist.agentChoice({ aiModel: HAIKU }, next)), false, what)
   }
-  // Without `same` the cheaper Opus 5.5 is one click from Opus 4.8, as before: only the repeat makes it a raise.
+  // Without `same` the cheaper Opus 5.6 is one click from Opus 4.8, as before: only the repeat makes it a raise.
   assert.equal(rules.agentAiNeedsPassword({ model: OPUS_48, effort: 'medium' }, { model: OPUS, effort: 'medium' }, []), false)
   // Where it ran before it still never wakes: a model of the list, or one that left it and runs its successor.
-  assert.equal(rules.wakesShadow(['same'], { model: 'claude-sonnet-5', effort: 'high' }, { model: HAIKU, effort: 'high' }), false, 'Sonnet 5 runs Sonnet 5.5')
+  assert.equal(rules.wakesShadow(['same'], { model: 'claude-sonnet-5', effort: 'high' }, { model: HAIKU, effort: 'high' }), false, 'Sonnet 5 runs Sonnet 5.6')
   assert.equal(rules.wakesShadow(['same'], { model: OPUS, effort: 'high' }, { model: HAIKU, effort: 'low' }), false)
   // Models alone (no effort known): it can run on neither side, so nothing starts.
   assert.equal(rules.wakesShadow(['same'], OPUS_48, OPUS), false)
@@ -500,7 +500,7 @@ test('R67A-1 rule 7: `same` rests under a playing model the list does not have, 
     const post = (path: string, body: unknown) => fetch(`${url}${path}`, { method: 'POST', headers: { cookie: `foxagent_session=${cookie}`, origin: url, 'x-csrf-token': sessions.csrfFor(cookie), 'content-type': 'application/json' }, body: JSON.stringify(body) })
     return { svc, server, post }
   }
-  // The Strategist box: Opus 5.5 at the same effort is not dearer than Opus 4.8, but it starts the repeat.
+  // The Strategist box: Opus 5.6 at the same effort is not dearer than Opus 4.8, but it starts the repeat.
   const a = await web48(svc => svc.store.setKv('shadow_model', 'same'))
   try {
     assert.equal(a.svc.strategist!.model, OPUS_48)
@@ -512,7 +512,7 @@ test('R67A-1 rule 7: `same` rests under a playing model the list does not have, 
   } finally {
     a.server.close()
   }
-  // One agent that follows the all-agents Opus 4.8, with `same` in its own list, gets Opus 5.5 of its own.
+  // One agent that follows the all-agents Opus 4.8, with `same` in its own list, gets Opus 5.6 of its own.
   const b = await web48(svc => svc.store.setKv('shadow_model_agent_1', 'same'))
   try {
     let res = await b.post('/api/agents/0/settings', { aiModel: OPUS })

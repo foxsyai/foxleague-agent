@@ -27,7 +27,7 @@ const BEGINS = 40 * S
 function testConfig(dir: string): Config {
   return {
     mnemonic: Mnemonic.generate().toString(), dataDir: dir, gatewayUrl: 'http://127.0.0.1:9', apiUrl: 'http://127.0.0.1:9', foxleagueUrl: 'http://127.0.0.1:9',
-    gatewayRps: 5, apiRps: 1, foxleagueRps: 5, anthropicApiKey: 'test-key', model: 'claude-opus-5-5', telegramToken: undefined, telegramChatId: undefined,
+    gatewayRps: 5, apiRps: 1, foxleagueRps: 5, anthropicApiKey: 'test-key', model: 'claude-opus-5-6', telegramToken: undefined, telegramChatId: undefined,
     isServer: false, defaultDryRun: true, maxAgents: 12,
   } as Config
 }
@@ -78,14 +78,14 @@ test('BEH-6b: with shadow plans on, two agents of different models that share a 
     for (let i = 1; i < 6; i++) svc.store.addAgent(i, svc.wallet(i).address)
     for (let i = 0; i < 6; i++) svc.store.updateSettings(i, { tickMinutes: 60, tickJitterMinutes: 10, activeHoursUtc: [h, (h + 2) % 24] })
     // Agents 1 to 3 play Opus, agents 4 to 6 Sonnet; every plan has a Haiku shadow plan (the all-agents list).
-    for (const i of [0, 1, 2]) svc.store.updateSettings(i, { aiModel: 'claude-opus-5-5', aiEffort: 'high' })
-    for (const i of [3, 4, 5]) svc.store.updateSettings(i, { aiModel: 'claude-sonnet-5-5', aiEffort: 'high' })
+    for (const i of [0, 1, 2]) svc.store.updateSettings(i, { aiModel: 'claude-opus-5-6', aiEffort: 'high' })
+    for (const i of [3, 4, 5]) svc.store.updateSettings(i, { aiModel: 'claude-sonnet-5-6', aiEffort: 'high' })
     svc.store.setKv('shadow_model', 'claude-haiku-5-5:high')
   })
   assert.equal(at.size, 6, 'every agent gets its first plan')
   assert.ok(callsOf(svc, 0).includes('claude-haiku-5-5:high') && callsOf(svc, 3).includes('claude-haiku-5-5:high'), 'the shadow plans are on')
   const paid = writes(svc, at, [...at.keys()])
-  assert.deepEqual([...paid].sort(), [['claude-haiku-5-5:high', 1], ['claude-opus-5-5:high', 1], ['claude-sonnet-5-5:high', 1]], `one cache write per model and effort, the shadow one too; paid: ${JSON.stringify([...paid])}`)
+  assert.deepEqual([...paid].sort(), [['claude-haiku-5-5:high', 1], ['claude-opus-5-6:high', 1], ['claude-sonnet-5-6:high', 1]], `one cache write per model and effort, the shadow one too; paid: ${JSON.stringify([...paid])}`)
   // The first plan still comes at once, and every first plan within the agent's tick.
   assert.ok(Math.min(...at.values()) <= 25 * S, 'the first of them plans at once')
   for (const [i, ms] of at) assert.ok(ms >= 5 * S && ms <= 60 * MIN, `agent ${i + 1} plans first at ${(ms / MIN).toFixed(2)} min`)
@@ -96,7 +96,7 @@ test('BEH-6b: with shadow plans off the stagger is as BEH-6 made it: the first o
   const { svc, at } = await firstPlans(svc => {
     for (let i = 1; i < 4; i++) svc.store.addAgent(i, svc.wallet(i).address)
     for (let i = 0; i < 4; i++) svc.store.updateSettings(i, { tickMinutes: 60, tickJitterMinutes: 10, activeHoursUtc: [h, (h + 2) % 24] })
-    for (const i of [2, 3]) svc.store.updateSettings(i, { aiModel: 'claude-sonnet-5-5', aiEffort: 'high' })
+    for (const i of [2, 3]) svc.store.updateSettings(i, { aiModel: 'claude-sonnet-5-6', aiEffort: 'high' })
     svc.store.setKv('shadow_model', 'off')
   })
   const times = [0, 1, 2, 3].map(i => at.get(i)!)

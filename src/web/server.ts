@@ -13,7 +13,7 @@ import { ChatBusyError } from '../strategist/proposals.ts'
 import { BoundedQueue, COOKIE_NAME, LoginThrottle, SESSION_TTL_S, Sessions, clientKey, safeEqual, verifyPassword, verifyPasswordAsync, type Credentials } from './auth.ts'
 import { LEVEL_SETTINGS, STRATEGY_PRESETS, checkTiming, validateSettingsPatch, type AgentSettings, LEVEL_AI } from '../store/settings.ts'
 import { budgetView } from '../executor/budget.ts'
-import { EFFORTS, MODELS, agentChoice, currentModel, isKnownModel, ownAi, priceRange, runEffort, type Effort } from '../strategist/strategist.ts'
+import { EFFORTS, MODELS, agentChoice, currentModel, isKnownModel, modelToSave, ownAi, priceRange, runEffort, type Effort } from '../strategist/strategist.ts'
 import { SAME, entryOf, hasOwnShadowList, repeatRuns, rests, shadowModelsSet } from '../strategist/shadow.ts'
 import { isKeyName, type KeyValues } from '../store/secrets.ts'
 import { formatAtomic } from '../util/encoding.ts'
@@ -287,7 +287,7 @@ type AiPair = { model: string; effort: string; ownModelEffort?: string }
 
 /**
  * Whether a switch of the playing model or effort starts shadow plans (agent review of PR #63, R63A-1). A shadow entry
- * that is set rests while it plays: one written with its effort (`claude-opus-5-5:low`) while that model plays at that
+ * that is set rests while it plays: one written with its effort (`claude-opus-5-6:low`) while that model plays at that
  * effort, one without while its model plays at any effort (`rests` in src/strategist/shadow.ts). Under anything else
  * every plan also pays for a shadow plan by it. So a switch that starts one raises the AI spend however cheap the new
  * model or effort is, and needs the password like a dearer model. `shadows`: the entries that are set for the agent
@@ -718,6 +718,8 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
                 aiMore = starts || agentAiNeedsPassword(was, will, shadowModelsSet(service.store, index))
               }
               if (raisesLimit(cur, patch) || aiMore) recheckPassword(req, password)
+              // The form posts the model it shows: a saved one that left the list stays as it was saved (R151A-1).
+              if (patch.aiModel) patch.aiModel = modelToSave(cur.aiModel, patch.aiModel)
               const next = service.store.updateSettings(index, patch)
               service.settingsSaved(index)
               service.store.log({ agentIndex: index, kind: 'control', status: 'info', summary: `settings changed from the web UI by ${user}: ${Object.keys(patch).join(', ')}` })

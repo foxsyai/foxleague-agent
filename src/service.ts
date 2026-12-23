@@ -34,7 +34,7 @@ import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, targetedRecord, we
 import { MATCH_COOLDOWN_MS, MATCH_RUNS_MS, MAX_1V1_PER_OPPONENT_WEEK, MAX_UNANSWERED_PER_OPPONENT_WEEK, RANKED_COOLDOWN_MS } from './executor/rules.ts'
 import { casualStartsSince, gameDayStart, lastMatchStarts } from './executor/match-starts.ts'
 import { newDayHolds } from './executor/new-day.ts'
-import { MODELS, Strategist, agentChoice, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, keyRefusal, modelKeyGap, providerOf, renderPlanRequest, runEffort, strategistChoice, type Effort, type KeepWarm, type Plan } from './strategist/strategist.ts'
+import { MODELS, Strategist, agentChoice, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, keyRefusal, modelKeyGap, modelToSave, providerOf, renderPlanRequest, runEffort, strategistChoice, type Effort, type KeepWarm, type Plan } from './strategist/strategist.ts'
 import { SHADOW_KIND, SHADOW_TIMEOUT_MS, recordPlan, shadowChoices, shadowLine, shadowNote, shadowRuns, type RecordedPlan, type ShadowChoices, type ShadowOutcome, type ShadowPlanRow } from './strategist/shadow.ts'
 import { ChatBusyError, Proposals, type Proposal } from './strategist/proposals.ts'
 import { retryPendingPayments } from './executor/pending.ts'
@@ -736,7 +736,7 @@ export class Service {
     return MODELS[model]?.label ?? model
   }
 
-  /** The models refused with a 403 apart from `model`, as the owner reads them ("Opus 5.5 and Sonnet 5.5"). */
+  /** The models refused with a 403 apart from `model`, as the owner reads them ("Opus 5.6 and Sonnet 5.6"). */
   private otherRefused(model: string): string {
     const labels = [...this.accountStops.values()].flatMap(s => (s.model !== null && s.model !== model ? [this.modelLabel(s.model)] : []))
     return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : (labels[0] ?? '')
@@ -871,7 +871,7 @@ export class Service {
     const gap = this.strategistGap(model)
     if (gap) throw new Error(this.modelRefusal(model) ?? `the strategist is off (${gap})`)
     if (!isKnownModel(model)) throw new Error(`unknown model ${model}`)
-    this.store.setKv('strategist_model', model)
+    this.store.setKv('strategist_model', modelToSave(this.store.getKv('strategist_model'), model))
     this.store.setKv('strategist_effort', effort)
     if (this.strategist) this.strategist.configure(model, effort)
     else this.strategist = this.allAgentsStrategist()

@@ -17,7 +17,7 @@ import { keyFormatError, secretsFile, writeSecrets } from './store/secrets.ts'
 import { Executor, formatResult, liveSigningAllowed } from './executor/executor.ts'
 import { parseAction, type PlannedAction } from './executor/actions.ts'
 import { budgetView } from './executor/budget.ts'
-import { EFFORTS, MODELS, Strategist, agentChoice, inheritedEffort, isKnownModel, keyRefusal, modelKeyGap, ownAi, renderPlanRequest, strategistChoice } from './strategist/strategist.ts'
+import { EFFORTS, MODELS, Strategist, agentChoice, inheritedEffort, isKnownModel, keyRefusal, modelKeyGap, modelToSave, ownAi, renderPlanRequest, strategistChoice } from './strategist/strategist.ts'
 import { MANUAL_BRANCH, buildManual, manualStatus } from './strategist/manual.ts'
 import { MANUAL_FILE, RECORD_FILE, checkManual, manualLine, manualRecord } from './strategist/manual-watch.ts'
 import { API_RECORD_FILE, apiRecord } from './foxleague/api-routes.ts'
@@ -445,7 +445,7 @@ async function main(): Promise<void> {
       const refusal = model === 'same' ? null : isKnownModel(model) ? keyRefusal(model, aiKeys(cfg)) : `unknown model ${model}: one of ${Object.keys(MODELS).join(', ')} or same`
       if (refusal) throw new Error(refusal)
       if (effort !== 'same' && !(EFFORTS as readonly string[]).includes(effort)) throw new Error(`unknown effort ${effort}: one of ${EFFORTS.join(', ')} or same`)
-      const next = store.updateSettings(index, validateSettingsPatch({ aiModel: model === 'same' ? '' : model, aiEffort: effort === 'same' ? '' : effort }))
+      const next = store.updateSettings(index, validateSettingsPatch({ aiModel: model === 'same' ? '' : modelToSave(agent.settings.aiModel, model), aiEffort: effort === 'same' ? '' : effort }))
       const ai = agentChoice(next, all)
       store.log({ agentIndex: index, kind: 'control', status: 'info', summary: `AI model and effort ${pair(ai)} (CLI)` })
       console.log(`${agentName(index)} plays ${pair(ai)} from its next plan (${whose(next)})`)

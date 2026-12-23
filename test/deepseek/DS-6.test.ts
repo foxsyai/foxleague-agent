@@ -14,7 +14,7 @@ test('DS-6 only a DeepSeek key: plans and the chat go to DeepSeek; a Claude mode
     await tick(1)
     await svc.discuss('hello', 'test')
     assert.deepEqual(hosts(sent), Array(3).fill('api.deepseek.com'))
-    assert.throws(() => svc.setStrategist(SONNET, 'high', 'test'), /^Error: Sonnet 5\.5 needs the Anthropic API key: ANTHROPIC_API_KEY is not set\. Save that key first \(Keys on the dashboard\)\. Nothing was changed\.$/)
+    assert.throws(() => svc.setStrategist(SONNET, 'high', 'test'), /^Error: Sonnet 5\.6 needs the Anthropic API key: ANTHROPIC_API_KEY is not set\. Save that key first \(Keys on the dashboard\)\. Nothing was changed\.$/)
     assert.equal(svc.store.getKv('strategist_model'), undefined)
     assert.equal(svc.strategist!.model, FLASH)
     svc.setStrategist(PRO, 'max', 'test')
