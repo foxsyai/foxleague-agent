@@ -6,8 +6,12 @@
 // astro 6.0.1 asks for (`"vite": "^7.3.1"`). Only the dev server (`astro dev`) is exposed and only when it listens on
 // the network (`--host` or `server.host`); the published site is static files built with `npm run build`.
 //   DEP-4            the site's lockfile names one vite, outside every range of the advisory and inside astro's own
-//                    vite range, from the registry with a sha512 integrity and no install script; the packages vite
-//                    depends on come from the registry with a sha512 integrity;
+//                    vite range, from the registry with a sha512 integrity and no install script; the copies of its
+//                    dependencies that Node loads for it come from the registry with a sha512 integrity and mark no
+//                    install script but esbuild's and fsevents';
+//   DEP-4 nested     (control, R145A-1) the check of those copies takes the nested node_modules/vite/node_modules/
+//                    <name> before the hoisted one, as Node does: made-up lockfiles with a nested copy from another
+//                    address, with no or a sha1 integrity or with an install script are refused;
 //   DEP-4 versions   (control) the check DEP-4 uses refuses 7.0.0 to 7.3.7 (7.3.1 to 7.3.7 are inside astro's range),
 //                    6.4.5, 8.x and anything outside astro's range; it takes 7.3.8 and later 7.x;
 //   DEP-4 advisory   (control) the pure function holds every range of the advisory and none of its first patched
@@ -79,20 +83,44 @@ function registryUrl(name: string, version: unknown): string {
   return `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${String(version)}.tgz`
 }
 
-/** What is wrong with the packages `parent` depends on, as the lockfile records them; empty when nothing is. */
+/**
+ * The copy of `name` that Node loads for the package at `parent`, as Node looks for it: in the parent's own
+ * node_modules first, then in each folder above it, the hoisted node_modules/<name> last (R145A-1).
+ */
+function loadedCopy(lock: Lock, parent: string, name: string): [string, Entry] | undefined {
+  assert.ok(parent.startsWith('node_modules/'), `${parent} is a package of the lockfile`)
+  const chain = parent.slice('node_modules/'.length).split('/node_modules/')
+  for (let i = chain.length; i >= 0; i--) {
+    const path = `node_modules/${[...chain.slice(0, i), name].join('/node_modules/')}`
+    const entry = lock.packages[path]
+    if (entry) return [path, entry]
+  }
+  return undefined
+}
+
+/**
+ * The two packages vite depends on that mark an install script (as they did under vite 7.3.6), which no install of
+ * the site runs: every one passes --ignore-scripts (site/deploy-site.sh, site/Dockerfile, CI, site/README.md).
+ * esbuild's postinstall (`node install.js`) looks for the binary of its optional @esbuild/<platform> package, which
+ * npm installs anyway; fsevents (`node-gyp rebuild`) installs on macOS only. Any other one is refused.
+ */
+const KNOWN_INSTALL_SCRIPTS = new Set(['esbuild', 'fsevents'])
+
+/** What is wrong with the copies of the packages `parent` depends on that Node loads; empty when nothing is. */
 function depProblems(lock: Lock, parent: string): string[] {
   const entry = lock.packages[parent]
   assert.ok(entry, `${parent} is in the lockfile`)
   const problems: string[] = []
   for (const name of Object.keys({ ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) })) {
-    const path = `node_modules/${name}`
-    const dep = lock.packages[path]
-    if (!dep) {
+    const copy = loadedCopy(lock, parent, name)
+    if (!copy) {
       problems.push(`${name}, which ${parent} depends on, is not in the lockfile`)
       continue
     }
+    const [path, dep] = copy
     if (dep.resolved !== registryUrl(name, dep.version)) problems.push(`${path} does not come from the registry`)
-    if (!/^sha512-/.test(String(dep.integrity))) problems.push(`${path} carries no sha512 integrity`)
+    if (!/^sha512-[A-Za-z0-9+/]{86}==$/.test(String(dep.integrity))) problems.push(`${path} carries no sha512 integrity`)
+    if (dep.hasInstallScript !== undefined && !KNOWN_INSTALL_SCRIPTS.has(name)) problems.push(`${path} marks an install script`)
   }
   return problems
 }
@@ -118,7 +146,7 @@ test('DEP-4 the site\'s lockfile names vite 7.3.8 or later (GHSA-p4f5-76q4-ffq7)
   assert.match(String(entry.integrity), /^sha512-[A-Za-z0-9+/]{86}==$/, `${path} carries a sha512 integrity`)
   assert.equal(entry.hasInstallScript, undefined, `${path} runs no install script`)
   assert.ok(Object.keys({ ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) }).length > 0, 'vite depends on packages')
-  assert.deepEqual(depProblems(LOCK, path), [], 'what vite depends on comes from the registry with a sha512 integrity')
+  assert.deepEqual(depProblems(LOCK, path), [], 'what vite loads of its dependencies comes from the registry with a sha512 integrity and no new install script')
 })
 
 test('DEP-4 nested (control, R145A-1) the copy of a dependency that vite loads is the one checked, nested before hoisted', () => {
@@ -152,6 +180,13 @@ test('DEP-4 nested (control, R145A-1) the copy of a dependency that vite loads i
     'node_modules/esbuild': { ...good('esbuild', '0.25.0'), resolved: 'https://registry.example.org/esbuild/-/esbuild-0.25.0.tgz' },
     'node_modules/vite/node_modules/esbuild': { ...good('esbuild', '0.27.7'), hasInstallScript: true },
   }), V), [], 'the nested copy is the one vite loads, whatever the hoisted one is')
+  // A vite nested under astro: the copy beside it under astro, between its own and the hoisted one, is the one loaded.
+  const deep = lock({
+    'node_modules/astro/node_modules/vite': { version: '7.3.8', dependencies: { esbuild: '^0.27.0', fdir: '^6.5.0' } },
+    'node_modules/astro/node_modules/esbuild': { ...good('esbuild', '0.27.7'), resolved: 'file:../esbuild-0.27.7.tgz' },
+  })
+  assert.deepEqual(depProblems(deep, 'node_modules/astro/node_modules/vite'),
+    ['node_modules/astro/node_modules/esbuild does not come from the registry'], 'the copy one folder up is found before the hoisted one')
 })
 
 test('DEP-4 versions (control) only 7.3.8 or later inside astro\'s ^7.3.1 is taken', () => {
@@ -185,6 +220,7 @@ test('DEP-4 unreached (control) the site\'s dev server is not put on the network
   const config = readFileSync(join(SITE, 'astro.config.mjs'), 'utf8')
   assert.doesNotMatch(config, /\bserver\s*:|\bhost\s*:|\bvite\s*:/, 'astro.config.mjs sets no server, host or vite options')
   const dockerfile = readFileSync(join(SITE, 'Dockerfile'), 'utf8')
+  assert.match(dockerfile, /^RUN npm ci --ignore-scripts /m, 'the image installs with no install script')
   assert.match(dockerfile, /^RUN npm run build$/m, 'the image builds the site')
   assert.match(dockerfile, /^COPY --from=builder \/app\/dist \/usr\/share\/nginx\/html$/m, 'and serves only the built files with nginx')
   assert.doesNotMatch(dockerfile, /astro (dev|preview)|npm run (dev|preview)/, 'the image runs no dev or preview server')
