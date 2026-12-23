@@ -118,7 +118,7 @@ export interface Ran {
 }
 
 // Not spawnSync: a release server may live in this process and must answer while the script runs.
-export function sh(script: string, args: string[], env: Record<string, string>, o: { stdin?: string | Buffer; cwd?: string; timeoutMs?: number; stopWhen?: () => boolean } = {}): Promise<Ran> {
+export function sh(script: string, args: string[], env: Record<string, string>, o: { stdin?: string | Buffer; cwd?: string; timeoutMs?: number; stopWhen?: () => boolean; onOutput?: (soFar: string) => void } = {}): Promise<Ran> {
   return new Promise(done => {
     let out = ''
     // Its own process group, ended as a whole when the time is up: a question that waits for an answer waits in
@@ -152,8 +152,13 @@ export function sh(script: string, args: string[], env: Record<string, string>, 
       child.stdin!.on('error', () => undefined) // a script that ends early closes its end
       child.stdin!.end(o.stdin)
     }
-    child.stdout!.on('data', (b: Buffer) => (out += b.toString('utf8')))
-    child.stderr!.on('data', (b: Buffer) => (out += b.toString('utf8')))
+    // `onOutput` hears all that was said so far: a test acts on what the script says, not after a guessed time.
+    const heard = (b: Buffer) => {
+      out += b.toString('utf8')
+      o.onOutput?.(out)
+    }
+    child.stdout!.on('data', heard)
+    child.stderr!.on('data', heard)
     child.on('close', code => done({ status: code ?? -1, out: out.replace(/\x1b\[[0-9;]*m/g, '') }))
   })
 }
