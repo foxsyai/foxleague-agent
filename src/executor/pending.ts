@@ -103,25 +103,48 @@ export function creditShopPayment(store: Store, agentIndex: number, hash: string
 }
 
 /**
+ * Whether the mark `02` can prove that this payment came back whole. The mark says no amount: the part of a condition
+ * recovery FoxLeague did not apply comes back under it too (docs/FOXLEAGUE-INTEGRATION.md 12.1), so such a payment keeps
+ * counting whatever the mark (review of PR #134, R134A-1). `kind` and `payload` as the pending row keeps them.
+ */
+export function refundedWhole(kind: string, payload: unknown): boolean {
+  if (kind === 'ranked_ticket' || kind === 'organizer_fee') return true
+  if (kind === 'shop') return (payload as Partial<ShopOrder> | null)?.product !== 'condition_recovery'
+  return false
+}
+
+/**
  * A shop payment on its way back stops counting once the players contract marks its hash refunded, never on FoxLeague's
  * word alone (audit 2026-12-20, SEC-16). Open or unread it keeps counting and is asked about again at every tick
- * (refunds.ts): FoxLeague can send the refund hours later. `used` never changes, so nothing is asked after it. True when
- * the payment was credited now.
+ * (refunds.ts): FoxLeague can send the refund hours later. `used` never changes, so nothing is asked after it. One that
+ * can come back in part (`whole` false, refundedWhole) is not asked about: it keeps counting. True when the payment was
+ * credited now.
  */
-export async function creditShopRefund(store: Store, chain: Pick<Chain, 'query'> | undefined, agentIndex: number, hash: string): Promise<boolean> {
+export async function creditShopRefund(store: Store, chain: Pick<Chain, 'query'> | undefined, agentIndex: number, hash: string, whole: boolean): Promise<boolean> {
+  if (!whole) {
+    store.resolvePending(hash, 'done')
+    return false
+  }
   const mark = chain ? await shopPaymentMark(chain, hash).catch(() => null) : null
   const credited = mark === 'refunded' && creditShopPayment(store, agentIndex, hash)
   store.resolvePending(hash, mark === 'refunded' || mark === 'used' ? 'done' : 'refund_due')
   return credited
 }
 
-/** FoxLeague's final answer (SHOP_FINAL) for a shop payment: used, or coming back (credited once the chain shows it). */
-export async function settleShopAnswer(store: Store, chain: Pick<Chain, 'query'> | undefined, agentIndex: number, hash: string, said: string): Promise<'used' | 'credited' | 'counting'> {
+/**
+ * FoxLeague's final answer (SHOP_FINAL) for a shop payment: used, coming back (credited once the chain shows it) or, for
+ * one that can come back in part (`whole` false), `part`: closed and still counting.
+ */
+export async function settleShopAnswer(store: Store, chain: Pick<Chain, 'query'> | undefined, agentIndex: number, hash: string, said: string, whole: boolean): Promise<'used' | 'credited' | 'counting' | 'part'> {
   if (SHOP_USED.test(said)) {
     store.resolvePending(hash, 'done')
     return 'used'
   }
-  return (await creditShopRefund(store, chain, agentIndex, hash)) ? 'credited' : 'counting'
+  if (!whole) {
+    store.resolvePending(hash, 'done')
+    return 'part'
+  }
+  return (await creditShopRefund(store, chain, agentIndex, hash, true)) ? 'credited' : 'counting'
 }
 
 /** What the owner is told about a payment given up on: what is known, no promise FoxLeague did not make. */
@@ -187,9 +210,10 @@ export async function retryPendingPayments(d: PendingDeps, agentIndex: number, w
       const final = err instanceof ApiRefusal && !err.isTxPending && !(err instanceof NotSent)
       if (final && (p.kind === 'shop' || p.kind === 'ranked_ticket') && SHOP_FINAL.test(last)) {
         // A refund the chain shows stops counting against the caps. The gas, booked in its own row, stays.
-        const settled = await settleShopAnswer(d.store, d.chain, agentIndex, p.hash, last)
+        const settled = await settleShopAnswer(d.store, d.chain, agentIndex, p.hash, last, refundedWhole(p.kind, p.payload))
         if (settled === 'credited') d.notify(`${agentName(agentIndex)}: shop payment ${p.hash} was refunded by FoxLeague; it no longer counts against the budget`)
         if (settled === 'counting') d.notify(`${agentName(agentIndex)}: FoxLeague says shop payment ${p.hash} comes back; it keeps counting against the budget until the players contract shows the refund`)
+        if (settled === 'part') d.notify(`${agentName(agentIndex)}: FoxLeague says shop payment ${p.hash} comes back. A condition recovery can come back in part and the players contract does not say how much, so it keeps counting against the budget until its game day and its calendar month are over`)
         continue
       }
       // "not open for registration": the tournament closed before the seat; FoxLeague refunds a paid entry (2026-10-07).
@@ -203,8 +227,7 @@ export async function retryPendingPayments(d: PendingDeps, agentIndex: number, w
     if (ageMin > ABANDON_AFTER_MIN) {
       // FoxLeague's net returns a shop payment nobody confirmed, whole and marked on the chain, so it is still looked for.
       // Not a condition recovery's: the part it did not apply comes back under the same mark.
-      const whole = p.kind === 'ranked_ticket' || (p.kind === 'shop' && (p.payload as Partial<ShopOrder>).product !== 'condition_recovery')
-      d.store.resolvePending(p.hash, whole ? 'refund_due' : 'abandoned')
+      d.store.resolvePending(p.hash, refundedWhole(p.kind, p.payload) ? 'refund_due' : 'abandoned')
       ;(d.alert ?? d.notify)(givenUp(agentIndex, p, ageMin, last))
     }
   }

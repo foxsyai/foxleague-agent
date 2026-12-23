@@ -1572,7 +1572,7 @@ export class Executor {
             }
             // An answer that settles the hash (used or refunded): it is forgotten, and a refund the chain shows stops counting.
             if (err instanceof ApiRefusal && !err.isTxPending && ORGANIZER_HASH_ANSWER.test(err.message) && SHOP_FINAL.test(err.message)) {
-              const settled = await settleShopAnswer(store, chain, agent.index, organizerHash, err.message)
+              const settled = await settleShopAnswer(store, chain, agent.index, organizerHash, err.message, true)
               return finish('error', `${desc}: organizer payment ${organizerHash} cannot be used: ${why}${settled === 'counting' ? '; it keeps counting against the budget until the players contract shows its refund' : ''}`, 0, organizerHash)
             }
             if (noAnswer) return finish('error', `${desc}: organizer payment ${organizerHash} made; the create got no answer (${why}): FoxLeague may have created it all the same, so the next plan reads your tournaments; if it did not, the next create of this amount uses this payment (FoxLeague refunds one that stays unused)`, 0, organizerHash)
