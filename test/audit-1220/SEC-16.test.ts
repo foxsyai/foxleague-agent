@@ -181,13 +181,14 @@ test('SEC-16: a payment given up on is credited once the chain shows it back, bu
 })
 
 test('SEC-16: an organizer payment FoxLeague calls refunded waits for the same mark', async () => {
-  const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 96, registration_closes_minutes_before: 60, round_interval_minutes: 30 })
+  const cup = parseAction({ type: 'create_tournament', title: 'Autumn Cup', format: 'round_robin', tier: 'silver', max_teams: 4, min_teams: 3, entry_fee_foxsy: 1000, starts_in_hours: 98, registration_closes_minutes_before: 60, round_interval_minutes: 30, ovr_max: 20 })
   const run = async (mark: string[]) => {
     const rig = { mark }
     const query = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? rig.mark : [])
     const m = setup({
       chain: { query, send: async () => HASH },
       fox: {
+        bestXiOvr: async () => ({ best_xi_ovr: 20 }),
         organizerFeeQuote: async () => ({ owed: true, games: 6, private_fee_foxsy: 0, deposit_foxsy: 150, total_foxsy: 150, grace_minutes: 60, no_free_cancel: false }),
         createTournament: async (_w: unknown, body: Record<string, unknown>) => {
           throw body.organizer_fee_tx_hash ? new ApiRefusal('This payment was already refunded and cannot be used for a tournament.') : new ApiRefusal('This tournament needs a payment of 150 FOXSY from its organizer before it is created.', 'organizer_fee_required')
