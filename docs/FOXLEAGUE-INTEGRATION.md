@@ -1558,8 +1558,10 @@ asked about too, except a condition recovery and an organizer payment. A refund 
 and the calendar month it was paid in are over, the safe side.
 
 Because the mark says no amount, only a payment it can prove whole is credited on it (review of PR #134, R134A-1 and
-R134A-1b). A condition recovery never is. An organizer payment is only when FoxLeague's quote at the payment owed no
-private fee (the payment's row keeps `private_fee`; a row without it, kept before this change, counts as having one).
+R134A-1b). A condition recovery never is. An organizer payment is only when no create it went with owed a private fee:
+its row keeps `private_fee` from the paying create's quote and raises it (or makes it unknown) before a later create
+that owes a fee (or whose fee was not read) uses the payment held (R148A-1). A row without it, kept before this change,
+counts as having one.
 On FoxLeague's final answer any other is closed without a watch and keeps counting until its game day and calendar month
 are over. What the owner reads says whether the agent still looks for the refund (R134A-2): only a payment whose mark is
 open or unread is said to count "until the players contract shows the refund". One closed (the mark `01` or `02` with

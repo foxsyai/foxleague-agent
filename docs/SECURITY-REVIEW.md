@@ -3393,6 +3393,7 @@ test of its name in `test/fix-1223/` that fails on 58ba554 and passes now. R134B
 so its tests fail on each of the three changes the reviewer named, applied one at a time in a scratch copy of the tree.
 The organizer case of R134A-1, which the reviewer did not run, failed too and is R134A-1b. One older fixture changed and
 no assertion: R41-1 (`test/competition-levels.test.ts`) gives its organizer row the private fee every row keeps now.
+R148A-1 came from the agent review of PR #148 (this branch at eaf3edf); its test fails there and passes now.
 
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
@@ -3403,6 +3404,7 @@ no assertion: R41-1 (`test/competition-levels.test.ts`) gives its organizer row 
 | R134B-2 | info | Signed stats above the cap of the inputs' rarity passed the agent (Commons at 20 signed with 255 and a preview of 55). The contract refuses them, so only the gas was lost | `fusionSignedCheck` refuses a signed stat above `RARITY_CAP` of the inputs' rarity |
 | R134C-1 | low | Every failure to read the proof file was told as "holds no proof ... run deploy/bootstrap.sh if the file is missing". An install made by `install.sh` behind the owner's own nginx cannot read the file `bootstrap.sh` makes (`root:foxleague-agent` 640). `bootstrap.sh` also adds a system user, a copy of Node.js and a unit that install never uses | The message tells a missing file, one the agent's user cannot read and one with no value apart. It names a file of its own for an install `bootstrap.sh` did not set up: owned by the agent's user, mode 600, named in `WEB_UI_PROXY_FILE`. `X-Real-IP` is still never believed without the proof. `docs/SERVER.md`, the troubleshooting row, the site's server page and `.env.example` say the same |
 | R134T-1 | low (tests) | SEC-16's service test, `proxy-proof.ts` and SEC-44's bootstrap test left `foxagent-sec16-*`, `fox-proof-*` and `fox-bootstrap-*` folders in the temp folder | They remove what they make (`t.after` and `noProxy`), on success and on failure. The shared `tmp()` helpers are unchanged. R134T-1 runs those files with a temp folder of their own and finds it empty |
+| R148A-1 | low | R134A-1b judged a held organizer payment by the private fee of the create that paid it. A held payment goes with any create that owes the same total, whatever its split: a public create's 150 (no fee) could go with a private create owing 75 of deposit and 75 of fee. "Already refunded" under `02`, heard by that create or a later one, then credited all 150 | The rules give the private fee the create owes also with a held payment. Before such a create is asked, the payment's row records it (payload only, its time and state kept): a fee above 0 or one not read makes the row never whole again |
 
 Stays open (the reviewers' items no test proved):
 - **`bootstrap.sh` keeps any proof file that is not empty**, also one cut short to a value under 32 characters. The agent
