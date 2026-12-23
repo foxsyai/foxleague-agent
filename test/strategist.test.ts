@@ -107,9 +107,11 @@ test('proposals: applied or dropped once, from either channel; expire after a da
 test('manager chat: questions get an answer, advice a proposal for known agents only, numbered from 1', async () => {
   const s = new Strategist('test-key', 'claude-sonnet-5', 'medium')
   let content: unknown[] = []
+  // The API ends an answer that calls a tool with tool_use (MODELS-56-SEF reads a proposal only from that end).
+  const endOf = (blocks: unknown[]) => (blocks.some(b => (b as { type: string }).type === 'tool_use') ? 'tool_use' : 'end_turn')
   const requests: { messages: { content: string }[]; tools: { name: string }[] }[] = []
   ;(s as unknown as { client: unknown }).client = {
-    beta: { messages: { stream: (p: never) => ({ finalMessage: async () => (requests.push(p), { model: 'claude-sonnet-5', stop_reason: 'end_turn', content, usage: { input_tokens: 0, output_tokens: 0, iterations: null } }) }) } },
+    beta: { messages: { stream: (p: never) => ({ finalMessage: async () => (requests.push(p), { model: 'claude-sonnet-5', stop_reason: endOf(content), content, usage: { input_tokens: 0, output_tokens: 0, iterations: null } }) }) } },
   }
   const input: ChatInput = {
     message: 'this week Silver tournaments only',

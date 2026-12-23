@@ -163,6 +163,14 @@ export const SUCCESSORS: Record<string, string> = {
 export const currentModel = (id: string): string => (Object.hasOwn(SUCCESSORS, id) ? SUCCESSORS[id]! : id)
 
 /**
+ * The id to save when `picked` is chosen where `saved` stands: `saved` itself while `picked` is only its successor. The
+ * dashboard posts the model it shows with every save, so a changed cap would otherwise write Opus 5.6 over a saved Opus
+ * 5.5. The version before does not know that id after an undone update and would play the all-agents model, which can be
+ * dearer (R151A-1). The model that runs is the same either way.
+ */
+export const modelToSave = (saved: string | undefined, picked: string): string => (saved && currentModel(saved) === picked ? saved : picked)
+
+/**
  * The models of a shadow entry that run as their successor: only the two that left the list on 2026-12-23 (MODELS-56).
  * An entry naming one of them ran until then, so it keeps running, as the newer model at the same price. An entry of a
  * model that left the list earlier (claude-sonnet-5, claude-opus-5, claude-fable-5-1) has been left out since then and
@@ -205,15 +213,16 @@ const WITH_FALLBACK = new Set(['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude
 
 /** The env file's model that left the list is said once per run, not at every read. */
 const movedSaid = new Set<string>()
-/** A saved choice that left the list is said once per database (so once per run of the service), not at every read. */
-const savedMoveSaid = new WeakMap<Store, Set<string>>()
+/** The saved choice whose move to its successor was said, in the database: once, not at each start and each command (R151A-2). */
+const MOVE_SAID_KV = 'strategist_model_move_said'
 
 /**
  * The web UI's choice (kv), else AGENT_MODEL / AGENT_MODEL_EFFORT from the env, else the AI of a new install
  * (DEFAULT_AI: Haiku 5.5 at high). A model that left the list becomes its successor here, where the choice is read, and
- * is said once per run, in the log and in the activity. The database keeps the choice as it was saved (MODELS-56): an
- * update can be undone and the version before reads the same database; it may not know the successor (one before
- * 1.1.6 knows Opus 5.5, not Opus 5.6). Before 1.1.6 the successor was saved over it.
+ * is said once, in the log and in the activity (the env file's one once per run). The database keeps the choice as it was
+ * saved (MODELS-56), also when the page saves the successor it shows (modelToSave): an update can be undone and the
+ * version before reads the same database; it may not know the successor (one before 1.1.6 knows Opus 5.5, not Opus 5.6).
+ * Before 1.1.6 the successor was saved over it.
  *
  * The effort nobody chose (neither saved nor AGENT_MODEL_EFFORT) is high only with the model nobody chose. A model that
  * was named (saved in the dashboard, AGENT_MODEL, or a cfg.model other than the default) without an effort plays at
@@ -226,10 +235,8 @@ export function strategistChoice(store: Store, cfg: Config, say?: (text: string)
   const moved = (old: string, where: string): string => `strategist: ${old} is no longer on the list: the strategist now runs its successor ${currentModel(old)}${where}`
   let picked = store.getKv('strategist_model')
   if (picked && currentModel(picked) !== picked) {
-    const said = savedMoveSaid.get(store) ?? new Set<string>()
-    savedMoveSaid.set(store, said)
-    if (!said.has(picked)) {
-      said.add(picked)
+    if (store.getKv(MOVE_SAID_KV) !== picked) {
+      store.setKv(MOVE_SAID_KV, picked)
       const text = moved(picked, ' (the choice saved in the dashboard)')
       store.log({ agentIndex: null, kind: 'control', status: 'info', summary: text })
       tell(text)
@@ -1061,10 +1068,8 @@ export class Strategist {
     if (response.stop_reason === 'refusal') return { reply: 'The model declined to answer that.', proposal: null, usd: cost }
     const reply = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim()
     const call = response.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use' && b.name === 'propose_strategy')
-    // Not from an answer cut short or one whose strict tool call did not match its schema (MODELS-56-SEF; a stop reason
-    // newer than the SDK's types).
-    const stop: string | null = response.stop_reason
-    if (!call || stop === 'max_tokens' || stop === 'schema_enforcement_failed') return { reply: reply || '(no answer)', proposal: null, usd: cost }
+    // Only from an answer that ended with its tool call, the planner's rule (MODELS-56-SEF).
+    if (!call || response.stop_reason !== 'tool_use') return { reply: reply || '(no answer)', proposal: null, usd: cost }
     const raw = call.input as { agents?: unknown; strategy?: unknown; changes?: unknown }
     const known = new Set(input.agents.map(b => b.index))
     // The model names agents the way the owner does (agent 1 = index 0).
