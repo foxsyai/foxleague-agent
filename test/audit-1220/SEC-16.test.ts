@@ -6,7 +6,7 @@
 // payment now stops counting once the contract marks it refunded, read when FoxLeague says so and at every tick after it.
 
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -248,10 +248,12 @@ test('SEC-16: a refund no mark ever shows is asked about for 31 days, when no ca
   assert.equal(p.rig.asked, asked, 'no longer asked')
 })
 
-test('SEC-16: the service asks the players contract when its retry hears of a refund', async () => {
+test('SEC-16: the service asks the players contract when its retry hears of a refund', async (t) => {
   const { Service } = await import('../../src/service.ts')
+  const dataDir = mkdtempSync(join(tmpdir(), 'foxagent-sec16-'))
+  t.after(() => rmSync(dataDir, { recursive: true, force: true })) // R134T-1
   const svc = new Service({
-    mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', dataDir: mkdtempSync(join(tmpdir(), 'foxagent-sec16-')),
+    mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', dataDir,
     gatewayUrl: 'http://127.0.0.1:9', apiUrl: 'http://127.0.0.1:9', foxleagueUrl: 'http://127.0.0.1:9', gatewayRps: 5, apiRps: 1, foxleagueRps: 5,
     anthropicApiKey: undefined, model: 'claude-sonnet-5', telegramToken: undefined, telegramChatId: undefined, isServer: false, defaultDryRun: true, maxAgents: 5,
   } as Config)

@@ -3,7 +3,7 @@
 // wrong passwords locked the owner out, of the sign-in and of every change that asks for the password again.
 
 import assert from 'node:assert/strict'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
@@ -228,9 +228,10 @@ test('SEC-44: without WEB_UI_TRUST_PROXY nothing changes: the header and the pro
   }
 })
 
-test('SEC-44: bootstrap.sh makes the proof once, for root and the service user alone, and shows it to nobody', { timeout: 60_000 }, async () => {
+test('SEC-44: bootstrap.sh makes the proof once, for root and the service user alone, and shows it to nobody', { timeout: 60_000 }, async (t) => {
   // The real script on a throwaway folder: every path of a server is replaced and what needs root is a stand-in.
   const at = tmp('fox-bootstrap-')
+  t.after(() => rmSync(at, { recursive: true, force: true })) // R134T-1
   const log = join(at, 'calls.log')
   for (const d of ['bin', 'deploy', 'etc', 'opt/node/bin', 'systemd', 'var']) mkdirSync(join(at, d), { recursive: true })
   const script = readFileSync(join(REPO, 'deploy', 'bootstrap.sh'), 'utf8')
