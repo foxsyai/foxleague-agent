@@ -11,6 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -177,7 +178,7 @@ async function webService(before: (store: Store) => void) {
     svc.store.db.close()
     rmSync(dir, { recursive: true, force: true })
   }
-  return { svc, password, post, state, close }
+  return { svc, dir, password, post, state, close }
 }
 
 test('MODELS-56 on the dashboard: a saved Opus 5.5 shows and runs Opus 5.6; saving Opus 5.6 for it asks for no password', async () => {
@@ -217,7 +218,7 @@ test('MODELS-56 on the dashboard: an agent\'s own Sonnet 5.5 shows as Sonnet 5.6
     assert.equal(agent.ai.own.model, SONNET_56)
     let res = await post('/api/agents/0/settings', { aiModel: SONNET_56, aiEffort: 'high' })
     assert.equal(res.status, 200, await res.text())
-    assert.equal(svc.store.agent(0)!.settings.aiModel, SONNET_56)
+    assert.equal(svc.store.agent(0)!.settings.aiModel, SONNET_55, 'the choice it already had stays as it was saved (R151A-1)')
     // A fresh pick of the dearer Opus 5.6 asks, as Opus 5.5 did.
     res = await post('/api/agents/0/settings', { aiModel: OPUS_56 })
     assert.equal(res.status, 403)
@@ -225,5 +226,92 @@ test('MODELS-56 on the dashboard: an agent\'s own Sonnet 5.5 shows as Sonnet 5.6
     assert.equal(res.status, 400, 'a 5.5 is no longer a model of the list')
   } finally {
     close()
+  }
+})
+
+test('R151A-1 a save of the settings form keeps the 5.5 an agent has: 1.1.5 still knows its own model after an undone update', async () => {
+  const { svc, password, post, state, close } = await webService(store => {
+    store.setKv('strategist_model', 'claude-fable-5-2')
+    store.setKv('strategist_effort', 'high')
+  })
+  try {
+    svc.store.updateSettings(0, { aiModel: SONNET_55, aiEffort: 'high' })
+    // The form posts every field with the model the page shows. The owner changed a cap only.
+    const cap = svc.store.agent(0)!.settings.maxBidFoxsy - 1
+    let res = await post('/api/agents/0/settings', { maxBidFoxsy: cap, aiModel: SONNET_56, aiEffort: 'high' })
+    assert.equal(res.status, 200, await res.text())
+    assert.equal(svc.store.agent(0)!.settings.maxBidFoxsy, cap)
+    assert.equal(svc.store.agent(0)!.settings.aiModel, SONNET_55, 'saved as before: with 5.6 in its place 1.1.5 would play the dearer all-agents Fable 5.2')
+    assert.equal((await state()).agents.find(a => a.index === 0)!.ai.model, SONNET_56, 'and it plays Sonnet 5.6')
+    // A real change is saved as picked, there and back.
+    res = await post('/api/agents/0/settings', { aiModel: HAIKU, aiEffort: 'high' })
+    assert.equal(res.status, 200, await res.text())
+    assert.equal(svc.store.agent(0)!.settings.aiModel, HAIKU)
+    res = await post('/api/agents/0/settings', { aiModel: SONNET_56, aiEffort: 'high', password })
+    assert.equal(res.status, 200, await res.text())
+    assert.equal(svc.store.agent(0)!.settings.aiModel, SONNET_56)
+    res = await post('/api/agents/0/settings', { aiModel: '', aiEffort: '', password })
+    assert.equal(res.status, 200, await res.text())
+    assert.equal(svc.store.agent(0)!.settings.aiModel, '')
+  } finally {
+    close()
+  }
+})
+
+test('R151A-1 the Strategist box keeps the 5.5 it has when only the effort changes', async () => {
+  const { svc, post, close } = await webService(store => {
+    store.setKv('strategist_model', OPUS_55)
+    store.setKv('strategist_effort', 'high')
+  })
+  try {
+    let res = await post('/api/strategist', { model: OPUS_56, effort: 'medium' })
+    assert.equal(res.status, 200, await res.text())
+    assert.deepEqual([svc.store.getKv('strategist_model'), svc.store.getKv('strategist_effort')], [OPUS_55, 'medium'])
+    assert.deepEqual([svc.strategist?.model, svc.strategist?.effort], [OPUS_56, 'medium'], 'it plays Opus 5.6')
+    res = await post('/api/strategist', { model: SONNET_56, effort: 'medium' })
+    assert.equal(res.status, 200, await res.text())
+    assert.equal(svc.store.getKv('strategist_model'), SONNET_56, 'another model is saved as picked')
+  } finally {
+    close()
+  }
+})
+
+test('R151A-1 the model command keeps the 5.5 an agent has when it names its 5.6', async () => {
+  const { svc, dir, close } = await webService(() => undefined)
+  try {
+    svc.store.updateSettings(0, { aiModel: OPUS_55, aiEffort: 'high' })
+    const env = { PATH: process.env.PATH!, HOME: dir, AGENT_ENV_FILE: join(dir, 'no-such.env'), AGENT_DATA_DIR: dir, ANTHROPIC_API_KEY: 'sk-ant-not-a-real-key-for-this-test-only', MVX_GATEWAY_URL: 'http://127.0.0.1:9', MVX_API_URL: 'http://127.0.0.1:9', FOXLEAGUE_URL: 'http://127.0.0.1:9' }
+    const cli = (...args: string[]) => spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', join(import.meta.dirname, '../../src/cli.ts'), 'model', ...args], { env, cwd: dir, encoding: 'utf8', timeout: 60_000 })
+    const r = cli('1', OPUS_56, 'medium')
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, /plays Opus 5\.6/)
+    assert.deepEqual([svc.store.agent(0)!.settings.aiModel, svc.store.agent(0)!.settings.aiEffort], [OPUS_55, 'medium'])
+  } finally {
+    close()
+  }
+})
+
+test('R151A-2 a saved 5.5 that plays its 5.6 is said once for the database, not at every start and every command', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'foxagent-r151a-'))
+  try {
+    const said: string[] = []
+    // Each Store is a process of its own: the service at a start, a plan or a dry run of the command line.
+    for (let run = 0; run < 3; run++) {
+      const store = new Store(dir)
+      if (run === 0) store.setKv('strategist_model', OPUS_55)
+      assert.equal(strategistChoice(store, { model: HAIKU } as Config, t => void said.push(t)).model, OPUS_56)
+      assert.equal(store.getKv('strategist_model'), OPUS_55)
+      if (run === 2) assert.equal(store.activity(null, 50).filter(r => r.summary.includes('is no longer on the list')).length, 1, 'one line in the activity over three starts')
+      store.db.close()
+    }
+    assert.equal(said.length, 1)
+    // Another model that left the list, saved later, is said too.
+    const store = new Store(dir)
+    store.setKv('strategist_model', SONNET_55)
+    assert.equal(strategistChoice(store, { model: HAIKU } as Config, t => void said.push(t)).model, SONNET_56)
+    assert.equal(said.length, 2)
+    store.db.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

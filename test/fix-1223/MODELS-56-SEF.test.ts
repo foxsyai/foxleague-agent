@@ -60,6 +60,10 @@ test('MODELS-56-SEF a strategy proposal is not offered from an answer that ended
   const call = { type: 'tool_use', id: 't', name: 'propose_strategy', input: { agents: [1], strategy: 'Silver only this week.', changes: 'Silver focus' } }
   const failed = await answering('claude-sonnet-5-6', () => ({ stop_reason: 'schema_enforcement_failed', content: [call] })).discuss(input)
   assert.equal(failed.proposal, null)
+  // The planner's rule: only an answer that ended with its tool call.
+  for (const stop of ['model_context_window_exceeded', 'pause_turn', 'end_turn', 'something_new']) {
+    assert.equal((await answering('claude-sonnet-5-6', () => ({ stop_reason: stop, content: [call] })).discuss(input)).proposal, null, `${stop}: no proposal`)
+  }
   const fine = await answering('claude-sonnet-5-6', () => ({ stop_reason: 'tool_use', content: [call] })).discuss(input)
   assert.deepEqual(fine.proposal, { agents: [0], strategy: 'Silver only this week.', changes: 'Silver focus' })
 })
