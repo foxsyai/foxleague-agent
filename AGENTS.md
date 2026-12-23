@@ -43,7 +43,7 @@ rules and the owner's caps before anything is signed. Treat every change to that
   pull request. Opening or updating one runs nothing. When the maintainer decides to merge it, they add the label
   `merge-check`, which runs CI (the dependency audit, type check, tests, the dashboard script, the reviewer gate's
   tests, the manual build) and the agent review (Claude Fable 5.2 at high effort; when Fable reaches no model, Claude
-  Opus 5.5 at extra-high effort; Fable on both tokens first, then Opus on the main token and last on the backup token).
+  Opus 5.6 at extra-high effort; Fable on both tokens first, then Opus on the main token and last on the backup token).
   Their results reach `main` as the commit statuses `foxleague-agent/ci` and `foxleague-agent/review` of the project's
   GitHub App: `main` takes the merge only when both are green on a branch up to date with `main` and a maintainer
   approved. A commit pushed afterwards (an update with `main` too) needs `merge-check` added again. A pull request that
@@ -63,7 +63,7 @@ rules and the owner's caps before anything is signed. Treat every change to that
   `src/strategist/manual.md`. Change the code and these together, or say which one you left.
 - Record an audit or a security-relevant change as a new section of `docs/SECURITY-REVIEW.md`, in the same table format
   (`Id | Severity | Finding | Fix`), and list what stays open. An audit or adversarial review is done by Claude Fable
-  5.2 at high effort (read-only reviewers, one area each), its fixes by Claude Opus 5.5 at extra-high effort, and a
+  5.2 at high effort (read-only reviewers, one area each), its fixes by Claude Opus 5.6 at extra-high effort, and a
   finding counts only with a test that fails before the fix.
 - Do not guess FoxLeague's server behaviour. If a fix depends on it (e.g. what happens after "Do NOT pay again"), say so
   and ask; the integration notes in `docs/FOXLEAGUE-INTEGRATION.md` are the source.
