@@ -108,7 +108,7 @@ test('CHAT-TEAMS /ask and the chat carry every team of the owner, so a question 
   const { svc, sent, close } = await service(5, 'Team 4 is the best.')
   try {
     // /ask without a number: agent 1's snapshot (offline here) and a line for each team.
-    assert.equal(await svc.command('ask', ['which', 'is', 'best?'], 'which is best?'), 'agent 1: Team 4 is the best.')
+    assert.equal(await svc.command('ask', ['which', 'is', 'best?'], 'which is best?'), 'Team 4 is the best.')
     const asked = JSON.parse(sent[0]!)[0].content as string
     assert.ok(asked.includes(HEAD), 'the block is named')
     for (const i of [2, 3, 4]) assert.match(asked, new RegExp(`agent ${i} "Team ${i}": ELO ${1399 + i} Silver, best XI OVR ${44 + i},`))
@@ -146,6 +146,28 @@ test('R153A-2 the line of the agent /ask just read comes from that read when it 
     assert.match(text(1499)[1]!, /^agent 2 "Team 2": ELO 1401 /, 'the others are not touched')
     svc.snapshots.delete(0)
     assert.match(text(null)[0]!, /^agent 1.*: its record could not be read/, 'nothing earlier: it says so')
+  } finally {
+    await close()
+  }
+})
+
+test('ASK-LABEL an answer starts with the agent the owner numbered; without a number it has no label and the manager names the team it speaks of', async () => {
+  const { svc, sent, close } = await service(5, 'fine')
+  const NAME_IT = /The owner named no team: whenever your answer is about one, say its name and agent number\./
+  try {
+    assert.equal(await svc.command('ask', ['3', 'how', 'is', 'it?'], '3 how is it?'), 'agent 3: fine')
+    const numbered = JSON.parse(sent[0]!)[0].content as string
+    assert.match(numbered, /snapshot above is agent 3's/)
+    assert.doesNotMatch(numbered, NAME_IT)
+    assert.equal(await svc.command('ask', ['how', 'are', 'we?'], 'how are we?'), 'fine')
+    const open = JSON.parse(sent[1]!)[0].content as string
+    assert.match(open, /snapshot above is agent 1's/)
+    assert.match(open, NAME_IT)
+    assert.ok(open.search(NAME_IT) > open.lastIndexOf('SNAPSHOT>>>'), 'said outside the data')
+    assert.ok(open.search(NAME_IT) < open.indexOf('## The owner asks'))
+    // A number no agent has: the first team is read as before, so the label says whose answer this is.
+    assert.equal(await svc.command('ask', ['12', 'how', 'is', 'it?'], '12 how is it?'), 'agent 1: fine')
+    assert.doesNotMatch(JSON.parse(sent[2]!)[0].content as string, NAME_IT)
   } finally {
     await close()
   }

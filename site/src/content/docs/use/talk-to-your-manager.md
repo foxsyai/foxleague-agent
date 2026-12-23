@@ -83,7 +83,7 @@ FoxLeague's manual or game settings since your agents' copy comes at once too, e
 | `/pause [N\|all]`, `/resume [N\|all]` | Pause or resume one agent or all |
 | `/mode dry`, `/mode live confirm` | One mode for all agents |
 | `/budget [N]` | Spend against the limits |
-| `/ask [N] question` | A question to the manager. It reads team N in full (your first active team without a number) and one line about each of your other teams, so it can compare them |
+| `/ask [N] question` | A question to the manager. It reads team N in full (your first active team without a number) and one line about each of your other teams, so it can compare them. With a number the answer starts with that agent; without one it names the team it speaks of |
 | `/do N request` | One action now, in plain words, through the same checks and limits as a planned one (a tournament title with letters of another alphabet is refused here too) |
 | `/log [N]` | The recent activity |
 | `/keys [test]` | Which keys are set, masked; `test` checks them. Keys are changed in the dashboard only |

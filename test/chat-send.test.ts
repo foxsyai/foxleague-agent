@@ -234,7 +234,7 @@ test('CO-1 the server answers one manager message at a time: a second one while 
   assert.deepEqual(asked, ['how is agent 1?'])
 
   // /ask is not the conversation: it is answered meanwhile.
-  assert.equal(await svc.command('ask', ['how', 'are', 'we?'], 'how are we?'), 'agent 1: fine')
+  assert.equal(await svc.command('ask', ['how', 'are', 'we?'], 'how are we?'), 'fine')
 
   // The answer is in: the next message goes through.
   release({ reply: 'fine', proposal: null, usd: 0.01 })
