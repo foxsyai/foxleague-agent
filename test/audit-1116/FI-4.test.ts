@@ -140,14 +140,23 @@ test('FI-4: on a Mac a stop under way that launchd follows with a start is waite
   const out = tmp()
   buildRelease(out, realTree(tmp(), '3.2.0'), '3.2.0', KEY.privatePem)
   const web = await serve(publish(tmp(), [{ dir: out, version: '3.2.0' }], '3.2.0'))
-  const agent = await stoppingAgent(i.root, Math.floor(Date.now() / 1000) + 4)
+  // The agent ends a second after the update says that it waits. After a fixed 4 s it had often ended before a busy
+  // computer came to the wait, so there was nothing to wait for and the test failed (23 Dec 2026).
+  const agent = await stoppingAgent(i.root, Math.floor(Date.now() / 1000) + 200)
+  let ending: NodeJS.Timeout | undefined
   try {
-    const r = await sh(join(i.root, 'install.sh'), ['--update'], i.env(web.base), { cwd: i.root })
+    const r = await sh(join(i.root, 'install.sh'), ['--update'], i.env(web.base), {
+      cwd: i.root,
+      onOutput: soFar => {
+        if (soFar.includes('Waiting for the agent')) ending ??= setTimeout(() => void agent.end(), 1000)
+      },
+    })
     assert.equal(r.status, 0, r.out)
     assert.match(r.out, /Waiting for the agent that is stopping/, r.out)
     assert.deepEqual(s.calls().filter(l => /^launchctl (bootstrap|kickstart|load) /.test(l)), [`launchctl kickstart -k gui/${process.getuid!()}/${LABEL}`], r.out)
     assert.match(r.out, /Restarted\./, r.out)
   } finally {
+    clearTimeout(ending)
     await agent.end()
     await web.close()
   }
