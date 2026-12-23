@@ -1353,8 +1353,7 @@ signature of FoxLeague's text for the leave and the leave sent with both (R135A-
 
 The agent takes a left seat out of its caps once `getEntryAmount` (18.2) answers 0 for its wallet, not on this answer
 alone; an entry still held or unread keeps counting, and the refund checks credit it once the tournament is over and the
-contract holds nothing (SEC-16). No view of a single shop refund is documented here, so one
-is credited on FoxLeague's word (12.1).
+contract holds nothing (SEC-16). A shop refund has a proof of its own (12.1).
 
 ### 10.6 Cancel and delete (creator)
 
@@ -1538,6 +1537,35 @@ for an operator) (`config_registry.rs:3051-3057`). The outcome is appended to th
 ` Your payment is being refunded automatically.`, ` Your refund has been queued and will be issued by our team.`,
 ` The automatic refund could not be issued {EM} our team has been notified and will return your payment.`
 and others (`shop.rs:1316-1345`).
+
+**The proof of a refund** (SEC-16; read in FoxLeague `develop` at `1b5241cda`). `getShopPaymentSettled(<shopPay hash, 32
+bytes>)` on the players contract answers empty (open), `01` (used) or `02` (refunded). The refund writes `02` in its own
+transaction (`player_nft.rs` `refund_from_treasury`, `settle_payment_hash`), and a mark never changes. The backend sends the
+hash with every automatic refund since the contract answers this view (`shop_refund_reconcile.rs`
+`treasury_refund_preflight`), from both places that send one (`shop.rs` `auto_refund_shop_payment`, the re-issue sweep).
+- **When:** normally before the answer "being refunded automatically" arrives. A full 24-hour refund window, a paused
+  contract, an empty treasury or an unread chain defers it: tried again every hour (5 minutes when nothing was sent), with no
+  last time.
+- **No `02`, ever:** a refund FoxLeague's owner makes by hand (over the daily cap, refused by the contract, a submit with no
+  answer). It is `withdrawTreasury`, which takes no hash: the mark stays empty, or becomes `01` when the money came from
+  outside the contract.
+- **`02` without the whole amount:** the part of a condition recovery not applied and an organizer's deposit given back
+  without the private fee come back under the same mark. The mark says no amount.
+
+So the agent takes a shop payment out of its caps only when FoxLeague's answer is that it bought nothing and the mark is
+`02`. Open or unread, it keeps counting and is asked about at every tick for 31 days. One given up on after 60 minutes is
+asked about too, except a condition recovery and an organizer payment. A refund by hand keeps counting until the game day
+and the calendar month it was paid in are over, the safe side.
+
+Because the mark says no amount, only a payment it can prove whole is credited on it (review of PR #134, R134A-1 and
+R134A-1b). A condition recovery never is. An organizer payment is only when no create it went with owed a private fee:
+its row keeps `private_fee` from the paying create's quote and raises it (or makes it unknown) before a later create
+that owes a fee (or whose fee was not read) uses the payment held (R148A-1). A row without it, kept before this change,
+counts as having one.
+On FoxLeague's final answer any other is closed without a watch and keeps counting until its game day and calendar month
+are over. What the owner reads says whether the agent still looks for the refund (R134A-2): only a payment whose mark is
+open or unread is said to count "until the players contract shows the refund". One closed (the mark `01` or `02` with
+nothing of it still counting) is said not to be looked for again.
 
 **Final refusals for a hash** (`shop.rs:1143-1159`): `Transaction already processed`,
 `This payment was already refunded and cannot be used for a purchase.`,
@@ -1770,6 +1798,18 @@ The FOXSY leg is the fusion cost of the rarity, not signed; `cost_raw` names the
 the new cap (`fusion_mint.rs` `mint_stats`; the contract's `fusion_mint_stats`). Level 1, no XP, condition 100, no
 matches, 0 yellow cards, a new face, name, country and a random shirt; it carries an input's injury and ban as before.
 
+**What the contract checks itself** (read in FoxLeague `develop` at `6f78e4cc8`, `player_nft.rs` `fusion_mint`): the three
+cards sent are the signed ones, in order; their signed rarity and position are the stored ones; the stats are at most
+the cap; the match gate, both cooldowns, the cost, the floors, the expiry and the signature. It computes the new card
+itself. It does **not** compare the 7 signed stats of an input with anything: it takes them on FoxLeague's signature, so
+lower ones mint a card at the floors. Name, country, shirt and picture of the new card are also FoxLeague's word, left
+out of the preview on purpose.
+
+**The signed bytes** (`fusion_mint.rs` `encode`; the contract's nested encoding, integers big-endian). An input: name
+length (4 bytes), name, position, rarity, shirt, level (2), XP (4), the 7 stats (speed, accuracy, defense, power, control,
+vision, stamina), condition, matches (4), goals (4), assists (4), country. The new card: name length (4), name, country,
+shirt, picture length (4), picture, average floor, per-stat floor.
+
 **Confirm:** `POST /api/fusion/confirm {tx_hash, burned_nonces}` as for the old fusion; the indexer learns
 `fusionMint` on its own.
 
@@ -1783,8 +1823,10 @@ transfers and as signed inputs, `fusionMint`, the position asked, an expiry 2 to
 signature, gas inside 24.3M to 48.6M. The card the answer says it mints (`preview`) must be the one planned too
 (`fusionPreviewCheck`, SEC-21): the next rarity, the position chosen and each stat at least what the formula above gives
 from the live stats in the snapshot, before any floor; a better card is signed, an answer without a readable preview is
-not. The signed new card and the inputs' signed attributes are not compared: their encoding is not documented. Its own
-card checks stay (the gate on the live count, no listing, no transfer
+not. The signed bytes must match it (`fusionSignedCheck`, SEC-21): each input's signed stats at least the card's live
+ones (at most the cap) and never above the cap of the inputs' rarity, which the contract refuses (R134B-2). The
+preview must be exactly the card the formula gives from the signed stats and the signed floors.
+Bytes that cannot be read are not signed. Its own card checks stay (the gate on the live count, no listing, no transfer
 lock, no fusion cooldown, no injury or ban, outside the 18, 18 cards left); the sync check, can-fuse and the pool are
 not asked from the switch. The prepare is a write on FoxLeague, so the agent asks it only once every check of its own
 has passed: the cards, the fee within Max shop payment and the FOXSY for it, the caps and the EGLD for gas, these two
@@ -2114,10 +2156,10 @@ audit of 2026-10-23. Paths are FoxLeague's at `origin/main`.
   Legendary included (for the listing gate; `frontend/src/components/CardMatchWaiver.tsx`, quote route
   `players.rs:1168-1170`, contract `pay_fusion_match_waiver` refuses only a 0 price).
 - **Shop.** New confirm answers: "This payment is being refunded: the money has not been returned yet. It cannot be
-  used for a purchase; if it does not arrive, contact support." (`shop.rs:1530`; the agent treats it as final and does
-  not credit it, the conservative side), "Only a registered FoxLeague wallet can buy a Common pack ...", "Could not
-  check your registration right now." (`tx_pending`), the pack "budget window" texts; the refundable record is
-  consumed after delivery and a refund the contract refuses is handed to an operator (#503).
+  used for a purchase; if it does not arrive, contact support." (`shop.rs:1530`; the agent treats it as final and
+  credits it only once the contract marks the payment refunded, 12.1), "Only a registered FoxLeague wallet can buy a
+  Common pack ...", "Could not check your registration right now." (`tx_pending`), the pack "budget window" texts; the
+  refundable record is consumed after delivery and a refund the contract refuses is handed to an operator (#503).
 - **Sign-in budget.** `POST /api/auth/verify` answers 429 "Too many failed sign-in attempts" after 10 failed or
   replayed signatures per client or wallet in 60 s (5-minute lock); a fresh valid signature still passes.
 - **Tournaments contract (on mainnet since 2026-10-24).** The upgrades of 2026-10-16/17/22/23 add invitation tournaments,

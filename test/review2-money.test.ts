@@ -9,6 +9,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Config } from '../src/config.ts'
 import { ADDR, STRANGER, dryWallet, encodeAuction, liveWallet, setup, snapshot, withLive, withFixture } from './fixtures.ts'
+
+// The players contract marks the shopPay hash refunded (getShopPaymentSettled answers 2): since SEC-16 the proof a
+// refund needs before the payment stops counting. FoxLeague's automatic refund writes it (refundFromTreasury with the hash).
+const REFUNDED_ON_CHAIN = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? ['Ag=='] : [])
 import { ApiRefusal } from '../src/foxleague/api.ts'
 import { retryPendingPayments } from '../src/executor/pending.ts'
 import { creditRefunds } from '../src/executor/refunds.ts'
@@ -48,7 +52,7 @@ test('R2A-1 a shop payment FoxLeague refunded is confirmed once at the next rout
     // (docs 12.1: 30 min) and answers so to any confirm of the hash.
     answer = () => { throw new ApiRefusal('This payment was already refunded and cannot be used for a purchase.') }
     const told: string[] = []
-    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, notify: t => void told.push(t), alert: t => void told.push(`ALERT ${t}`) }, 0, liveWallet, Date.now() + DEFAULT_SETTINGS.tickMinutes * 60_000)
+    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, chain: { query: REFUNDED_ON_CHAIN } as never, notify: t => void told.push(t), alert: t => void told.push(`ALERT ${t}`) }, 0, liveWallet, Date.now() + DEFAULT_SETTINGS.tickMinutes * 60_000)
     assert.equal(asked, 2, `the next tick must confirm the hash once before giving it up (FoxLeague's answer is final at any age); told: ${told.join(' | ')}`)
     assert.ok(live() < 0.01, `FoxLeague refunded the 2,500 FOXSY: they must stop counting (A9), got $${live().toFixed(2)}`)
     assert.equal(m.store.pending(0).length, 0)

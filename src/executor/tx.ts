@@ -254,8 +254,8 @@ const notPlanned = (why: string): never => {
  * The card a prepared fusion says it mints (`preview`) against the fusion planned (SEC-21): the next rarity, the position
  * of the input chosen and each stat at least what FoxLeague's formula gives from the inputs' live stats in the snapshot,
  * (a + b + c) x new cap / (3 x old cap) rounded down (docs/ECONOMY-AND-RULES.md 10). Only a lower bound: a stat may have
- * grown since the snapshot and the floors of the new rarity, the contract's own setting, only raise it. The signed new
- * card and inputs themselves are not compared: FoxLeague does not document their encoding. Anything less throws.
+ * grown since the snapshot and the floors of the new rarity, the contract's own setting, only raise it. Anything less
+ * throws. What is signed is held to this preview by fusionSignedCheck.
  */
 export function fusionPreviewCheck(preview: FusionPrepared['preview'], inputs: { rarity: string; position: string; live: Record<string, number> }[], positionChoice: number): void {
   const rarities = Object.keys(RARITY_CAP) as Rarity[]
@@ -269,6 +269,54 @@ export function fusionPreviewCheck(preview: FusionPrepared['preview'], inputs: {
     if (!Number.isFinite(least)) notPlanned(`the ${stat} of the three cards could not be read`)
     const served = preview.stats.filter(x => x?.stat === stat)
     if (served.length !== 1 || !Number.isInteger(served[0]!.value) || served[0]!.value < least) notPlanned(`its new card's ${stat} is not at least the ${least} the three cards give`)
+  }
+}
+
+/** The 7 stats (STATS order) of a signed card: name length (u32), name, then 30 bytes with the stats from the 10th on; null when it is not that. */
+function signedStats(hex: string): number[] | null {
+  const b = Buffer.from(hex, 'hex')
+  const body = b.length < 4 ? -1 : 4 + b.readUInt32BE(0)
+  return b.length === body + 30 ? [...b.subarray(body + 9, body + 16)] : null
+}
+
+/** The average and the per-stat floor of a signed new card, its last two bytes: name, country, shirt, picture, floors; null when it is not that. */
+function signedFloors(hex: string): [number, number] | null {
+  const b = Buffer.from(hex, 'hex')
+  const picture = b.length < 4 ? Number.NaN : 4 + b.readUInt32BE(0) + 2
+  if (!(picture + 4 <= b.length)) return null
+  return b.length === picture + 4 + b.readUInt32BE(picture) + 2 ? [b.at(-2)!, b.at(-1)!] : null
+}
+
+/**
+ * The bytes a prepared fusion has the agent sign (a fusionMint fusionMintTx accepted) against the cards and the preview
+ * (SEC-21). The players contract makes the new card from the 7 stats FoxLeague signed for each input and compares them
+ * with nothing, so each must be at least the card's live stat in the snapshot (at most the cap) and never above the cap
+ * (R134B-2). The preview must be what
+ * the contract's own rule (player_nft.rs fusion_mint_stats) gives from these stats and floors. The cards, position,
+ * rarity, floors, cost and expiry the contract checks itself. Anything else, or bytes that cannot be read, throws.
+ */
+export function fusionSignedCheck(prep: FusionPrepared, inputs: { rarity: string; live: Record<string, number> }[]): void {
+  const parts = prep.sc_call_data.split('@')
+  const floors = signedFloors(parts[19]!)
+  const cards = [21, 23, 25].map(i => signedStats(parts[i]!))
+  if (!floors || cards.includes(null)) return notPlanned('its signed cards are not readable')
+  const rarities = Object.keys(RARITY_CAP) as Rarity[]
+  const from = inputs[0]!.rarity as Rarity
+  const cap = RARITY_CAP[rarities[rarities.indexOf(from) + 1]!]
+  for (const [i, card] of inputs.entries()) {
+    for (const [k, stat] of STATS.entries()) {
+      if (!(cards[i]![k]! >= Math.min(card.live[stat] ?? Number.NaN, RARITY_CAP[from]))) notPlanned(`it signs input ${i + 1} with a ${stat} of ${cards[i]![k]}, the card has ${card.live[stat]}`)
+      // Never above the cap of the inputs' rarity: the players contract refuses such an input and the gas is lost (R134B-2).
+      if (cards[i]![k]! > RARITY_CAP[from]) notPlanned(`it signs input ${i + 1} with a ${stat} of ${cards[i]![k]}, above the ${from} cap of ${RARITY_CAP[from]}`)
+    }
+  }
+  const [average, minimum] = floors
+  const raw = STATS.map((_, k) => Math.floor((cards.reduce((sum, c) => sum + c![k]!, 0) * cap) / (3 * RARITY_CAP[from])))
+  const lift = average > 0 ? Math.max(0, Math.ceil((7 * average - raw.reduce((a, b) => a + b, 0)) / 7)) : 0
+  for (const [k, stat] of STATS.entries()) {
+    const minted = Math.min(Math.max(raw[k]! + lift, minimum), cap)
+    const shown = prep.preview?.stats.find(x => x?.stat === stat)?.value
+    if (shown !== minted) notPlanned(`its signed cards give a new card with ${stat} ${minted}, its preview says ${shown}`)
   }
 }
 

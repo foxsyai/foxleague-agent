@@ -18,6 +18,10 @@ import { playerView } from '../src/snapshot/snapshot.ts'
 import { SYSTEM_PROMPT } from '../src/strategist/prompt.ts'
 import { OTHER, TEST_SETTINGS, card, encodeAuction, liveWallet, setup, snapshot, tournament, withLive } from './fixtures.ts'
 
+// The players contract marks the shopPay hash refunded (getShopPaymentSettled answers 2): since SEC-16 the proof a
+// refund needs before the payment stops counting. FoxLeague's automatic refund writes it (refundFromTreasury with the hash).
+const REFUNDED_ON_CHAIN = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? ['Ag=='] : [])
+
 const ctx = (more: Partial<RulesContext> = {}): RulesContext => ({ settings: { ...TEST_SETTINGS }, now: new Date(), ...more })
 const why = (a: unknown, more: Partial<RulesContext> = {}, s = snapshot()) => {
   const v = checkAction(a as never, s, ctx(more))
@@ -316,7 +320,7 @@ test('R58A-2: a tournament the agent creates is judged at its start, and a final
     assert.equal(r!.status, 'unconfirmed', r!.summary)
     assert.ok(live() > 1.3, 'the 600 FOXSY are booked')
     answer = () => { throw new ApiRefusal('This player is not injured. Your payment is being refunded automatically.') }
-    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, notify: () => undefined }, 0, liveWallet)
+    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, chain: { query: REFUNDED_ON_CHAIN } as never, notify: () => undefined }, 0, liveWallet)
     assert.equal(m.store.pending(0).length, 0)
     assert.ok(live() < 0.01, `refunded by FoxLeague: it must stop counting, got $${live().toFixed(2)}`)
   })

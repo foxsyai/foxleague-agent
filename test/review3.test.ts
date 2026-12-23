@@ -8,6 +8,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Config } from '../src/config.ts'
 import { liveWallet, setup, snapshot, withLive, withFixture } from './fixtures.ts'
+
+// The players contract marks the shopPay hash refunded (getShopPaymentSettled answers 2): since SEC-16 the proof a
+// refund needs before the payment stops counting. FoxLeague's automatic refund writes it (refundFromTreasury with the hash).
+const REFUNDED_ON_CHAIN = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? ['Ag=='] : [])
 import { ApiRefusal } from '../src/foxleague/api.ts'
 import { retryPendingPayments } from '../src/executor/pending.ts'
 import type { Store } from '../src/store/db.ts'
@@ -35,7 +39,7 @@ test('R3-1 a booster payment FoxLeague refunded (nothing delivered, the FOXSY ba
     assert.equal(first!.status, 'unconfirmed', first!.summary)
     // The grace passed: FoxLeague's sweep refunded the 2,000 FOXSY and says so to the next confirm (12.1).
     answer = () => { throw new ApiRefusal('This payment was already refunded and cannot be used for a purchase.') }
-    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, notify: () => undefined }, 0, liveWallet, Date.now() + 35 * 60_000)
+    await retryPendingPayments({ store: m.store, fox: m.exec['d'].fox, chain: { query: REFUNDED_ON_CHAIN } as never, notify: () => undefined }, 0, liveWallet, Date.now() + 35 * 60_000)
     assert.equal(m.store.pending(0).length, 0, 'resolved')
     assert.ok(live() < 0.01, `the refund was credited: $${live().toFixed(2)} counted`)
     // An hour later: no booster runs (FoxLeague delivered none and its status says so), the FOXSY is back.

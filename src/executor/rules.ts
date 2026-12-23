@@ -13,7 +13,7 @@ import { RARITY_LEVEL, type Auction } from '../chain/players.ts'
 import type { AgentSettings } from '../store/settings.ts'
 import { wholeToAtomic } from '../util/encoding.ts'
 import { fusionMode, leaveLockLive, levelsLive, organizerFeesLive, paidBronzeEarns, shopDiscountLive, shopDiscountOff } from '../foxleague/levels.ts'
-import { fusionMintTx, fusionPreviewCheck } from './tx.ts'
+import { fusionMintTx, fusionPreviewCheck, fusionSignedCheck } from './tx.ts'
 import { WORN_BEFORE, createJudge, firstJudgedStart, startCalendarVerdict } from '../snapshot/calendar.ts'
 import { STATS } from '../foxleague/types.ts'
 import type { SpendCategory } from '../store/db.ts'
@@ -1271,9 +1271,9 @@ function canFuseReason(c: CanFuse): string {
 /**
  * The fusion that mints its result, from FoxLeague's switch on (the agent's own card checks passed before): FoxLeague's
  * prepare checked the cards on chain, the wallet spacing, the injuries and the bans before it signed the new card. The agent
- * signs its answer only when it is exactly the fusion planned (fusionMintTx) and pays exactly the fee of the rarity,
- * within the max shop payment (the FOXSY in the wallet is checked by the caller). An unanswered prepare is no "yes";
- * FoxLeague's refusal is its word. Not asked yet (FUSION_UNASKED), the fusion is allowed `unprepared`, with nothing to
+ * signs its answer only when it is exactly the fusion planned (fusionMintTx, fusionPreviewCheck, fusionSignedCheck) and
+ * pays exactly the fee of the rarity, within the max shop payment (the FOXSY in the wallet is checked by the caller). An
+ * unanswered prepare is no "yes"; FoxLeague's refusal is its word. Not asked yet (FUSION_UNASKED), the fusion is allowed `unprepared`, with nothing to
  * sign: the executor asks the prepare only then and checks again with its answer.
  */
 function mintFusion(a: Extract<Action, { type: 'fuse' }>, s: AgentSnapshot, ctx: RulesContext, inputs: PlayerView[]): Verdict {
@@ -1290,6 +1290,7 @@ function mintFusion(a: Extract<Action, { type: 'fuse' }>, s: AgentSnapshot, ctx:
   try {
     fusionMintTx(s.agent.address, p, { feeAtomic: wholeToAtomic(fee), nonces: a.player_nonces, positionChoice: a.position_of, now: ctx.now })
     fusionPreviewCheck(p.preview, inputs, a.position_of)
+    fusionSignedCheck(p, inputs)
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err))
   }
@@ -1880,6 +1881,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       // The deposit part of that payment (not the private fee), which the create's row keeps as what is at stake when
       // the tournament does not fill (R140A-1); 0 when nothing is owed; left out when FoxLeague's quote cannot be read.
       let organizerDepositFoxsy: number | undefined = 0
+      // The private fee this create owes, which FoxLeague can keep when it gives the deposit back (R134A-1b). Also with a
+      // payment held from before: its row then remembers that it went with this create (R148A-1). Left out when the quote's
+      // cannot be read.
+      let organizerPrivateFeeFoxsy: number | undefined
       const organizerNotes: string[] = held && 'note' in held ? [held.note] : []
       if (organizerFeesLive(cfg, ctx.now)) {
         const q = ctx.organizerQuote
@@ -1891,13 +1896,14 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
           if (held && held.total !== q.total_foxsy) return refuse(`an organizer payment of ${held.total} FOXSY waits to be used or returned (this tournament owes ${q.total_foxsy}): not paying a second one; a tournament that owes ${held.total} can use it`)
           if (held) organizerHash = held.hash
           else organizerFoxsy = q.total_foxsy
+          if (Number.isSafeInteger(q.private_fee_foxsy) && q.private_fee_foxsy >= 0) organizerPrivateFeeFoxsy = q.private_fee_foxsy
           organizerDepositFoxsy = Number.isSafeInteger(q.deposit_foxsy) && q.deposit_foxsy >= 0 ? q.deposit_foxsy : undefined
           organizerNotes.push(`organizer payment ${q.total_foxsy} FOXSY (deposit ${q.deposit_foxsy}${q.private_fee_foxsy > 0 ? `, private fee ${q.private_fee_foxsy}` : ''}, ${q.games} games): the deposit is kept if too few teams join by the deadline`)
           if (q.no_free_cancel) organizerNotes.push('this time slot has no free cancel')
         }
       }
       const total = a.entry_fee_foxsy + organizerFoxsy
-      return needFoxsy(total, allow(total, { fee: a.entry_fee_foxsy, organizerFoxsy, startsAt: startIso, ...(organizerDepositFoxsy !== undefined ? { organizerDepositFoxsy } : {}), ...(organizerHash ? { organizerHash } : {}), ...(a.invite_user_ids?.length ? { invites } : {}) }, 'play', organizerNotes))
+      return needFoxsy(total, allow(total, { fee: a.entry_fee_foxsy, organizerFoxsy, startsAt: startIso, ...(organizerDepositFoxsy !== undefined ? { organizerDepositFoxsy } : {}), ...(organizerPrivateFeeFoxsy !== undefined ? { organizerPrivateFeeFoxsy } : {}), ...(organizerHash ? { organizerHash } : {}), ...(a.invite_user_ids?.length ? { invites } : {}) }, 'play', organizerNotes))
     }
 
     case 'create_challenge': {

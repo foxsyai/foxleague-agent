@@ -3384,6 +3384,42 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Review of the three partial fixes (2026-12-23)
+
+A read-only review of PR #134 (SEC-16, SEC-21 and SEC-44, "Three partial fixes closed" above, by Viorel) with `main` of
+23 Dec merged into it (afe529b), by Claude Fable 5.2 at high effort, one area each: the money and the chain (A), the
+fusion (B), sign-in and the server (C), the tests (T). Fixes by Claude Opus 5.5 at extra-high effort. Each finding has a
+test of its name in `test/fix-1223/` that fails on 58ba554 and passes now. R134B-1 is the exception: its code is right,
+so its tests fail on each of the three changes the reviewer named, applied one at a time in a scratch copy of the tree.
+The organizer case of R134A-1, which the reviewer did not run, failed too and is R134A-1b. One older fixture changed and
+no assertion: R41-1 (`test/competition-levels.test.ts`) gives its organizer row the private fee every row keeps now.
+R148A-1 came from the agent review of PR #148 (this branch at eaf3edf); its test fails there and passes now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| R134A-1 | low | A condition recovery FoxLeague applied in part whose confirm retry heard "already refunded" with the mark `02` was credited whole, at once or at a later tick, so the part delivered left the caps. The mark says no amount: the part not applied comes back under it | `refundedWhole()` holds one rule for the retry, the give-up branch and the refund checks. A condition recovery is closed on FoxLeague's final answer without a watch and keeps counting until its game day and calendar month are over |
+| R134A-1b | low | The same for an organizer payment with a private fee: FoxLeague can give the deposit back without the fee under `02`. A create refused with "already refunded" credited the whole payment | The payment's pending row keeps the quote's private fee (`private_fee`). An organizer payment is credited on the mark only when that fee is 0; one with a fee or a row without it (kept before this change) keeps counting |
+| R134A-2 | low (words) | The owner was told that a payment "keeps counting ... until the players contract shows the refund" also when the agent no longer looked: the mark `01` and `02` with nothing of the payment still counting | `creditShopRefund` answers credited, watching or closed. The retry's notice and the create's summary are worded from it; only a watched payment is said to wait for the refund |
+| R134B-1 | low (tests) | Three parts of `fusionSignedCheck` were pinned by no test: the new card's floors read the other way round, the average floor's lift rounded down and an unread live stat taken as 0 each kept the 9 SEC-21 tests green | Three tests, each failing on one of these changes. The code is unchanged |
+| R134B-2 | info | Signed stats above the cap of the inputs' rarity passed the agent (Commons at 20 signed with 255 and a preview of 55). The contract refuses them, so only the gas was lost | `fusionSignedCheck` refuses a signed stat above `RARITY_CAP` of the inputs' rarity |
+| R134C-1 | low | Every failure to read the proof file was told as "holds no proof ... run deploy/bootstrap.sh if the file is missing". An install made by `install.sh` behind the owner's own nginx cannot read the file `bootstrap.sh` makes (`root:foxleague-agent` 640). `bootstrap.sh` also adds a system user, a copy of Node.js and a unit that install never uses | The message tells a missing file, one the agent's user cannot read and one with no value apart. It names a file of its own for an install `bootstrap.sh` did not set up: owned by the agent's user, mode 600, named in `WEB_UI_PROXY_FILE`. `X-Real-IP` is still never believed without the proof. `docs/SERVER.md`, the troubleshooting row, the site's server page and `.env.example` say the same |
+| R134T-1 | low (tests) | SEC-16's service test, `proxy-proof.ts` and SEC-44's bootstrap test left `foxagent-sec16-*`, `fox-proof-*` and `fox-bootstrap-*` folders in the temp folder | They remove what they make (`t.after` and `noProxy`), on success and on failure. The shared `tmp()` helpers are unchanged. R134T-1 runs those files with a temp folder of their own and finds it empty |
+| R148A-1 | low | R134A-1b judged a held organizer payment by the private fee of the create that paid it. A held payment goes with any create that owes the same total, whatever its split: a public create's 150 (no fee) could go with a private create owing 75 of deposit and 75 of fee. "Already refunded" under `02`, heard by that create or a later one, then credited all 150 | The rules give the private fee the create owes also with a held payment. Before such a create is asked, the payment's row records it (payload only, its time and state kept): a fee above 0 or one not read makes the row never whole again |
+
+Stays open (the reviewers' items no test proved):
+- **`bootstrap.sh` keeps any proof file that is not empty**, also one cut short to a value under 32 characters. The agent
+  then says that the file holds no proof; deleting it and running `bootstrap.sh` again makes a new one.
+- **`PrivateUsers=true`** in the real unit was not tried with the proof file: that the service user still reads a file
+  of root's group under it.
+- **The port while the agent is down.** A program that takes 127.0.0.1:8870 while the agent is stopped receives nginx's
+  proof with every request sent to it. SEC-43 sees a taken port when the agent starts, not a proof already given away;
+  a new proof (`docs/SERVER.md`) is the remedy.
+- **`X-Real-IP` is not checked with `isIP`.** nginx sets it from `$remote_addr`; with the proof any value counts as the
+  client's address.
+- **nginx refuses to start when `/etc/foxleague-agent` is removed**, because the template includes the proof file.
+- **FoxLeague lowering a live stat** (an injury, a rule change) refuses the fusion until the next snapshot reads the new
+  value, since each signed stat must be at least the snapshot's.
+
 ## Manual sync to FoxLeague of 23 December: a tie on air shows LIVE (2026-12-23)
 
 FoxLeague's `origin/main` 924c1c1d1 (its promote #949, merged at 09:28 UTC on 23 Dec) carries its manual at
@@ -3982,6 +4018,38 @@ Stays open:
   the job's token reads the issue events and that a change of base shows in them.
 - **AGENTS.md rule 6** names only the snapshot frame; it should read "a data frame of the request (the snapshot, the
   recent activity or the previous plan)". Left to the maintainer, because a change there fails the review on purpose.
+
+### Three partial fixes closed (2026-12-21)
+
+The audit left SEC-16, SEC-21 and SEC-44 partial because the proof needed was not documented in this repository. The
+FoxLeague contract and backend provide it. Fixes by Claude Opus 5.5; review and the advice on the old tests by Claude
+Fable 5.2 at high effort. Each new test of a defect fails on 1.1.2 (19 of them); the two controls pass on both, and the
+one that needs Linux (a new address of 127.0.0.0/8 each time) was run on the new code only.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SEC-16 | low | A shop payment (shop products, ranked tickets, organizer fees) left the caps on FoxLeague's word that it was refunded | It stops counting once the players contract marks its shopPay hash refunded (`getShopPaymentSettled` = 2), which FoxLeague's automatic refund writes (`refundFromTreasury` with the hash). Unread or open keeps counting and is asked again at every tick for up to 31 days; a used mark ends the watch |
+| SEC-21 | low (hardening) | A fusionMint signed bytes nobody compared: the contract makes the new card from the 7 stats FoxLeague signed for each input and checks them against nothing | Before it signs, the agent reads the signed inputs and new card (layout of `fusion_mint_message`): each signed stat must be at least the card's live one, and the preview must be exactly what `fusion_mint_stats` makes of the signed stats and floors |
+| SEC-44 | low | With `WEB_UI_TRUST_PROXY=1` any local program could write `X-Real-IP` and guess passwords without a lock | `deploy/bootstrap.sh` writes `/etc/foxleague-agent/nginx-proxy.conf` (root:foxleague-agent 640), one line with a random header; the nginx template includes it in each location. `X-Real-IP` is believed only with that header (compared in constant time). Without it every local request is one address. A server whose nginx has no proof yet says so in the log and on Telegram, once |
+
+The rule of nine older tests changed with SEC-16 (they credited a refund on FoxLeague's word) and of ATTACK-1b with
+SEC-44 (it believed `X-Real-IP` without the proof). Their fixtures now give the chain's mark or nginx's proof; no
+assertion changed, in separate commits that name the old rule. The fusion fixture (`mint-fixture.ts`) paired signed
+stats of 12 to 18 with cards at 20 and a preview of 36, which an honest FoxLeague cannot serve; its signed stats are 20.
+
+What an owner behind nginx does after this update, as root: run `deploy/bootstrap.sh` (it writes the file once), add
+`include /etc/foxleague-agent/nginx-proxy.conf;` to each location of the nginx file that has `proxy_pass`, reload nginx,
+restart the agent. Until then all visitors share one count: a stranger's wrong passwords hold back every browser that
+has not signed in since the update.
+
+Stays open:
+- **Shop refunds (SEC-16).** The refund mark names the payment, not the amount or the recipient (`refundFromTreasury`
+  takes both apart from the hash). The trust moves from FoxLeague's API text to its game-server key. A refund an operator
+  sends by hand without the hash is not seen: that payment counts until it is older than a month.
+- **The fusion preview (SEC-21).** The source of the preview's numbers in FoxLeague was not traced; the agent requires
+  them to equal the contract's result, so a wrong preview only refuses the fusion.
+- **The dashboard's port (SEC-43)** as before.
+- **`X-Real-IP` (SEC-44)** on a server that has not set the proof up, as above.
 
 ## Review of the security fixes (2026-12-20)
 

@@ -7,18 +7,19 @@ import { request } from 'node:http'
 import { test } from 'node:test'
 import { BoundedQueue, LoginThrottle } from '../../src/web/auth.ts'
 import { webService } from '../audit-1116/web-helpers.ts'
+import { behindNginx, noProxy, viaNginx } from './proxy-proof.ts'
 
 /** An address in the n-th /64 of the attacker's /48. */
 const attacker = (n: number) => `2001:db8:aa:${n.toString(16)}::1`
 const OWNER = '2001:db8:1:2::1'
 
 test('SEC-41: the owner signs in while one /48 floods the sign-in page from a new /64 each time', async () => {
-  process.env.WEB_UI_TRUST_PROXY = '1' // a server install: nginx passes the visitor's address in X-Real-IP
+  behindNginx() // a server install: nginx passes the visitor's address in X-Real-IP
   const { port, password, close } = await webService()
   // fetch holds back many connections to one host; every request here has its own.
   const signIn = (ip: string, pw: string) => new Promise<number>((resolve, reject) => {
     const body = `username=admin&password=${pw}`
-    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/login', agent: false, headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': String(body.length), 'x-real-ip': ip } }, res => {
+    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/login', agent: false, headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': String(body.length), ...viaNginx, 'x-real-ip': ip } }, res => {
       res.resume()
       res.on('end', () => resolve(res.statusCode!))
     })
@@ -41,7 +42,7 @@ test('SEC-41: the owner signs in while one /48 floods the sign-in page from a ne
     const checked = answers.filter(s => s === 401).length
     assert.ok(checked <= 20, `${checked} of ${answers.length} guesses from one /48 were checked; at most 20 may be before its first pause`)
   } finally {
-    delete process.env.WEB_UI_TRUST_PROXY
+    noProxy()
     close()
   }
 })

@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +15,7 @@ import type { Config } from '../../src/config.ts'
 import { Service } from '../../src/service.ts'
 import { LoginThrottle, hashPassword } from '../../src/web/auth.ts'
 import { startWeb } from '../../src/web/server.ts'
+import { PROOF } from '../audit-1220/proxy-proof.ts'
 
 const TEST_WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
 
@@ -67,17 +68,23 @@ async function proxiedDashboard() {
   ;(svc as unknown as { schedule: unknown }).schedule = () => undefined
   // The server install: nginx on the same machine passes the visitor's address in X-Real-IP (docs/SERVER.md).
   process.env.WEB_UI_TRUST_PROXY = '1'
+  // Since SEC-44 nginx proves that a request came through it, with the header of the file deploy/bootstrap.sh makes.
+  const proofDir = mkdtempSync(join(tmpdir(), 'foxagent-a1-proof-'))
+  process.env.WEB_UI_PROXY_FILE = join(proofDir, 'nginx-proxy.conf')
+  writeFileSync(process.env.WEB_UI_PROXY_FILE, `proxy_set_header X-Foxagent-Proxy "${PROOF}";\n`)
   const creds = { username: 'admin', passwordHash: hashPassword('correct-horse-battery'), secretKey: 'k'.repeat(64) }
   const server = startWeb(svc, creds, 0)
   if (!server.listening) await once(server, 'listening')
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const guess = (ip: string, password: string) => fetch(`${url}/login`, {
     method: 'POST', redirect: 'manual',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, 'x-real-ip': ip },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, 'x-real-ip': ip, 'x-foxagent-proxy': PROOF },
     body: `username=admin&password=${password}`,
   })
   const close = () => {
     delete process.env.WEB_UI_TRUST_PROXY
+    delete process.env.WEB_UI_PROXY_FILE
+    rmSync(proofDir, { recursive: true, force: true })
     server.closeAllConnections()
     server.close()
     rmSync(dir, { recursive: true, force: true })

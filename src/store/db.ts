@@ -745,8 +745,9 @@ export class Store {
     this.db.prepare('INSERT OR REPLACE INTO pending_tx (hash, agent_idx, kind, payload, sent_at, state) VALUES (?, ?, ?, ?, ?, ?)').run(hash, agentIndex, kind, JSON.stringify(payload), new Date().toISOString(), 'pending')
   }
 
-  pending(agentIndex: number): { hash: string; kind: string; payload: unknown; sentAt: string }[] {
-    return (this.db.prepare("SELECT * FROM pending_tx WHERE agent_idx = ? AND state = 'pending' ORDER BY sent_at").all(agentIndex) as Record<string, unknown>[]).map(r => ({
+  /** The payments still to confirm, or (`refund_due`) those on their way back whose refund the chain has not shown yet (SEC-16). */
+  pending(agentIndex: number, state: 'pending' | 'refund_due' = 'pending'): { hash: string; kind: string; payload: unknown; sentAt: string }[] {
+    return (this.db.prepare('SELECT * FROM pending_tx WHERE agent_idx = ? AND state = ? ORDER BY sent_at').all(agentIndex, state) as Record<string, unknown>[]).map(r => ({
       hash: String(r.hash),
       kind: String(r.kind),
       payload: JSON.parse(String(r.payload)),
@@ -759,7 +760,12 @@ export class Store {
     return (this.db.prepare("SELECT DISTINCT agent_idx FROM pending_tx WHERE state = 'pending' ORDER BY agent_idx").all() as { agent_idx: number }[]).map(r => Number(r.agent_idx))
   }
 
-  resolvePending(hash: string, state: 'done' | 'failed' | 'abandoned'): void {
+  /** A pending row's payload replaced, its time and state kept (R148A-1: what a held organizer payment went with). */
+  setPendingPayload(hash: string, payload: unknown): void {
+    this.db.prepare('UPDATE pending_tx SET payload = ? WHERE hash = ?').run(JSON.stringify(payload), hash)
+  }
+
+  resolvePending(hash: string, state: 'done' | 'failed' | 'abandoned' | 'refund_due'): void {
     this.db.prepare('UPDATE pending_tx SET state = ? WHERE hash = ?').run(state, hash)
   }
 }

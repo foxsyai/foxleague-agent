@@ -19,7 +19,17 @@ In short:
 4. Start it: `systemctl enable --now foxleague-agent`.
 5. Optional: the dashboard on your own domain behind nginx with TLS, from the template
    `deploy/nginx-foxleague-agent.conf`. Set up from an older template, raise its `proxy_read_timeout` to `1080s`:
-   Talk to the manager can take up to 17 minutes at the highest effort.
+   Talk to the manager can take up to 17 minutes at the highest effort. Add the line
+   `include /etc/foxleague-agent/nginx-proxy.conf;` to its locations too, by which the dashboard knows a request came
+   through nginx; the full guide has the steps. Until then all visitors share one count of wrong passwords, except that
+   a browser that signed in here keeps a count of its own for up to a year, until the password changes or the agent ends
+   every session.
+
+An install made by `install.sh` behind nginx of your own (with `WEB_UI_TRUST_PROXY=1`) takes a proof file of its own
+instead of the one `bootstrap.sh` makes, which its user cannot read: one line
+`proxy_set_header X-Foxagent-Proxy "<a random value>";` in a file owned by the user the agent runs as, mode 600, named
+in `WEB_UI_PROXY_FILE` in `.env` and included in each nginx location that has `proxy_pass`. The full guide has the
+commands.
 
 A server set up this way does not update itself. The dashboard and Telegram still tell you when a new version is
 out; ship it from your computer with `./deploy/deploy.sh`, as in step 2 ([Update](/help/update/)).

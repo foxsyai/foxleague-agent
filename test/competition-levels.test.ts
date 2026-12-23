@@ -33,6 +33,10 @@ import { dryWallet, liveWallet, setup as baseSetup, snapshot, tournament, withLi
  */
 const setup = (over: Parameters<typeof baseSetup>[0] = {}) => baseSetup({ ...over, fox: { bestXiOvr: async () => ({ best_xi_ovr: 20 }), ...over.fox } })
 
+// The players contract marks the shopPay hash refunded (getShopPaymentSettled answers 2): since SEC-16 the proof a
+// refund needs before the payment stops counting. FoxLeague's automatic refund writes it (refundFromTreasury with the hash).
+const REFUNDED_ON_CHAIN = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? ['Ag=='] : [])
+
 const LIVE_LEVELS = {
   live: true, live_from: '2026-11-09T14:00:00Z', ranked_ticket_price_foxsy: 25,
   xp_factor_pct: { ranked: 25, bronze: 50, silver: 75, gold: 100 }, elo_k: { ranked: 5, bronze: 9, silver: 13, gold: 17 },
@@ -522,10 +526,11 @@ test('R41-1: while a payment waits, a tournament that owes another amount pays n
 })
 
 test('R41-1: an answer that settles the hash forgets it; a refunded payment stops counting', async () => {
-  const m = setup({ fox: { organizerFeeQuote: async () => OWED, createTournament: async () => { throw new ApiRefusal('This payment was already refunded and cannot be used for a purchase.') } }, chain: { send: async () => assert.fail('nothing is paid') } })
+  const m = setup({ fox: { organizerFeeQuote: async () => OWED, createTournament: async () => { throw new ApiRefusal('This payment was already refunded and cannot be used for a purchase.') } }, chain: { send: async () => assert.fail('nothing is paid'), query: REFUNDED_ON_CHAIN } })
   const id = m.store.recordSpend({ agentIndex: 0, at: new Date(), gameDay: 'd', category: 'play', action: 'shop:organizer_fee', foxsyAtomic: wholeToAtomic(150), egldAtomic: 0n, usd: 0.4, txHash: 'hashfee', dryRun: false })
   assert.ok(id)
-  m.store.addPending('hashfee', 0, 'organizer_fee', { total: 150 })
+  // The row a payment keeps since R134A-1b: the quote's private fee with it (0: the payment is its deposit alone).
+  m.store.addPending('hashfee', 0, 'organizer_fee', { total: 150, private_fee: 0 })
   await withLive(m.store, async () => {
     const [r] = await m.exec.run(m.agent(), liveWallet, liveSnapshot(), [{ action: SILVER_CUP, reason: '' }])
     assert.equal(r!.status, 'error', r!.summary)

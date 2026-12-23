@@ -22,6 +22,16 @@ install -d -o root -g foxleague-agent -m 750 /etc/foxleague-agent
 if [ ! -f /etc/foxleague-agent/env ]; then
   install -o foxleague-agent -g foxleague-agent -m 600 /dev/null /etc/foxleague-agent/env
 fi
+# What nginx shows the dashboard to prove that a request came through it (SEC-44): one nginx line with a random value, which
+# nginx includes (as root) and the agent reads. Written by the shell itself, so the value is never an argument of a command.
+# One that is there stays.
+PROXY=/etc/foxleague-agent/nginx-proxy.conf
+if [ ! -s "$PROXY" ]; then
+  proof=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  [ "${#proof}" = 64 ] || { echo "No random value could be read for $PROXY." >&2; exit 1; }
+  install -o root -g foxleague-agent -m 640 /dev/null "$PROXY"
+  printf 'proxy_set_header X-Foxagent-Proxy "%s";\n' "$proof" > "$PROXY"
+fi
 
 # Until SEC-59 the service user could put another folder in its place: one that is not all root's is never started here.
 if [ ! -d "$BASE/node" ] || [ -L "$BASE/node" ] || [ -n "$(find "$BASE/node" ! -user root -print -quit 2>&1)" ] ||
