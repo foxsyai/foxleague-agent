@@ -3384,6 +3384,40 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## vite 7.3.8 in the site's lockfile (2026-12-23)
+
+GHSA-p4f5-76q4-ffq7 (critical, CVE-2026-140097), published 2026-12-16, holds vite 4.0.0 to 6.4.5, 7.0.0 to 7.3.7 and on
+the 8 line 8.0.0 to 8.1.6, 8.2.0 to 8.2.4 and 8.3.0 to 8.3.6. The site's lockfile (`site/package-lock.json`) named vite
+7.3.6, which astro 6.0.1 asks for (`^7.3.1`). The agent itself has no vite (the root lockfile names none) and CI's
+dependency audit reads only the root lockfile, so it stayed green; `npm audit` inside `site/` listed it as critical. The
+tests are in `test/fix-1222/DEP-4.test.ts`: DEP-4 failed on 6b52b6c ("node_modules/vite 7.3.6 is outside every range of
+GHSA-p4f5-76q4-ffq7 (7.3.8 or later on the 7 line)") and passes now; the versions, advisory and unreached controls pass
+on both.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DEP-4 | low (not reached; critical in the advisory, where it takes a dev server reachable from the network) | vite 7.3.6 holds GHSA-p4f5-76q4-ffq7 (CWE-116): vite's resolver plugin wrote the id it took from the URL, unescaped, into the code of its virtual modules `__vite-browser-external:<suffix>` and `__vite-optional-peer-dep:<suffix>`. One request to the dev server could inject an import, which the `server.fs` check then allows (a file outside the allow list is served); it could also inject code that vite evaluates on the server to read `new Worker` and `import.meta.glob` (code run on the developer's computer). It needs a dev server reachable from the network (`--host` or `server.host`). The same entry also held five advisories of 20 and 21 Oct 2026, all in the dev server and fixed in 7.3.7: GHSA-rq7h-c2jc-7f22 (medium, files outside `server.fs.allow`), GHSA-9jrq-w75r-8gcw (low, cross origin script execution through custom middleware) and three in the launch-editor it bundles (GHSA-587h-7wmj-h5pm high, GHSA-r825-w8mm-5pxw and GHSA-698v-4r3x-3vcv medium). It is not reached: the scripts of `site/package.json` run `astro dev` and `astro preview` without `--host` and `astro.config.mjs` sets no `server` and no `vite` options, so the dev server listens on localhost only; the published site is the static output of `npm run build` (`site/deploy-site.sh` copies `dist/` with rsync, `site/Dockerfile` serves `dist/` with nginx) and no server runs vite. A maintainer who started `astro dev --host` on a network others reach was exposed | The lockfile names 7.3.8, the oldest release outside the advisory on the 7 line, public since 2026-11-09 (five weeks before the advisory was published; no later 7.x exists and the newest vite, 8.4.5, is outside astro's range). `npm update vite --ignore-scripts --package-lock-only` inside `site/` moved only the vite entry (version, resolved and integrity); `site/package.json` is untouched (no override: astro's `^7.3.1` reaches 7.3.8) and `npm install --package-lock-only` leaves the lockfile byte for byte. 7.3.8 asks for the same packages as 7.3.6 (esbuild, fdir, picomatch, postcss, rollup, tinyglobby and the optional fsevents): nothing enters or leaves. It holds the fix: in `dist/node/chunks/config.js` both virtual modules, in the resolve plugin and in the dependency optimizer's esbuild plugin, write the id through `JSON.stringify`. Against 7.3.6 only that file and `package.json` differ: the escaping, the dev server's `index.html` path (its query and repeated leading slashes), safe module paths taken from the resolved id and the bundled shell-quote 1.12.0 and launch-editor 2.14.2 (were 1.8.4 and 2.14.1). It was published like 7.3.6 and 7.3.7 by GitHub Actions as the trusted publisher, with SLSA provenance from vitejs/vite tag v7.3.8 (commit dd44573c, `.github/workflows/publish.yml`, a GitHub-hosted runner). The lockfile marks no install script and the tarball's `package.json` has no `preinstall`, `install`, `postinstall` or `prepare` script; every install of the site passes `--ignore-scripts`. The tarball fetched by hand from the registry hashes (sha512) to the integrity in the lockfile, which is the registry's `dist.integrity` and the digest both attestations name. After `npm ci --ignore-scripts`, `npm ls vite` shows vite@7.3.8 under astro 6.0.1 (vitefu's copy deduped) and `npm audit signatures` verifies the registry signatures of all 366 packages and 88 attestations. The build gives the 21 pages; its pages, scripts, styles and images are byte for byte those built with 7.3.6 and only the file names of the Pagefind search index differ, as they do between two builds of the same lockfile. DEP-4 checks a version taken by `taken()` (outside every range of the advisory and inside astro's range as the lockfile records it), the registry address, a sha512 integrity, no install script for vite and the registry address and integrity of what vite depends on. The versions control holds astro's range at `^7.3.1`, refuses 7.0.0 to 7.3.7, 6.4.5, 6.4.6, 8.3.6, 8.3.7, 8.4.5, 5.4.21 and 3.2.11 and takes 7.3.8 to 7.9.12; the advisory control holds every range of the advisory and none of its first patched versions; the unreached control holds the facts above (no `--host`, no `server`, `host` or `vite` options, no override, a static build served by nginx or copied by rsync) |
+
+Stays open:
+- Nothing to deploy or publish: the built site is the same files and the next publish builds with 7.3.8. Installed
+  agents carry no vite.
+- Dependabot alerts are off on this repository, so GitHub raised no alert for the site's lockfile. Switching them on is
+  the owner's decision; this change leaves the setting as it is.
+- CI's dependency audit (`ci.yml` and the daily `audit.yml`) reads only the root lockfile, what ships to installed
+  agents; no job audits the site's lockfile. Adding one is a change to `.github/`, which the owner checks by hand.
+- `npm audit` inside `site/` still reports 18 (1 critical, 10 high, 6 moderate, 1 low), all in the build tools and none
+  in what is served (the 12 served scripts are astro's prefetch, Starlight's, Expressive Code's and Pagefind's).
+  Critical: astro 6.0.1 itself, GHSA-26w7-cxv4-gfx2 (code run through a malicious AVIF image that sharp's
+  libheif optimizes; the build optimizes only images committed here, today one PNG; the repository holds no
+  AVIF); astro's 12 others are about SSR, server islands, the image endpoint of `@astrojs/node` or outside values
+  rendered into HTML, which a static site built from its own pages does not take. High: sharp 0.34.2 (libvips, libheif
+  and librsvg, on the same committed images), undici, zod, parse5 (and hast-util-from-html and hast-util-raw through
+  it), source-map-js, http-cache-semantics, css-select and domutils (through svgo). Moderate: css-what, svgo, semver,
+  postcss-selector-parser, i18next and Starlight 0.38.3 through it. Low: esbuild. They need astro 6.4.8 or later,
+  sharp 0.35.6 and Starlight 0.43.4 (all three pinned exactly in `site/package.json`) or moves of the others inside
+  their ranges: a change of its own.
+- Production was not read for this change and nothing was deployed.
+
 ## Manual sync to FoxLeague of 22 December: the card OVR with one decimal (2026-12-22)
 
 FoxLeague's `origin/main` f2ae73275 (promoted from its mainnet release branch at 19:42 UTC on 22 Dec) carries its manual
