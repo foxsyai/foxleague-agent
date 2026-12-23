@@ -20,8 +20,8 @@ number comes from and where a client can read the live value.
   (the XP booster's price).
 - **Updated for FoxLeague of 2026-12-22** (`origin/main` at `5918c7084`; the players contract of the 10% royalty is not
   on mainnet yet): sections 20 and 25 (the gas of a sync and a listing).
-- **Updated for FoxLeague of 2026-12-22, the card OVR** (`origin/main` at `f2ae73275`, manual `09ebb534b`, #939; not on
-  mainnet when read at 20:40 UTC): sections 1 and 19 (a card's OVR with one decimal, the best XI OVR over the exact card
+- **Updated for FoxLeague of 2026-12-22, the card OVR** (`origin/main` at `f2ae73275`, manual `09ebb534b`, #939; on
+  mainnet since FoxLeague's promote of 22:26 UTC on 22 Dec, read at about 23:50 UTC): sections 1 and 19 (a card's OVR with one decimal, the best XI OVR over the exact card
   values).
 - **Deployed values can differ from code defaults.** The deploy seeds many registry keys over the code
   defaults and an admin can change any key at runtime. Section 15 lists every value where the code
