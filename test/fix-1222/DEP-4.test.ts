@@ -5,20 +5,22 @@
 // It holds vite 4.0.0 to 6.4.5, 7.0.0 to 7.3.7 and parts of the 8 line. site/package-lock.json named vite 7.3.6, which
 // astro 6.0.1 asks for (`"vite": "^7.3.1"`). Only the dev server (`astro dev`) is exposed and only when it listens on
 // the network (`--host` or `server.host`); the published site is static files built with `npm run build`.
+// Since DEP-5 (astro 7.3.8, test/fix-1223/DEP-5.test.ts) the site loads vite 8, which astro asks for with `^8.3.1`:
+// 8.3.1 to 8.3.6 are inside that range and held by the advisory, so the check is the same, on the 8 line.
 //   DEP-4            the site's lockfile names one vite, outside every range of the advisory and inside astro's own
 //                    vite range, from the registry with a sha512 integrity and no install script; the copies of its
 //                    dependencies that Node loads for it come from the registry with a sha512 integrity and mark no
-//                    install script but esbuild's and fsevents';
+//                    install script but fsevents' (esbuild's went with vite 7: vite 8 no longer depends on it);
 //   DEP-4 nested     (control, R145A-1) the check of those copies takes the nested node_modules/vite/node_modules/
 //                    <name> before the hoisted one, as Node does: made-up lockfiles with a nested copy from another
 //                    address, with no or a sha1 integrity or with an install script are refused;
-//   DEP-4 versions   (control) the check DEP-4 uses refuses 7.0.0 to 7.3.7 (7.3.1 to 7.3.7 are inside astro's range),
-//                    6.4.5, 8.x and anything outside astro's range; it takes 7.3.8 and later 7.x;
+//   DEP-4 versions   (control) the check DEP-4 uses refuses 8.3.1 to 8.3.6 (inside astro's range and held), 8.0.0
+//                    to 8.3.0, 7.x and anything else outside astro's ^8.3.1; it takes 8.3.7 and later 8.x;
 //   DEP-4 advisory   (control) the pure function holds every range of the advisory and none of its first patched
 //                    versions;
 //   DEP-4 unreached  (control, passes before and after) the dev server is not put on the network: no script of
-//                    site/package.json passes --host and astro.config.mjs sets no server; the site is built with
-//                    `npm run build` and served as static files.
+//                    site/package.json passes --host, no override of it names vite and astro.config.mjs sets no
+//                    server; the site is built with `npm run build` and served as static files.
 // No install is needed: the test reads the lockfile only.
 
 import { test } from 'node:test'
@@ -72,7 +74,7 @@ function inCaret(version: string, range: string): boolean {
 
 /**
  * A version DEP-4 takes: outside every range of GHSA-p4f5-76q4-ffq7 and inside the range astro asks for. Being
- * outside the advisory is not enough: 6.4.6 and 8.3.7 are too, but astro 6.0.1 asks for ^7.3.1 (the lesson of R142A-1).
+ * outside the advisory is not enough: 7.3.8 and 8.2.5 are too, but astro 7.3.8 asks for ^8.3.1 (the lesson of R142A-1).
  */
 function taken(version: string, astroRange: string): boolean {
   return !held(version) && inCaret(version, astroRange)
@@ -99,12 +101,12 @@ function loadedCopy(lock: Lock, parent: string, name: string): [string, Entry] |
 }
 
 /**
- * The two packages vite depends on that mark an install script (as they did under vite 7.3.6), which no install of
- * the site runs: every one passes --ignore-scripts (site/deploy-site.sh, site/Dockerfile, CI, site/README.md).
- * esbuild's postinstall (`node install.js`) looks for the binary of its optional @esbuild/<platform> package, which
- * npm installs anyway; fsevents (`node-gyp rebuild`) installs on macOS only. Any other one is refused.
+ * The one package vite depends on that marks an install script, which no install of the site runs: every one passes
+ * --ignore-scripts (site/deploy-site.sh, site/Dockerfile, CI, site/README.md). fsevents (`node-gyp rebuild`) installs
+ * on macOS only. Under vite 7.3.6 and 7.3.8 esbuild (`node install.js`) was a second one; vite 8 depends on it no more
+ * (an optional peer), so it is refused like any other.
  */
-const KNOWN_INSTALL_SCRIPTS = new Set(['esbuild', 'fsevents'])
+const KNOWN_INSTALL_SCRIPTS = new Set(['fsevents'])
 
 /** What is wrong with the copies of the packages `parent` depends on that Node loads; empty when nothing is. */
 function depProblems(lock: Lock, parent: string): string[] {
@@ -133,90 +135,101 @@ function astroAsks(): string {
   return range
 }
 
-test('DEP-4 the site\'s lockfile names vite 7.3.8 or later (GHSA-p4f5-76q4-ffq7), inside astro\'s range, from the registry with an integrity and no install script', () => {
+test('DEP-4 the site\'s lockfile names a vite outside GHSA-p4f5-76q4-ffq7 (8.3.7 or later on the 8 line), inside astro\'s range, from the registry with an integrity and no install script', () => {
   const copies = Object.entries(LOCK.packages).filter(([path]) => /(^|\/)node_modules\/vite$/.test(path))
   assert.equal(copies.length, 1, 'one vite in the site\'s lockfile, the one astro asks for')
   const [path, entry] = copies[0]!
   const version = String(entry.version)
   const range = astroAsks()
-  assert.equal(held(version), false, `${path} ${version} is outside every range of GHSA-p4f5-76q4-ffq7 (7.3.8 or later on the 7 line)`)
+  assert.equal(held(version), false, `${path} ${version} is outside every range of GHSA-p4f5-76q4-ffq7 (8.3.7 or later on the 8 line)`)
   assert.equal(inCaret(version, range), true, `${path} ${version} is inside astro's ${range}`)
   assert.equal(taken(version, range), true, `${path} ${version} is taken`)
   assert.equal(entry.resolved, `https://registry.npmjs.org/vite/-/vite-${version}.tgz`, `${path} comes from the registry`)
   assert.match(String(entry.integrity), /^sha512-[A-Za-z0-9+/]{86}==$/, `${path} carries a sha512 integrity`)
   assert.equal(entry.hasInstallScript, undefined, `${path} runs no install script`)
   assert.ok(Object.keys({ ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) }).length > 0, 'vite depends on packages')
-  assert.deepEqual(depProblems(LOCK, path), [], 'what vite loads of its dependencies comes from the registry with a sha512 integrity and no new install script')
+  assert.deepEqual(depProblems(LOCK, path), [], 'what vite loads of its dependencies comes from the registry with a sha512 integrity and no install script but fsevents\'')
 })
 
 test('DEP-4 nested (control, R145A-1) the copy of a dependency that vite loads is the one checked, nested before hoisted', () => {
-  // A made-up lockfile: vite with two dependencies, both hoisted and well formed (esbuild marks its install script, as
-  // the real one does). Node loads node_modules/vite/node_modules/<name> before node_modules/<name>.
+  // A made-up lockfile in the shape of vite 8: two dependencies and the optional fsevents, all hoisted and well formed
+  // (fsevents marks its install script, as the real one does). Node loads node_modules/vite/node_modules/<name> before
+  // node_modules/<name>.
   const sha = `sha512-${'A'.repeat(86)}==`
   const good = (name: string, version: string): Entry => ({ version, resolved: registryUrl(name, version), integrity: sha })
   const lock = (extra: Record<string, Entry> = {}): Lock => ({
     packages: {
-      'node_modules/vite': { version: '7.3.8', dependencies: { esbuild: '^0.27.0', fdir: '^6.5.0' } },
-      'node_modules/esbuild': { ...good('esbuild', '0.27.7'), hasInstallScript: true },
-      'node_modules/fdir': good('fdir', '6.5.0'),
+      'node_modules/vite': { version: '8.4.4', dependencies: { rolldown: '~1.5.0', picomatch: '^4.0.7' }, optionalDependencies: { fsevents: '~2.3.3' } },
+      'node_modules/rolldown': good('rolldown', '1.5.1'),
+      'node_modules/picomatch': good('picomatch', '4.0.7'),
+      'node_modules/fsevents': { ...good('fsevents', '2.3.3'), hasInstallScript: true },
       ...extra,
     },
   })
   const V = 'node_modules/vite'
-  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/esbuild': { ...good('esbuild', '0.27.7'), resolved: 'https://registry.example.org/esbuild/-/esbuild-0.27.7.tgz' } }), V),
-    ['node_modules/vite/node_modules/esbuild does not come from the registry'], 'a nested esbuild from another address is refused')
-  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/fdir': { version: '6.4.0', resolved: registryUrl('fdir', '6.4.0') } }), V),
-    ['node_modules/vite/node_modules/fdir carries no sha512 integrity'], 'a nested copy with no integrity is refused')
-  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/fdir': { ...good('fdir', '6.4.0'), integrity: 'sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA=' } }), V),
-    ['node_modules/vite/node_modules/fdir carries no sha512 integrity'], 'a nested copy with a sha1 integrity is refused')
-  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/fdir': { ...good('fdir', '6.4.0'), hasInstallScript: true } }), V),
-    ['node_modules/vite/node_modules/fdir marks an install script'], 'a nested copy that marks an install script is refused')
-  assert.deepEqual(depProblems(lock({ 'node_modules/fdir': { ...good('fdir', '6.5.0'), hasInstallScript: true } }), V),
-    ['node_modules/fdir marks an install script'], 'a hoisted copy that marks an install script is refused')
-  const { 'node_modules/fdir': _gone, ...withoutFdir } = lock().packages
-  assert.deepEqual(depProblems({ packages: withoutFdir }, V), ['fdir, which node_modules/vite depends on, is not in the lockfile'], 'a missing dependency is refused')
-  assert.deepEqual(depProblems(lock(), V), [], 'hoisted copies from the registry with a sha512 integrity are taken')
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/rolldown': { ...good('rolldown', '1.5.1'), resolved: 'https://registry.example.org/rolldown/-/rolldown-1.5.1.tgz' } }), V),
+    ['node_modules/vite/node_modules/rolldown does not come from the registry'], 'a nested rolldown from another address is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/picomatch': { version: '4.0.6', resolved: registryUrl('picomatch', '4.0.6') } }), V),
+    ['node_modules/vite/node_modules/picomatch carries no sha512 integrity'], 'a nested copy with no integrity is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/picomatch': { ...good('picomatch', '4.0.6'), integrity: 'sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA=' } }), V),
+    ['node_modules/vite/node_modules/picomatch carries no sha512 integrity'], 'a nested copy with a sha1 integrity is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/vite/node_modules/picomatch': { ...good('picomatch', '4.0.6'), hasInstallScript: true } }), V),
+    ['node_modules/vite/node_modules/picomatch marks an install script'], 'a nested copy that marks an install script is refused')
+  assert.deepEqual(depProblems(lock({ 'node_modules/picomatch': { ...good('picomatch', '4.0.7'), hasInstallScript: true } }), V),
+    ['node_modules/picomatch marks an install script'], 'a hoisted copy that marks an install script is refused')
+  const { 'node_modules/picomatch': _gone, ...withoutPicomatch } = lock().packages
+  assert.deepEqual(depProblems({ packages: withoutPicomatch }, V), ['picomatch, which node_modules/vite depends on, is not in the lockfile'], 'a missing dependency is refused')
+  assert.deepEqual(depProblems(lock(), V), [], 'hoisted copies from the registry with a sha512 integrity are taken, fsevents with its install script')
   assert.deepEqual(depProblems(lock({
-    'node_modules/esbuild': { ...good('esbuild', '0.25.0'), resolved: 'https://registry.example.org/esbuild/-/esbuild-0.25.0.tgz' },
-    'node_modules/vite/node_modules/esbuild': { ...good('esbuild', '0.27.7'), hasInstallScript: true },
+    'node_modules/vite': { version: '8.4.4', dependencies: { rolldown: '~1.5.0', picomatch: '^4.0.7', esbuild: '^0.28.0' }, optionalDependencies: { fsevents: '~2.3.3' } },
+    'node_modules/esbuild': { ...good('esbuild', '0.28.1'), hasInstallScript: true },
+  }), V), ['node_modules/esbuild marks an install script'], 'esbuild\'s install script, known under vite 7, is refused now')
+  assert.deepEqual(depProblems(lock({
+    'node_modules/rolldown': { ...good('rolldown', '1.4.0'), resolved: 'https://registry.example.org/rolldown/-/rolldown-1.4.0.tgz' },
+    'node_modules/vite/node_modules/rolldown': good('rolldown', '1.5.1'),
   }), V), [], 'the nested copy is the one vite loads, whatever the hoisted one is')
   // A vite nested under astro: the copy beside it under astro, between its own and the hoisted one, is the one loaded.
   const deep = lock({
-    'node_modules/astro/node_modules/vite': { version: '7.3.8', dependencies: { esbuild: '^0.27.0', fdir: '^6.5.0' } },
-    'node_modules/astro/node_modules/esbuild': { ...good('esbuild', '0.27.7'), resolved: 'file:../esbuild-0.27.7.tgz' },
+    'node_modules/astro/node_modules/vite': { version: '8.4.4', dependencies: { rolldown: '~1.5.0', picomatch: '^4.0.7' } },
+    'node_modules/astro/node_modules/rolldown': { ...good('rolldown', '1.5.1'), resolved: 'file:../rolldown-1.5.1.tgz' },
   })
   assert.deepEqual(depProblems(deep, 'node_modules/astro/node_modules/vite'),
-    ['node_modules/astro/node_modules/esbuild does not come from the registry'], 'the copy one folder up is found before the hoisted one')
+    ['node_modules/astro/node_modules/rolldown does not come from the registry'], 'the copy one folder up is found before the hoisted one')
 })
 
-test('DEP-4 versions (control) only 7.3.8 or later inside astro\'s ^7.3.1 is taken', () => {
-  assert.equal(astroAsks(), '^7.3.1', 'astro asks for vite ^7.3.1 (a new range means a new look at this test)')
-  for (const version of ['7.3.7', '7.3.6', '7.3.1', '7.3.0', '7.0.0', '7.2.9', '6.4.5', '6.4.6', '8.3.6', '8.3.7', '8.4.5', '5.4.21', '3.2.11']) {
-    assert.equal(taken(version, '^7.3.1'), false, `${version} is not taken`)
+test('DEP-4 versions (control) only 8.3.7 or later inside astro\'s ^8.3.1 is taken', () => {
+  assert.equal(astroAsks(), '^8.3.1', 'astro asks for vite ^8.3.1 (a new range means a new look at this test)')
+  for (const version of ['8.3.6', '8.3.5', '8.3.1', '8.3.0', '8.2.5', '8.2.4', '8.1.7', '8.1.6', '8.0.0', '7.3.8', '7.3.7', '6.4.6', '9.0.0', '5.4.21', '3.2.11']) {
+    assert.equal(taken(version, '^8.3.1'), false, `${version} is not taken`)
   }
-  for (const version of ['7.3.8', '7.3.9', '7.4.0', '7.9.12']) {
-    assert.equal(taken(version, '^7.3.1'), true, `${version} is taken`)
+  for (const version of ['8.3.7', '8.4.4', '8.4.5', '8.9.12']) {
+    assert.equal(taken(version, '^8.3.1'), true, `${version} is taken`)
   }
-  assert.throws(() => taken('7.3.8', '~7.3.1'), /caret range/, 'a range this check cannot read fails the test')
-  assert.throws(() => taken('7.3.8-beta.1', '^7.3.1'), /plain release/, 'a pre-release fails the test')
+  assert.throws(() => taken('8.3.7', '~8.3.1'), /caret range/, 'a range this check cannot read fails the test')
+  assert.throws(() => taken('8.3.7-beta.1', '^8.3.1'), /plain release/, 'a pre-release fails the test')
 })
 
 test('DEP-4 advisory (control) every range of GHSA-p4f5-76q4-ffq7 is held and every first patched version is not', () => {
   for (const version of ['4.0.0', '5.4.21', '6.4.5', '7.0.0', '7.3.6', '7.3.7', '8.0.0', '8.1.6', '8.2.0', '8.2.4', '8.3.0', '8.3.6']) {
     assert.equal(held(version), true, `${version} is held`)
   }
-  for (const version of ['3.2.11', '6.4.6', '7.3.8', '7.4.0', '8.1.7', '8.1.9', '8.2.5', '8.3.7', '8.4.5']) {
+  for (const version of ['3.2.11', '6.4.6', '7.3.8', '7.4.0', '8.1.7', '8.1.9', '8.2.5', '8.3.7', '8.4.4', '8.4.5']) {
     assert.equal(held(version), false, `${version} is not held`)
   }
 })
 
 test('DEP-4 unreached (control) the site\'s dev server is not put on the network and the site is served as static files', () => {
-  const pkg = JSON.parse(readFileSync(join(SITE, 'package.json'), 'utf8')) as { scripts: Record<string, string>, overrides?: unknown }
+  const pkg = JSON.parse(readFileSync(join(SITE, 'package.json'), 'utf8')) as { scripts: Record<string, string>, overrides?: Record<string, unknown> }
   assert.equal(pkg.scripts.dev, 'astro dev', 'the dev script runs astro dev with no options')
   for (const [name, script] of Object.entries(pkg.scripts)) {
     assert.doesNotMatch(script, /--host\b/, `the ${name} script does not pass --host`)
   }
-  assert.equal(pkg.overrides, undefined, 'site/package.json overrides no dependency')
+  // DEP-5 holds three packages with overrides (mdx, the Markdown processor and the sitemap); none may set vite, at any
+  // depth of the overrides (`"vite"`, `"vite@<range>"` or a `"$vite"` reference), so astro's own range picks it.
+  const keys = (o: unknown): string[] => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => [k, ...keys(v)]) : [])
+  const values = (o: unknown): string[] => (o && typeof o === 'object' ? Object.values(o).flatMap(values) : [String(o)])
+  assert.deepEqual(keys(pkg.overrides).filter(k => /^vite(@|$)/.test(k)), [], 'no override of site/package.json names vite')
+  assert.deepEqual(values(pkg.overrides).filter(v => v === '$vite'), [], 'and none points at it')
   const config = readFileSync(join(SITE, 'astro.config.mjs'), 'utf8')
   assert.doesNotMatch(config, /\bserver\s*:|\bhost\s*:|\bvite\s*:/, 'astro.config.mjs sets no server, host or vite options')
   const dockerfile = readFileSync(join(SITE, 'Dockerfile'), 'utf8')
