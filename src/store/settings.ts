@@ -73,7 +73,8 @@ export const AI_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
  * (src/config.ts) and the effort strategistChoice gives it while nothing names an effort. Until then a new install
  * played Sonnet 5.5 at medium. The owner's ten agents played Haiku, Sonnet and Opus 5.5 at high for a week: the same
  * share of competitive matches won, Haiku at about a third of Sonnet's AI cost a day and a sixth of Opus's, and each
- * of its slips refused by the code before a payment. Sonnet 5.5, Opus 5.5 and Fable 5.2 stay choices.
+ * of its slips refused by the code before a payment. Sonnet, Opus and Fable 5.2 stay choices (Sonnet 5.6 and Opus 5.6
+ * in place of 5.5 since 2026-12-23, MODELS-56).
  */
 export const DEFAULT_AI = { model: 'claude-haiku-5-5', effort: 'high' } as const
 

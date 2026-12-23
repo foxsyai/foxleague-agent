@@ -48,7 +48,7 @@ test('DS-9 the models in the list: the two new ones first (DS-10), the price wit
     const { server, get } = await dashboard(svc)
     try {
       const S = await get<{ instance: { models: Record<string, unknown>[] } }>('/api/state')
-      assert.deepEqual(S.instance.models.map(m => m.label), ['DeepSeek Flash', 'DeepSeek V4 Pro', 'Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2'])
+      assert.deepEqual(S.instance.models.map(m => m.label), ['DeepSeek Flash', 'DeepSeek V4 Pro', 'Haiku 5.5', 'Sonnet 5.6', 'Opus 5.6', 'Fable 5.2'])
       const options = pageFunctions<() => string[][]>(['aiModelOptions'], { S })()
       assert.deepEqual(options.slice(1, 3), [
         [FLASH, 'DeepSeek Flash · $0.15 / $0.6 per M tokens (peak $0.3 / $1.2), needs a key'],

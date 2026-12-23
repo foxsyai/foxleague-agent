@@ -68,38 +68,38 @@ test('B1 cli dry-run N and plan N never add an agent: an unknown N is refused an
 
 test('B2 a dearer model or a higher effort for every agent needs the password; a cheaper one is one click', async () => {
   const { svc, server, password, post } = await webService('sk-ant-not-a-real-key-for-this-test-only')
-  // The owner's list of 2026-11-11 (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2): the same checks over the four.
+  // The owner's list of 2026-11-11 (Haiku, Sonnet, Opus, Fable 5.2; Sonnet 5.6 and Opus 5.6 since 2026-12-23): the same checks over the four.
   const { MODELS, PRICES } = await import('../src/strategist/strategist.ts')
   const { raisesAiSpend } = await import('../src/web/server.ts')
   try {
-    svc.setStrategist('claude-sonnet-5-5', 'medium', 'test')
+    svc.setStrategist('claude-sonnet-5-6', 'medium', 'test')
     let res = await post('/api/strategist', { model: 'claude-fable-5-2', effort: 'max' })
     assert.equal(res.status, 403, 'a dearer model was switched on without the password')
-    assert.equal(svc.strategist?.model, 'claude-sonnet-5-5')
-    res = await post('/api/strategist', { model: 'claude-sonnet-5-5', effort: 'high' })
+    assert.equal(svc.strategist?.model, 'claude-sonnet-5-6')
+    res = await post('/api/strategist', { model: 'claude-sonnet-5-6', effort: 'high' })
     assert.equal(res.status, 403, 'a higher effort was switched on without the password')
     assert.equal(svc.strategist?.effort, 'medium')
-    res = await post('/api/strategist', { model: 'claude-opus-5-5', effort: 'medium', password: 'wrong' })
+    res = await post('/api/strategist', { model: 'claude-opus-5-6', effort: 'medium', password: 'wrong' })
     assert.equal(res.status, 403, 'a wrong password let a dearer model through')
-    res = await post('/api/strategist', { model: 'claude-opus-5-5', effort: 'high', password })
+    res = await post('/api/strategist', { model: 'claude-opus-5-6', effort: 'high', password })
     assert.equal(res.status, 200, await res.text())
-    assert.equal(svc.strategist?.model, 'claude-opus-5-5')
+    assert.equal(svc.strategist?.model, 'claude-opus-5-6')
     assert.equal(svc.strategist?.effort, 'high')
     // Cheaper on every price, and less effort: no password.
     res = await post('/api/strategist', { model: 'claude-haiku-5-5', effort: 'low' })
     assert.equal(res.status, 200, await res.text())
-    res = await post('/api/strategist', { model: 'claude-sonnet-5-5', effort: 'low', password })
+    res = await post('/api/strategist', { model: 'claude-sonnet-5-6', effort: 'low', password })
     assert.equal(res.status, 200, await res.text())
-    assert.equal(svc.strategist?.model, 'claude-sonnet-5-5')
+    assert.equal(svc.strategist?.model, 'claude-sonnet-5-6')
     // R61A-1: every price counts for the password, the cache read too. Sonnet 5 read from the cache at $0.20 where
-    // Sonnet 5.5 pays $0.10, so going back to it was a raise. Sonnet 5 left the list (it is refused as unknown), so
+    // Sonnet 5.6 pays $0.10, so going back to it was a raise. Sonnet 5 left the list (it is refused as unknown), so
     // the rule is shown on a model with Sonnet 5's prices; Fable 5.2 is dearer than every Sonnet and Opus.
     res = await post('/api/strategist', { model: 'claude-sonnet-5', effort: 'low' })
     assert.equal(res.status, 400, 'Sonnet 5 is no longer offered')
     PRICES['test-dearer-cache-read'] = { price: [2, 10, 0.2] }
     MODELS['test-dearer-cache-read'] = { label: 'Test', maxOutput: 128_000, price: [2, 10, 0.2] }
     try {
-      assert.equal(raisesAiSpend({ model: 'claude-sonnet-5-5', effort: 'low' }, { model: 'test-dearer-cache-read', effort: 'low' }), true, 'a dearer cache read alone raises the price')
+      assert.equal(raisesAiSpend({ model: 'claude-sonnet-5-6', effort: 'low' }, { model: 'test-dearer-cache-read', effort: 'low' }), true, 'a dearer cache read alone raises the price')
       res = await post('/api/strategist', { model: 'test-dearer-cache-read', effort: 'low' })
       assert.equal(res.status, 403, 'a model that only reads the cache at a higher price was switched on without the password')
     } finally {
@@ -108,13 +108,13 @@ test('B2 a dearer model or a higher effort for every agent needs the password; a
     }
     res = await post('/api/strategist', { model: 'claude-fable-5-2', effort: 'low' })
     assert.equal(res.status, 403, 'Fable 5.2 was switched on without the password')
-    assert.equal(svc.strategist?.model, 'claude-sonnet-5-5')
+    assert.equal(svc.strategist?.model, 'claude-sonnet-5-6')
     res = await post('/api/strategist', { model: 'claude-fable-5-2', effort: 'low', password })
     assert.equal(res.status, 200, await res.text())
     assert.equal(svc.strategist?.model, 'claude-fable-5-2')
-    res = await post('/api/strategist', { model: 'claude-opus-5-5', effort: 'low' })
-    assert.equal(res.status, 200, 'Fable 5.2 to Opus 5.5 is cheaper on every price: one click')
-    res = await post('/api/strategist', { model: 'claude-sonnet-5-5', effort: 'low' })
+    res = await post('/api/strategist', { model: 'claude-opus-5-6', effort: 'low' })
+    assert.equal(res.status, 200, 'Fable 5.2 to Opus 5.6 is cheaper on every price: one click')
+    res = await post('/api/strategist', { model: 'claude-sonnet-5-6', effort: 'low' })
     assert.equal(res.status, 200, await res.text())
   } finally {
     server.close()

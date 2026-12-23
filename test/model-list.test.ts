@@ -1,4 +1,5 @@
-// The owner's model list of 2026-11-11: four models to choose from (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2), a
+// The owner's model list of 2026-11-11: four models to choose from (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2; Sonnet
+// 5.6 and Opus 5.6 in place of 5.5 since 2026-12-23, MODELS-56), a
 // price for every model a request can be served by, the models that left the list moved to their successors, and
 // Claude Haiku 5.5 with its two rate cards. Each test was seen failing on 7f5d434 before the code changed.
 
@@ -36,25 +37,26 @@ const priced = (model: string, u: Anthropic.Beta.BetaUsage) => {
 }
 
 test('LIST-1 the owner chooses among the two DeepSeek models, then four Claude models from the least to the most capable (DS-10)', () => {
-  assert.deepEqual(Object.keys(MODELS), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
-  assert.deepEqual(Object.values(MODELS).map(m => m.label), ['DeepSeek Flash', 'DeepSeek V4 Pro', 'Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2'])
-  for (const gone of ['claude-sonnet-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-opus-4-8', 'local', 'constructor', '']) assert.equal(isKnownModel(gone), false, gone)
+  assert.deepEqual(Object.keys(MODELS), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'])
+  assert.deepEqual(Object.values(MODELS).map(m => m.label), ['DeepSeek Flash', 'DeepSeek V4 Pro', 'Haiku 5.5', 'Sonnet 5.6', 'Opus 5.6', 'Fable 5.2'])
+  for (const gone of ['claude-sonnet-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-opus-4-8', 'local', 'constructor', '']) assert.equal(isKnownModel(gone), false, gone)
 })
 
-test('LIST-2 every model a request can be served by keeps its price: the four, and the fallback targets Sonnet 5, Opus 5, Opus 4.8 and Fable 5.1', () => {
+test('LIST-2 every model a request can be served by keeps its price: the four, and the fallback targets Sonnet 5, Sonnet 5.5, Opus 5, Opus 5.5, Opus 4.8 and Fable 5.1', () => {
   assert.ok(PRICES, 'strategist.ts exports PRICES')
-  // The numbers of 7f5d434, one by one (input, output and cache read per million tokens), and Opus 4.8's list price.
+  // The numbers of 7f5d434, one by one (input, output and cache read per million tokens), Opus 4.8's list price and
+  // the 5.6 pair at the prices of the 5.5 pair (Anthropic's pricing page, read 2026-12-23).
   const before: Record<string, Price> = {
     'claude-sonnet-5': [2, 10, 0.2], 'claude-sonnet-5-5': [2, 10, 0.1], 'claude-opus-5': [5, 25, 0.5],
     'claude-opus-5-5': [4, 20, 0.2], 'claude-fable-5-1': [10, 50, 0.25], 'claude-fable-5-2': [8, 40, 0.2],
   }
-  for (const [id, price] of Object.entries({ ...before, 'claude-opus-4-8': [5, 25, 0.5] as Price })) {
+  for (const [id, price] of Object.entries({ ...before, 'claude-opus-4-8': [5, 25, 0.5] as Price, 'claude-sonnet-5-6': [2, 10, 0.1] as Price, 'claude-opus-5-6': [4, 20, 0.2] as Price })) {
     assert.deepEqual(PRICES[id], { price }, `${id}: one rate card, unchanged`)
     // 1M in, 1M out, 1M read from the cache and 1M written to the one-hour cache (twice the input price).
     assert.equal(priced(id, usage(tokens(1e6, 1e6, 1e6, 1e6))).value, price[0] + price[1] + price[2] + 2 * price[0], `${id}: what a request costs`)
   }
   for (const id of Object.keys(MODELS)) assert.deepEqual({ price: MODELS[id]!.price, ...((MODELS[id] as Rates).long ? { long: (MODELS[id] as Rates).long } : {}), ...((MODELS[id] as Rates).peak ? { peak: (MODELS[id] as Rates).peak } : {}) }, PRICES[id], `${id}: the list shows the price that is booked`)
-  assert.deepEqual(Object.keys(PRICES).sort(), ['claude-fable-5-1', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5', 'deepseek-flash', 'deepseek-v4-pro'])
+  assert.deepEqual(Object.keys(PRICES).sort(), ['claude-fable-5-1', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5', 'claude-sonnet-5-5', 'claude-sonnet-5-6', 'deepseek-flash', 'deepseek-v4-pro'])
 })
 
 test('LIST-3 a fallback is booked at the price of the model that served it, also one that is not on the list', () => {
@@ -64,6 +66,10 @@ test('LIST-3 a fallback is booked at the price of the model that served it, also
   assert.deepEqual(priced('claude-fable-5-2', rescuedBy('claude-opus-4-8')), { value: 8 + 5, said: [] })
   assert.deepEqual(priced('claude-opus-5-5', rescuedBy('claude-opus-5')), { value: 4 + 5, said: [] })
   assert.deepEqual(priced('claude-sonnet-5-5', rescuedBy('claude-sonnet-5')), { value: 2 + 2, said: [] })
+  // Opus 5.6 falls back to Opus 5.5; Sonnet 5.6 to Sonnet 5.5 or Sonnet 5 (MODELS-56).
+  assert.deepEqual(priced('claude-opus-5-6', rescuedBy('claude-opus-5-5')), { value: 4 + 4, said: [] })
+  assert.deepEqual(priced('claude-sonnet-5-6', rescuedBy('claude-sonnet-5-5')), { value: 2 + 2, said: [] })
+  assert.deepEqual(priced('claude-sonnet-5-6', rescuedBy('claude-sonnet-5')), { value: 2 + 2, said: [] })
 })
 
 test('LIST-4 a model without a price is booked at the price of the model that was asked for, and the log says so: never free, never an error', () => {
@@ -118,8 +124,8 @@ test('HAIKU-1 Haiku 5.5 takes the strategist\'s usual request, without a server-
   assert.deepEqual(declined.actions, [])
 })
 
-test('LIST-5 a saved model that left the list moves to its successor, once, with one line in the log; never dearer on any price', () => {
-  const successors = { 'claude-sonnet-5': 'claude-sonnet-5-5', 'claude-opus-5': 'claude-opus-5-5', 'claude-fable-5-1': 'claude-fable-5-2' }
+test('LIST-5 a saved model that left the list moves to its successor, once, with one line in the log; never dearer on any price; the database keeps what was saved (MODELS-56)', () => {
+  const successors = { 'claude-sonnet-5': 'claude-sonnet-5-6', 'claude-sonnet-5-5': 'claude-sonnet-5-6', 'claude-opus-5': 'claude-opus-5-6', 'claude-opus-5-5': 'claude-opus-5-6', 'claude-fable-5-1': 'claude-fable-5-2' }
   const choose = strategistChoice as unknown as (store: Store, cfg: Config, say: (t: string) => void) => { model: string; effort: string }
   for (const [old, next] of Object.entries(successors)) {
     PRICES[next]!.price.forEach((p, i) => assert.ok(p <= PRICES[old]!.price[i]!, `${next} costs no more than ${old} on price ${i}`))
@@ -129,7 +135,8 @@ test('LIST-5 a saved model that left the list moves to its successor, once, with
     store.setKv('strategist_model', old)
     const said: string[] = []
     assert.equal(choose(store, { model: 'claude-haiku-5-5' } as Config, t => void said.push(t)).model, next, `${old} saved in the database`)
-    assert.equal(store.getKv('strategist_model'), next, 'the successor is saved, so it happens once')
+    // Since MODELS-56 the database keeps the saved choice: an update can be undone and the older code reads it.
+    assert.equal(store.getKv('strategist_model'), old, 'the saved choice is kept, the successor is read from it')
     assert.equal(said.length, 1)
     assert.match(said[0]!, new RegExp(`${old} is no longer on the list: the strategist now runs its successor ${next}`))
     assert.equal(choose(store, { model: 'claude-haiku-5-5' } as Config, t => void said.push(t)).model, next)
@@ -159,26 +166,28 @@ test('LIST-7 the password rule over the list: a switch that can raise any price 
   for (const [i, from] of order.entries()) {
     for (const [j, to] of order.entries()) assert.equal(raises(from, to), j > i, `${from} to ${to}: ${j > i ? 'dearer, the password' : 'one click'}`)
   }
-  // Haiku 5.5 has two cards. Towards it, its dearer card counts: under Sonnet 5.5 on every price, so one click.
-  assert.equal(raises('claude-sonnet-5-5', 'claude-haiku-5-5'), false)
-  assert.equal(raises('claude-haiku-5-5', 'claude-sonnet-5-5'), true, 'away from it, its cheaper card counts')
+  // Haiku 5.5 has two cards. Towards it, its dearer card counts: under Sonnet 5.6 on every price, so one click.
+  assert.equal(raises('claude-sonnet-5-6', 'claude-haiku-5-5'), false)
+  assert.equal(raises('claude-haiku-5-5', 'claude-sonnet-5-6'), true, 'away from it, its cheaper card counts')
   // The same model keeps its prices whatever its cards: only the effort decides.
   assert.equal(raises('claude-haiku-5-5', 'claude-haiku-5-5', ['high', 'low']), false)
   assert.equal(raises('claude-haiku-5-5', 'claude-haiku-5-5', ['low', 'high']), true)
   assert.equal(raises('claude-fable-5-2', 'claude-haiku-5-5', ['low', 'high']), true, 'a cheaper model at a higher effort still asks')
   // A model that left the list counts as its successor; one nobody knows counts as dearer.
-  assert.equal(raises('claude-sonnet-5', 'claude-sonnet-5-5'), false)
-  assert.equal(raises('claude-opus-5', 'claude-opus-5-5'), false)
+  assert.equal(raises('claude-sonnet-5', 'claude-sonnet-5-6'), false)
+  assert.equal(raises('claude-opus-5', 'claude-opus-5-6'), false)
+  assert.equal(raises('claude-sonnet-5-5', 'claude-sonnet-5-6'), false)
+  assert.equal(raises('claude-opus-5-5', 'claude-opus-5-6'), false)
   assert.equal(raises('claude-fable-5-1', 'claude-fable-5-2'), false)
-  assert.equal(raises('claude-sonnet-5', 'claude-opus-5-5'), true)
-  assert.equal(raises('claude-fable-5-1', 'claude-opus-5-5'), false)
+  assert.equal(raises('claude-sonnet-5', 'claude-opus-5-6'), true)
+  assert.equal(raises('claude-fable-5-1', 'claude-opus-5-6'), false)
   assert.equal(raises('claude-mystery-9', 'claude-haiku-5-5'), true)
 })
 
 function testConfig(dir: string, anthropicApiKey?: string): Config {
   return {
     mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', dataDir: dir, gatewayUrl: 'http://127.0.0.1:9', apiUrl: 'http://127.0.0.1:9', foxleagueUrl: 'http://127.0.0.1:9',
-    gatewayRps: 5, apiRps: 1, foxleagueRps: 5, anthropicApiKey, model: 'claude-sonnet-5-5', telegramToken: undefined, telegramChatId: undefined,
+    gatewayRps: 5, apiRps: 1, foxleagueRps: 5, anthropicApiKey, model: 'claude-sonnet-5-6', telegramToken: undefined, telegramChatId: undefined,
     isServer: false, defaultDryRun: true, maxAgents: 5,
   } as Config
 }
@@ -213,32 +222,32 @@ test('LIST-8 /api/strategist accepts only the four: a model that left the list, 
       const res = await post('/api/strategist', { model, effort: 'low', password })
       assert.equal(res.status, 400, `${model || '(empty)'} was accepted`)
       assert.match(await res.text(), /unknown model/)
-      assert.equal(svc.strategist?.model, 'claude-sonnet-5-5', 'the strategist is unchanged')
+      assert.equal(svc.strategist?.model, 'claude-sonnet-5-6', 'the strategist is unchanged')
     }
-    // Haiku 5.5 from Sonnet 5.5 is cheaper on every price of both its cards: one click. Back needs the password.
+    // Haiku 5.5 from Sonnet 5.6 is cheaper on every price of both its cards: one click. Back needs the password.
     let res = await post('/api/strategist', { model: 'claude-haiku-5-5', effort: 'low' })
     assert.equal(res.status, 200, await res.text())
     assert.equal(svc.strategist?.model, 'claude-haiku-5-5')
-    res = await post('/api/strategist', { model: 'claude-sonnet-5-5', effort: 'low' })
-    assert.equal(res.status, 403, 'Haiku 5.5 to Sonnet 5.5 without the password')
-    res = await post('/api/strategist', { model: 'claude-sonnet-5-5', effort: 'low', password })
+    res = await post('/api/strategist', { model: 'claude-sonnet-5-6', effort: 'low' })
+    assert.equal(res.status, 403, 'Haiku 5.5 to Sonnet 5.6 without the password')
+    res = await post('/api/strategist', { model: 'claude-sonnet-5-6', effort: 'low', password })
     assert.equal(res.status, 200, await res.text())
   } finally {
     server.close()
   }
 })
 
-test('LIST-9 the dashboard gets the four with their cards, and an install that saved Opus 5 shows and runs Opus 5.5', async () => {
+test('LIST-9 the dashboard gets the four with their cards, and an install that saved Opus 5 shows and runs Opus 5.6, its database unchanged', async () => {
   const { svc, server, state } = await webService(store => store.setKv('strategist_model', 'claude-opus-5'))
   try {
-    assert.equal(svc.strategist?.model, 'claude-opus-5-5')
-    assert.equal(svc.store.getKv('strategist_model'), 'claude-opus-5-5')
-    assert.ok(svc.store.activity(null, 10).some(r => r.kind === 'control' && /claude-opus-5 is no longer on the list: the strategist now runs its successor claude-opus-5-5/.test(r.summary)), 'the move is in the activity')
+    assert.equal(svc.strategist?.model, 'claude-opus-5-6')
+    assert.equal(svc.store.getKv('strategist_model'), 'claude-opus-5', 'the saved choice stays (MODELS-56)')
+    assert.ok(svc.store.activity(null, 10).some(r => r.kind === 'control' && /claude-opus-5 is no longer on the list: the strategist now runs its successor claude-opus-5-6/.test(r.summary)), 'the move is in the activity')
     const { instance } = await state()
-    assert.equal(instance.model, 'claude-opus-5-5')
-    assert.deepEqual(instance.models.map(m => m.id), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
+    assert.equal(instance.model, 'claude-opus-5-6')
+    assert.deepEqual(instance.models.map(m => m.id), ['deepseek-flash', 'deepseek-v4-pro', 'claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'])
     assert.deepEqual(instance.models.find(m => m.id === 'claude-haiku-5-5'), { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: [0.1, 0.5, 0.01], long: { over: 100_000, price: [0.5, 2.5, 0.05] }, cheapest: [0.1, 0.5, 0.01], dearest: [0.5, 2.5, 0.05] })
-    assert.deepEqual(instance.models.find(m => m.id === 'claude-sonnet-5-5'), { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: [2, 10, 0.1], cheapest: [2, 10, 0.1], dearest: [2, 10, 0.1] })
+    assert.deepEqual(instance.models.find(m => m.id === 'claude-sonnet-5-6'), { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', price: [2, 10, 0.1], cheapest: [2, 10, 0.1], dearest: [2, 10, 0.1] })
   } finally {
     server.close()
   }
@@ -278,7 +287,7 @@ test('LOCAL-1 the model list opens with "Local model (coming soon)": greyed out,
   // Nothing that is not shipped is promised as free (the owner, 2026-11-22).
   assert.doesNotMatch(fill + tip.match(/<p>The first entry[^<]*<\/p>/)![0], /\bfree\b/i)
   assert.match(tip, /<b>Haiku 5\.5<\/b> at high effort is the default and plays well at the lowest cost\./)
-  assert.match(tip, /<b>Sonnet 5\.5<\/b> plans more carefully and acts less/)
+  assert.match(tip, /<b>Sonnet 5\.6<\/b> costs more for each plan; <b>Opus 5\.6<\/b> costs the most of the three\./)
   assert.doesNotMatch(tip, /Sonnet 5<|Opus 5<|Fable 5\.1/, 'the bubble names no model that left the list')
   assert.doesNotMatch(tip, /—|, and |, or /)
 })
@@ -316,10 +325,10 @@ test('R63A-1 a switch that wakes a resting shadow model asks for the password: o
   // The shadow model rests only while it is the model that plays; a switch to any other model starts it.
   assert.equal(wakes!(['claude-fable-5-2'], 'claude-fable-5-2', 'claude-haiku-5-5'), true)
   assert.equal(wakes!(['claude-fable-5-2'], 'claude-fable-5-2', 'claude-fable-5-2'), false, 'the effort alone never wakes it')
-  assert.equal(wakes!(['claude-fable-5-2'], 'claude-sonnet-5-5', 'claude-haiku-5-5'), false, 'it runs already and keeps running')
-  assert.equal(wakes!(['claude-fable-5-2'], 'claude-sonnet-5-5', 'claude-fable-5-2'), false, 'this switch turns it off')
+  assert.equal(wakes!(['claude-fable-5-2'], 'claude-sonnet-5-6', 'claude-haiku-5-5'), false, 'it runs already and keeps running')
+  assert.equal(wakes!(['claude-fable-5-2'], 'claude-sonnet-5-6', 'claude-fable-5-2'), false, 'this switch turns it off')
   assert.equal(wakes!([], 'claude-fable-5-2', 'claude-haiku-5-5'), false, 'no shadow model is set')
-  assert.equal(wakes!(['claude-opus-5-5'], 'claude-opus-5', 'claude-haiku-5-5'), true, 'a current model that left the list counts as its successor')
+  assert.equal(wakes!(['claude-opus-5-6'], 'claude-opus-5', 'claude-haiku-5-5'), true, 'a current model that left the list counts as its successor')
 
   const { svc, server, password, post, state } = await webService(store => store.setKv('shadow_model', 'claude-fable-5-2'))
   const playing = () => [svc.strategist?.model, svc.strategist?.effort]
@@ -330,7 +339,7 @@ test('R63A-1 a switch that wakes a resting shadow model asks for the password: o
     assert.deepEqual((await shadowModels()).shadowModels, ['claude-fable-5-2'], 'the page is told which shadow models are set')
     assert.equal('shadowModel' in (await shadowModels()), false, 'one field, the list')
     // Each of these is cheaper on every price, and from then on every plan would also pay a Fable 5.2 shadow plan.
-    for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']) {
+    for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']) {
       const res = await post('/api/strategist', { model, effort: 'low' })
       assert.equal(res.status, 403, `${model} was switched on with one click and woke the Fable 5.2 shadow`)
       assert.deepEqual(playing(), ['claude-fable-5-2', 'medium'])
@@ -343,9 +352,9 @@ test('R63A-1 a switch that wakes a resting shadow model asks for the password: o
     res = await post('/api/strategist', { model: 'claude-haiku-5-5', effort: 'low', password })
     assert.equal(res.status, 200, await res.text())
     // The shadow runs now and keeps running: the rule is the prices and the effort, as before.
-    res = await post('/api/strategist', { model: 'claude-sonnet-5-5', effort: 'low' })
+    res = await post('/api/strategist', { model: 'claude-sonnet-5-6', effort: 'low' })
     assert.equal(res.status, 403, 'dearer than Haiku 5.5')
-    res = await post('/api/strategist', { model: 'claude-sonnet-5-5', effort: 'low', password })
+    res = await post('/api/strategist', { model: 'claude-sonnet-5-6', effort: 'low', password })
     assert.equal(res.status, 200, await res.text())
     res = await post('/api/strategist', { model: 'claude-haiku-5-5', effort: 'low' })
     assert.equal(res.status, 200, 'cheaper, and the shadow ran before and runs after: one click')
@@ -354,7 +363,7 @@ test('R63A-1 a switch that wakes a resting shadow model asks for the password: o
     assert.equal(res.status, 403)
     // A cheap shadow model: the switch to it turns the shadow off and is cheaper, one click. Away from it wakes it.
     svc.store.setKv('shadow_model', 'claude-haiku-5-5')
-    svc.setStrategist('claude-sonnet-5-5', 'low', 'test')
+    svc.setStrategist('claude-sonnet-5-6', 'low', 'test')
     res = await post('/api/strategist', { model: 'claude-haiku-5-5', effort: 'low' })
     assert.equal(res.status, 200, await res.text())
     // No shadow model set (or "off", or one the list does not have): nothing to wake.
@@ -362,7 +371,7 @@ test('R63A-1 a switch that wakes a resting shadow model asks for the password: o
       svc.store.setKv('shadow_model', setting)
       svc.setStrategist('claude-fable-5-2', 'low', 'test')
       assert.deepEqual((await shadowModels()).shadowModels, [], `shadow_model "${setting}"`)
-      res = await post('/api/strategist', { model: 'claude-opus-5-5', effort: 'low' })
+      res = await post('/api/strategist', { model: 'claude-opus-5-6', effort: 'low' })
       assert.equal(res.status, 200, `shadow_model "${setting}": ${await res.text()}`)
     }
     // The environment's shadow model counts like the database's.
@@ -371,7 +380,7 @@ test('R63A-1 a switch that wakes a resting shadow model asks for the password: o
     process.env.AGENT_SHADOW_MODEL = 'claude-fable-5-2'
     try {
       svc.setStrategist('claude-fable-5-2', 'low', 'test')
-      res = await post('/api/strategist', { model: 'claude-opus-5-5', effort: 'low' })
+      res = await post('/api/strategist', { model: 'claude-opus-5-6', effort: 'low' })
       assert.equal(res.status, 403, 'AGENT_SHADOW_MODEL rests and would wake')
     } finally {
       if (prev === undefined) delete process.env.AGENT_SHADOW_MODEL
@@ -386,7 +395,7 @@ test('R63A-1 a switch that wakes a resting shadow model asks for the password: o
 // makes a shadow model run that rested before it.
 test('SHADOWS-9 several shadow models: a switch that wakes the one that rested asks for the password, also a switch to another model of the list', async () => {
   const wakes = (web as unknown as { wakesShadow: (shadows: readonly string[], current: string, next: string) => boolean }).wakesShadow
-  const [haiku, sonnet, opus, fable] = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'] as const
+  const [haiku, sonnet, opus, fable] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'] as const
   assert.equal(wakes([haiku, fable], fable, sonnet), true, 'the second entry rested and wakes')
   assert.equal(wakes([fable, haiku], fable, sonnet), true, 'whatever the order')
   assert.equal(wakes([haiku, fable], fable, haiku), true, 'to another model of the list: that one goes to rest, but Fable 5.2 wakes')
@@ -417,7 +426,7 @@ test('SHADOWS-9 several shadow models: a switch that wakes the one that rested a
     assert.equal(res.status, 200, `less effort on the same model stays one click: ${await res.text()}`)
     res = await post('/api/strategist', { model: opus, effort: 'low', password })
     assert.equal(res.status, 200, await res.text())
-    // Opus 5.5 plays and both shadow models run. To Sonnet 5.5 both keep running: cheaper, one click.
+    // Opus 5.6 plays and both shadow models run. To Sonnet 5.6 both keep running: cheaper, one click.
     res = await post('/api/strategist', { model: sonnet, effort: 'low' })
     assert.equal(res.status, 200, `both ran before and run after: ${await res.text()}`)
     // To Haiku 5.5: it goes to rest and nothing wakes. Cheaper, one click.
@@ -429,9 +438,9 @@ test('SHADOWS-9 several shadow models: a switch that wakes the one that rested a
     svc.setStrategist(opus, 'low', 'test')
     assert.deepEqual(await told(), [opus, haiku])
     res = await post('/api/strategist', { model: sonnet, effort: 'low' })
-    assert.equal(res.status, 403, 'Sonnet 5.5 is cheaper than Opus 5.5, and the Opus 5.5 shadow would wake')
+    assert.equal(res.status, 403, 'Sonnet 5.6 is cheaper than Opus 5.6, and the Opus 5.6 shadow would wake')
     res = await post('/api/strategist', { model: haiku, effort: 'low' })
-    assert.equal(res.status, 403, 'Haiku 5.5 is cheaper and goes to rest, and the Opus 5.5 shadow would wake')
+    assert.equal(res.status, 403, 'Haiku 5.5 is cheaper and goes to rest, and the Opus 5.6 shadow would wake')
     assert.deepEqual(playing(), [opus, 'low'])
     // "off" anywhere in the setting: no shadow model is set, nothing to wake.
     svc.store.setKv('shadow_model', `${opus}, off`)
@@ -445,7 +454,7 @@ test('SHADOWS-9 several shadow models: a switch that wakes the one that rested a
     try {
       assert.deepEqual(await told(), [haiku, sonnet])
       res = await post('/api/strategist', { model: haiku, effort: 'low' })
-      assert.equal(res.status, 403, 'AGENT_SHADOW_MODEL: the Sonnet 5.5 shadow rests and would wake')
+      assert.equal(res.status, 403, 'AGENT_SHADOW_MODEL: the Sonnet 5.6 shadow rests and would wake')
     } finally {
       if (prev === undefined) delete process.env.AGENT_SHADOW_MODEL
       else process.env.AGENT_SHADOW_MODEL = prev
@@ -496,11 +505,11 @@ test('R63A-1 the dashboard asks for the password in the same cases, so the owner
   assert.match(text('claude-fable-5-2'), /^A model with a higher price or a higher effort costs more on every plan of every agent\./)
   // With several set, the dialog names them all and says which one wakes.
   const two = pageFunctions<(model: string) => string>(['wakesShadow', 'aiRaiseText'], { instance: { model: 'claude-fable-5-2', effort: 'low', models, efforts, shadowModels: ['claude-haiku-5-5', 'claude-fable-5-2'] } })
-  assert.equal(two('claude-sonnet-5-5'), 'Shadow plans are set to Haiku 5.5 and Fable 5.2 on this computer. Those by Fable 5.2 rest while Fable 5.2 plays. With another model playing, every plan of every agent also pays for a shadow plan by Fable 5.2. Your password confirms it.')
-  assert.equal(two('claude-haiku-5-5'), two('claude-sonnet-5-5'), 'the same when the pick is itself a shadow model')
-  const three = pageFunctions<(model: string) => string>(['wakesShadow', 'aiRaiseText'], { instance: { model: 'claude-opus-5-5', effort: 'low', models, efforts, shadowModels: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'] } })
-  assert.match(three('claude-sonnet-5-5'), /^Shadow plans are set to Haiku 5\.5, Sonnet 5\.5 and Opus 5\.5 on this computer\. Those by Opus 5\.5 rest while Opus 5\.5 plays\./)
-  for (const said of [two('claude-sonnet-5-5'), three('claude-sonnet-5-5')]) assert.doesNotMatch(said, /—|, and |, or /)
+  assert.equal(two('claude-sonnet-5-6'), 'Shadow plans are set to Haiku 5.5 and Fable 5.2 on this computer. Those by Fable 5.2 rest while Fable 5.2 plays. With another model playing, every plan of every agent also pays for a shadow plan by Fable 5.2. Your password confirms it.')
+  assert.equal(two('claude-haiku-5-5'), two('claude-sonnet-5-6'), 'the same when the pick is itself a shadow model')
+  const three = pageFunctions<(model: string) => string>(['wakesShadow', 'aiRaiseText'], { instance: { model: 'claude-opus-5-6', effort: 'low', models, efforts, shadowModels: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'] } })
+  assert.match(three('claude-sonnet-5-6'), /^Shadow plans are set to Haiku 5\.5, Sonnet 5\.6 and Opus 5\.6 on this computer\. Those by Opus 5\.6 rest while Opus 5\.6 plays\./)
+  for (const said of [two('claude-sonnet-5-6'), three('claude-sonnet-5-6')]) assert.doesNotMatch(said, /—|, and |, or /)
   // A page that got no list (an older server's answer still in the tab) asks by the prices alone and does not break.
   const none = pageFunctions<(model: string, effort: string) => boolean>(['wakesShadow', 'aiCostsMore'], { instance: { model: 'claude-fable-5-2', effort: 'low', models, efforts } })
   assert.equal(none('claude-haiku-5-5', 'low'), false)

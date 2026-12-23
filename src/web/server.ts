@@ -287,7 +287,7 @@ type AiPair = { model: string; effort: string; ownModelEffort?: string }
 
 /**
  * Whether a switch of the playing model or effort starts shadow plans (agent review of PR #63, R63A-1). A shadow entry
- * that is set rests while it plays: one written with its effort (`claude-opus-5-5:low`) while that model plays at that
+ * that is set rests while it plays: one written with its effort (`claude-opus-5-6:low`) while that model plays at that
  * effort, one without while its model plays at any effort (`rests` in src/strategist/shadow.ts). Under anything else
  * every plan also pays for a shadow plan by it. So a switch that starts one raises the AI spend however cheap the new
  * model or effort is, and needs the password like a dearer model. `shadows`: the entries that are set for the agent

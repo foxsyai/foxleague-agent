@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import Anthropic from '@anthropic-ai/sdk'
 import { Store } from '../src/store/db.ts'
-import { EFFORTS, MODELS, Strategist, deadlineMs, renderPlanRequest, roomFor, strategistChoice, usd, type ChatInput } from '../src/strategist/strategist.ts'
+import { EFFORTS, MODELS, PRICES, Strategist, currentModel, deadlineMs, renderPlanRequest, roomFor, strategistChoice, usd, type ChatInput } from '../src/strategist/strategist.ts'
 import { Proposals } from '../src/strategist/proposals.ts'
 import { cleanPage, undecidedPages } from '../src/strategist/manual.ts'
 import type { Config } from '../src/config.ts'
@@ -13,14 +13,14 @@ import { setup, snapshot } from './fixtures.ts'
 
 test('strategist choice: the web UI pick wins over the env, unknown effort falls back to medium', () => {
   const store = new Store('', ':memory:')
-  const cfg = { model: 'claude-sonnet-5-5' } as Config
+  const cfg = { model: 'claude-sonnet-5-6' } as Config
   const prev = process.env.AGENT_MODEL_EFFORT
   try {
     process.env.AGENT_MODEL_EFFORT = 'high'
-    assert.deepEqual(strategistChoice(store, cfg), { model: 'claude-sonnet-5-5', effort: 'high' })
-    store.setKv('strategist_model', 'claude-opus-5-5')
+    assert.deepEqual(strategistChoice(store, cfg), { model: 'claude-sonnet-5-6', effort: 'high' })
+    store.setKv('strategist_model', 'claude-opus-5-6')
     store.setKv('strategist_effort', 'xhigh')
-    assert.deepEqual(strategistChoice(store, cfg), { model: 'claude-opus-5-5', effort: 'xhigh' })
+    assert.deepEqual(strategistChoice(store, cfg), { model: 'claude-opus-5-6', effort: 'xhigh' })
     store.setKv('strategist_effort', 'turbo')
     assert.equal(strategistChoice(store, cfg).effort, 'medium')
   } finally {
@@ -32,7 +32,7 @@ test('strategist choice: the web UI pick wins over the env, unknown effort falls
 test('model cost: each attempt at its own model price when a fallback ran', () => {
   const tokens = { input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, cache_creation: null }
   const plain = { ...tokens, iterations: null } as unknown as Anthropic.Beta.BetaUsage
-  assert.equal(usd('claude-opus-5-5', plain), 4)
+  assert.equal(usd('claude-opus-5-6', plain), 4)
   const rescued = {
     ...tokens,
     iterations: [
@@ -64,11 +64,11 @@ test('server-side fallback only for classifier models, dropped for good if the A
   await create({ max_tokens: 10, messages: [] })
   assert.equal(calls.at(-1)!.fallbacks, undefined) // Sonnet 5: plain request
 
-  s.configure('claude-sonnet-5-5', 'high')
+  s.configure('claude-sonnet-5-6', 'high')
   await create({ max_tokens: 10, messages: [] })
-  assert.equal(calls.at(-1)!.fallbacks, 'default', 'Sonnet 5.5 takes the default fallback form')
+  assert.equal(calls.at(-1)!.fallbacks, 'default', 'Sonnet 5.6 takes the default fallback form')
   // The owner's list of 2026-11-11: four Claude models to choose from (test/model-list.test.ts has the prices of the others).
-  assert.deepEqual(Object.keys(MODELS).filter(id => id.startsWith('claude-')), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'], 'least to most capable')
+  assert.deepEqual(Object.keys(MODELS).filter(id => id.startsWith('claude-')), ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'], 'least to most capable')
   // Fable 5.2 (Anthropic, 9 November 2026): $8 in, $40 out and $0.20 for cache reads per million tokens, under the
   // same safety classifiers as Fable 5.1, so a declined plan is re-run on Anthropic's fallback.
   assert.deepEqual(MODELS['claude-fable-5-2'], { label: 'Fable 5.2', maxOutput: 128_000, price: [8, 40, 0.2] })
@@ -76,10 +76,10 @@ test('server-side fallback only for classifier models, dropped for good if the A
   await create({ max_tokens: 10, messages: [] })
   assert.equal(calls.at(-1)!.model, 'claude-fable-5-2')
   assert.equal(calls.at(-1)!.fallbacks, 'default', 'Fable 5.2 takes the default fallback form')
-  // Sonnet 5.5 reads from the cache at $0.10 per million tokens, half of Sonnet 5's price.
-  assert.deepEqual(MODELS['claude-sonnet-5-5']!.price, [2, 10, 0.1])
+  // Sonnet 5.6 reads from the cache at $0.10 per million tokens, half of Sonnet 5's price.
+  assert.deepEqual(MODELS['claude-sonnet-5-6']!.price, [2, 10, 0.1])
 
-  s.configure('claude-opus-5-5', 'high')
+  s.configure('claude-opus-5-6', 'high')
   await create({ max_tokens: 10, messages: [] })
   assert.equal(calls.at(-1)!.fallbacks, 'default')
   assert.deepEqual(calls.at(-1)!.betas, ['server-side-fallback-2026-07-01'])
@@ -262,10 +262,10 @@ test('XROOM-1: a Haiku 5.5 xhigh plan has room for the 48,000 tokens it filled o
 })
 
 test('LIM-1: each model of the list has its own output limit and every request\'s room is clamped to it: a model with a lower limit gets a smaller room instead of a 400', async () => {
-  // Anthropic's model table (models overview, "Max output"): Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 each 128,000.
+  // Anthropic's model table (models overview, "Max output"): Fable 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5 each 128,000.
   const limits = Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, (m as { maxOutput?: number }).maxOutput]))
   // DeepSeek's table gives both of its models 384,000.
-  assert.deepEqual(limits, { 'claude-haiku-5-5': 128_000, 'claude-sonnet-5-5': 128_000, 'claude-opus-5-5': 128_000, 'claude-fable-5-2': 128_000, 'deepseek-flash': 384_000, 'deepseek-v4-pro': 384_000 })
+  assert.deepEqual(limits, { 'claude-haiku-5-5': 128_000, 'claude-sonnet-5-6': 128_000, 'claude-opus-5-6': 128_000, 'claude-fable-5-2': 128_000, 'deepseek-flash': 384_000, 'deepseek-v4-pro': 384_000 })
   // A model that writes at most 20,000 tokens, added to the list for this test only.
   const SMALL = 'claude-small-for-this-test'
   const list = MODELS as Record<string, unknown>
@@ -318,10 +318,10 @@ test('XROOM-2: the nginx template waits for a manager chat at max effort as long
   // Talk to the manager waits for the whole answer inside one web request. When nginx gives up first, the page gets an
   // error and gives the message back with Send enabled, while the answer is still being written and paid for on the
   // server: a second Send pays for it twice.
-  const s = new Strategist('test-key', 'claude-opus-5-5', 'max')
+  const s = new Strategist('test-key', 'claude-opus-5-6', 'max')
   let room = 0
   ;(s as unknown as { client: unknown }).client = {
-    beta: { messages: { stream: (p: { max_tokens: number }) => ((room = p.max_tokens), { finalMessage: async () => ({ model: 'claude-opus-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 20 }, content: [{ type: 'text', text: 'ok' }] }) }) } },
+    beta: { messages: { stream: (p: { max_tokens: number }) => ((room = p.max_tokens), { finalMessage: async () => ({ model: 'claude-opus-5-6', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 20 }, content: [{ type: 'text', text: 'ok' }] }) }) } },
   }
   await s.discuss({ message: 'how are we doing?', source: 'test', defaultAgents: [0], agents: [{ index: 0, team: null, strategy: 'x', paused: false }], recent: [], digests: [] })
   const deadline = deadlineMs(room)
@@ -344,9 +344,11 @@ test('XROOM in the security review: its own section after the one of the per-age
   const open = section.slice(section.indexOf('\nStays open:\n')).replace(/\s+/g, ' ')
   assert.ok(section.includes('\nStays open:\n'))
   // The most one plan request costs at 80,000 and 96,000 tokens out, a prompt of about 120,000 tokens, from PRICES.
-  for (const [label, xhigh, max] of [['Haiku 5.5', 0.26, 0.3], ['Sonnet 5.5', 1.04, 1.2], ['Opus 5.5', 2.08, 2.4], ['Fable 5.2', 4.16, 4.8]] as const) {
-    const id = Object.keys(MODELS).find(m => MODELS[m]!.label === label)!
-    const [inP, outP] = id === 'claude-haiku-5-5' ? MODELS[id]!.long!.price : MODELS[id]!.price
+  // The section names the list of 2026-11-13; Sonnet 5.6 and Opus 5.6 took the place of the 5.5 pair at the same
+  // prices (MODELS-56), so its numbers hold for the list of today.
+  for (const [label, id, xhigh, max] of [['Haiku 5.5', 'claude-haiku-5-5', 0.26, 0.3], ['Sonnet 5.5', 'claude-sonnet-5-5', 1.04, 1.2], ['Opus 5.5', 'claude-opus-5-5', 2.08, 2.4], ['Fable 5.2', 'claude-fable-5-2', 4.16, 4.8]] as const) {
+    const [inP, outP] = id === 'claude-haiku-5-5' ? MODELS[id]!.long!.price : PRICES[id]!.price
+    assert.deepEqual(MODELS[currentModel(id)]!.price, PRICES[id]!.price, `${label}: the model of the list in its place costs the same`)
     assert.deepEqual([80_000, 96_000].map(out => Math.round((120_000 * inP + out * outP) / 1e4) / 100), [xhigh, max], label)
     assert.match(open, new RegExp(`${label} \\$${xhigh.toFixed(2)} (at xhigh )?and \\$${max.toFixed(2)}`), label)
   }

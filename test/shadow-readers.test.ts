@@ -28,7 +28,7 @@ const html = readFileSync(join(REPO, 'src/web/dashboard.html'), 'utf8')
 function testConfig(dir: string): Config {
   return {
     mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', dataDir: dir, gatewayUrl: 'http://127.0.0.1:9', apiUrl: 'http://127.0.0.1:9', foxleagueUrl: 'http://127.0.0.1:9',
-    gatewayRps: 5, apiRps: 1, foxleagueRps: 5, anthropicApiKey: undefined, model: 'claude-sonnet-5-5', telegramToken: undefined, telegramChatId: undefined,
+    gatewayRps: 5, apiRps: 1, foxleagueRps: 5, anthropicApiKey: undefined, model: 'claude-sonnet-5-6', telegramToken: undefined, telegramChatId: undefined,
     isServer: false, defaultDryRun: true, maxAgents: 5,
   } as Config
 }
@@ -171,8 +171,8 @@ type Row = Parameters<Store['addShadowPlan']>[0]
 const ok = (action: { type: string } & Record<string, unknown>) => ({ ok: true, type: action.type, action, reason: 'r' })
 const bad = (type: string, error: string) => ({ ok: false, type, action: { type }, error })
 const row = (more: Partial<Row> = {}): Row => ({
-  agentIndex: 0, realModel: 'claude-sonnet-5-5', realEffort: 'medium', shadowModel: 'claude-haiku-5-5', shadowEffort: 'medium', outcome: 'plan',
-  real: { summary: 'REAL sync and a casual game', actions: [ok({ type: 'sync' }), ok({ type: 'play_match', match_type: 'casual' })], usd: 0.15, servedBy: 'claude-sonnet-5-5' },
+  agentIndex: 0, realModel: 'claude-sonnet-5-6', realEffort: 'medium', shadowModel: 'claude-haiku-5-5', shadowEffort: 'medium', outcome: 'plan',
+  real: { summary: 'REAL sync and a casual game', actions: [ok({ type: 'sync' }), ok({ type: 'play_match', match_type: 'casual' })], usd: 0.15, servedBy: 'claude-sonnet-5-6' },
   shadow: { summary: 'SHADOW the same', actions: [ok({ type: 'play_match', match_type: 'ranked' }), ok({ type: 'sync' })] },
   inputTokens: 90_000, outputTokens: 2_000, cacheReadTokens: 0, cacheWriteTokens: 0, usd: 0.01, ms: 12_000, ...more,
 })
@@ -216,7 +216,7 @@ test('SHADOW-13 shadow-report: how many, how many with a valid tool call, action
   const text = shadowReport(store.shadowPlans(null), { agentIndex: null, last: 2 })
   const lines = text.split('\n')
   assert.match(lines[0]!, /^Shadow plans \(all agents\): 6, from \d{4}-\d\d-\d\d \d\d:\d\d to \d{4}-\d\d-\d\d \d\d:\d\d UTC$/)
-  assert.equal(lines[1], 'Models: Haiku 5.5 (medium) next to Sonnet 5.5 (medium)')
+  assert.equal(lines[1], 'Models: Haiku 5.5 (medium) next to Sonnet 5.6 (medium)')
   assert.equal(lines[2], 'With a valid tool call: 3 of 6 (1 declined, 1 error, 1 no answer in time)')
   assert.equal(lines[3], 'Actions proposed by the shadow: 5, of which 4 parsed (the parser rejected 1)')
   assert.equal(lines[4], 'Same action types as the real plan of the same tick: 2 of 3', 'the same types in another order, and no action on both sides')
@@ -225,7 +225,7 @@ test('SHADOW-13 shadow-report: how many, how many with a valid tool call, action
   assert.equal(lines[7], 'A shadow plan is judged by reading it: nothing here says which plan was the better one.')
   assert.equal(lines[9], 'The last 2:')
   assert.match(lines[10]!, /^\d{4}-\d\d-\d\d \d\d:\d\d agent 1$/)
-  assert.equal(lines[11], '  real   Sonnet 5.5 (medium): no actions')
+  assert.equal(lines[11], '  real   Sonnet 5.6 (medium): no actions')
   assert.equal(lines[12], '         REAL nothing to do')
   assert.equal(lines[13], '  shadow Haiku 5.5 (medium), $0.0080, 4 s: no actions')
   assert.equal(lines[14], '         SHADOW nothing either')
@@ -239,7 +239,7 @@ test('SHADOW-13 shadow-report: how many, how many with a valid tool call, action
 // together, and one "real" line per shadow row.
 test('SHADOWS-10 shadow-report with several shadow models: the summary once per model, and the shadow plans of one real plan grouped under one real line', async () => {
   const { shadowReport } = await import('../src/strategist/shadow.ts')
-  const HAIKU = 'claude-haiku-5-5', OPUS = 'claude-opus-5-5'
+  const HAIKU = 'claude-haiku-5-5', OPUS = 'claude-opus-5-6'
   const store = new Store('', ':memory:')
   /** One shadow plan, recorded at the given minute of 12 Nov. */
   const add = (at: string, more: Partial<Row>) => {
@@ -251,28 +251,28 @@ test('SHADOWS-10 shadow-report with several shadow models: the summary once per 
   // Tick A, agent 1: both shadow models answered with a plan.
   add('10:00', { shadowModel: HAIKU })
   add('10:00', { shadowModel: OPUS, shadow: { summary: 'SHADOW a bid', actions: [ok({ type: 'bid', nonce: 4242, foxsy: 777 }), ok({ type: 'sync' }), bad('fly_to_the_moon', 'unknown action type')] }, usd: 0.03, ms: 20_000 })
-  // Tick B, agent 2, the same words in its real plan: Opus 5.5 answered first, Haiku 5.5 declined.
+  // Tick B, agent 2, the same words in its real plan: Opus 5.6 answered first, Haiku 5.5 declined.
   add('10:01', { agentIndex: 1, shadowModel: OPUS, shadow: { summary: 'SHADOW waits', actions: [] }, usd: 0.02, ms: 8_000 })
   add('10:01', { agentIndex: 1, shadowModel: HAIKU, outcome: 'refused', shadow: { summary: 'model declined to plan (cyber)', actions: [] }, usd: 0.002, ms: 1_000 })
-  // Tick C, agent 1: Opus 5.5 answered at once, Haiku 5.5 was given up ten minutes later.
+  // Tick C, agent 1: Opus 5.6 answered at once, Haiku 5.5 was given up ten minutes later.
   add('10:20', { real: nothing, shadowModel: OPUS, shadow: { summary: 'SHADOW nothing either', actions: [] }, usd: 0.008, ms: 4_000 })
   add('10:30', { real: nothing, shadowModel: HAIKU, outcome: 'timeout', ...failed, ms: 600_000 })
-  // Tick D, agent 1, an hour and a half after tick A with the very same real plan: only Haiku 5.5 (Opus 5.5 was still busy).
+  // Tick D, agent 1, an hour and a half after tick A with the very same real plan: only Haiku 5.5 (Opus 5.6 was still busy).
   add('11:30', { shadowModel: HAIKU })
   const text = shadowReport(store.shadowPlans(null), { agentIndex: null, last: 3 })
   assert.deepEqual(text.split('\n'), [
     'Shadow plans (all agents): 7 by 2 shadow models, from 2026-11-12 10:00 to 2026-11-12 11:30 UTC',
     '',
     'Haiku 5.5: 4 shadow plans',
-    'Models: Haiku 5.5 (medium) next to Sonnet 5.5 (medium)',
+    'Models: Haiku 5.5 (medium) next to Sonnet 5.6 (medium)',
     'With a valid tool call: 2 of 4 (1 declined, 1 no answer in time)',
     'Actions proposed by the shadow: 4, of which 4 parsed',
     'Same action types as the real plan of the same tick: 2 of 2',
     'Average cost: $0.0055 a shadow plan ($0.02 in all); the real plans of the same ticks: $0.1500 each',
     'Average time: 8 s over the 3 that answered',
     '',
-    'Opus 5.5: 3 shadow plans',
-    'Models: Opus 5.5 (medium) next to Sonnet 5.5 (medium)',
+    'Opus 5.6: 3 shadow plans',
+    'Models: Opus 5.6 (medium) next to Sonnet 5.6 (medium)',
     'With a valid tool call: 3 of 3',
     'Actions proposed by the shadow: 3, of which 2 parsed (the parser rejected 1)',
     'Same action types as the real plan of the same tick: 1 of 3',
@@ -284,25 +284,25 @@ test('SHADOWS-10 shadow-report with several shadow models: the summary once per 
     'The last 3:',
     // Tick D: the same agent and the same real plan as tick A, but not the same tick.
     '2026-11-12 11:30 agent 1',
-    '  real   Sonnet 5.5 (medium): sync, play_match',
+    '  real   Sonnet 5.6 (medium): sync, play_match',
     '         REAL sync and a casual game',
     '  shadow Haiku 5.5 (medium), $0.0100, 12 s: play_match, sync',
     '         SHADOW the same',
     // Tick C: one real line, then each shadow model in the order of the list of models.
     '2026-11-12 10:20 agent 1',
-    '  real   Sonnet 5.5 (medium): no actions',
+    '  real   Sonnet 5.6 (medium): no actions',
     '         REAL nothing to do',
     '  shadow Haiku 5.5 (medium), $0.0000, 600 s: no answer in time',
     '         ',
-    '  shadow Opus 5.5 (medium), $0.0080, 4 s: no actions',
+    '  shadow Opus 5.6 (medium), $0.0080, 4 s: no actions',
     '         SHADOW nothing either',
     // Tick B: another agent with the same real plan is another real plan.
     '2026-11-12 10:01 agent 2',
-    '  real   Sonnet 5.5 (medium): sync, play_match',
+    '  real   Sonnet 5.6 (medium): sync, play_match',
     '         REAL sync and a casual game',
     '  shadow Haiku 5.5 (medium), $0.0020, 1 s: declined',
     '         model declined to plan (cyber)',
-    '  shadow Opus 5.5 (medium), $0.0200, 8 s: no actions',
+    '  shadow Opus 5.6 (medium), $0.0200, 8 s: no actions',
     '         SHADOW waits',
   ])
   // Every tick when asked for more than there are, tick A last with its two shadow plans under one real line.
@@ -310,11 +310,11 @@ test('SHADOWS-10 shadow-report with several shadow models: the summary once per 
   assert.equal(all[20], 'The last 4:')
   assert.deepEqual(all.slice(-7), [
     '2026-11-12 10:00 agent 1',
-    '  real   Sonnet 5.5 (medium): sync, play_match',
+    '  real   Sonnet 5.6 (medium): sync, play_match',
     '         REAL sync and a casual game',
     '  shadow Haiku 5.5 (medium), $0.0100, 12 s: play_match, sync',
     '         SHADOW the same',
-    '  shadow Opus 5.5 (medium), $0.0300, 20 s: bid, sync (+1 rejected)',
+    '  shadow Opus 5.6 (medium), $0.0300, 20 s: bid, sync (+1 rejected)',
     '         SHADOW a bid',
   ])
   assert.equal(all.filter(l => l.startsWith('  real ')).length, 4, 'one real line per real plan')
@@ -322,7 +322,7 @@ test('SHADOWS-10 shadow-report with several shadow models: the summary once per 
   // One agent: its own shadow plans only, still per model.
   const second = shadowReport(store.shadowPlans(1), { agentIndex: 1 }).split('\n')
   assert.equal(second[0], 'Shadow plans (agent 2): 2 by 2 shadow models, from 2026-11-12 10:01 to 2026-11-12 10:01 UTC')
-  assert.deepEqual([second[2], second[10]], ['Haiku 5.5: 1 shadow plan', 'Opus 5.5: 1 shadow plan'])
+  assert.deepEqual([second[2], second[10]], ['Haiku 5.5: 1 shadow plan', 'Opus 5.6: 1 shadow plan'])
   assert.equal(second[20], 'The last 1:')
   // The same model twice next to one real plan (it cannot be the same tick) is two real plans; a model that has
   // left the list keeps its block, named by its id, after the models of the list.
@@ -336,7 +336,7 @@ test('SHADOWS-10 shadow-report with several shadow models: the summary once per 
   // One shadow model, as before this change: the report reads as it did (SHADOW-13 pins every line of it).
   const one = new Store('', ':memory:')
   one.addShadowPlan(row())
-  assert.match(shadowReport(one.shadowPlans(null)), /^Shadow plans \(all agents\): 1, from [^\n]+ UTC\nModels: Haiku 5\.5 \(medium\) next to Sonnet 5\.5 \(medium\)\nWith a valid tool call: 1 of 1\n/)
+  assert.match(shadowReport(one.shadowPlans(null)), /^Shadow plans \(all agents\): 1, from [^\n]+ UTC\nModels: Haiku 5\.5 \(medium\) next to Sonnet 5\.6 \(medium\)\nWith a valid tool call: 1 of 1\n/)
 })
 
 test('SHADOW-14 cli shadow-report reads next to an open database and writes nothing, also where the table does not exist yet', () => {
@@ -393,16 +393,16 @@ test('SHADOW-15 the guides: the server guide\'s own command switches shadow plan
   const dir = mkdtempSync(join(tmpdir(), 'foxagent-shadow-'))
   const store = new Store(dir) // the running service's connection
   const set = (key: string, value: string) => spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', script.replace('/var/lib/foxleague-agent/agent.db', join(dir, 'agent.db')), key, value], { encoding: 'utf8', timeout: 60_000 })
-  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-5'), { models: [], effort: 'medium', leftOut: [] }, 'off before anything is set')
+  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-6'), { models: [], effort: 'medium', leftOut: [] }, 'off before anything is set')
   let r = set('shadow_model', 'claude-haiku-5-5')
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-5'), { models: ['claude-haiku-5-5'], effort: 'medium', leftOut: [] })
+  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-6'), { models: ['claude-haiku-5-5'], effort: 'medium', leftOut: [] })
   r = set('shadow_effort', 'low')
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-5'), { models: ['claude-haiku-5-5'], effort: 'low', leftOut: [] })
+  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-6'), { models: ['claude-haiku-5-5'], effort: 'low', leftOut: [] })
   r = set('shadow_model', 'off')
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-5'), { models: [], effort: 'low', leftOut: [] })
+  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-6'), { models: [], effort: 'low', leftOut: [] })
   assert.match(guide, /`agents`, `snapshot 1`, `log 1`, `mode dry`, `kill on`, `check-keys`, `shadow-report`/, 'among the operator commands')
   assert.match(guide, /agentctl\.sh shadow-report 3 {4}# agent 3/)
   assert.match(read('README.md'), /\.\/cli\.sh shadow-report \[N\]/)
@@ -441,13 +441,13 @@ test('SHADOWS-11 the guides say how to set several shadow models, what each cost
   const script = guide.match(/^SET='([^'\n]+)'$/m)?.[1]
   assert.ok(script)
   const two = part.match(/-e "\$SET" shadow_model (\S+,\S+)\n/)?.[1]
-  assert.equal(two, 'claude-haiku-5-5,claude-sonnet-5-5', 'docs/SERVER.md gives the command for two shadow models')
+  assert.equal(two, 'claude-haiku-5-5,claude-sonnet-5-6', 'docs/SERVER.md gives the command for two shadow models')
   const dir = mkdtempSync(join(tmpdir(), 'foxagent-shadow-'))
   const store = new Store(dir)
   const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', script.replace('/var/lib/foxleague-agent/agent.db', join(dir, 'agent.db')), 'shadow_model', two], { encoding: 'utf8', timeout: 60_000 })
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(shadowChoices(store, 'claude-opus-5-5'), { models: ['claude-haiku-5-5', 'claude-sonnet-5-5'], effort: 'medium', leftOut: [] })
-  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-5').models, ['claude-haiku-5-5'], 'the one that plays rests')
+  assert.deepEqual(shadowChoices(store, 'claude-opus-5-6'), { models: ['claude-haiku-5-5', 'claude-sonnet-5-6'], effort: 'medium', leftOut: [] })
+  assert.deepEqual(shadowChoices(store, 'claude-sonnet-5-6').models, ['claude-haiku-5-5'], 'the one that plays rests')
   for (const said of [
     /You can set several shadow models at once\. Each gets the same request at the same moment and is recorded by itself\. Each adds its own cost to every plan\./,
     /Several models go into the one setting, separated by commas\./,
@@ -462,7 +462,7 @@ test('SHADOWS-11 the guides say how to set several shadow models, what each cost
     /a model that is still answering an agent's earlier request skips that agent's next plan, while the other shadow models go on/,
   ]) assert.match(flat, said)
   assert.doesNotMatch(part, /—|\bbot\b/i)
-  assert.match(read('.env.example'), /^# Several models, separated by commas \(claude-haiku-5-5,claude-sonnet-5-5\), each get the request and each cost their own\n# price\. /m)
+  assert.match(read('.env.example'), /^# Several models, separated by commas \(claude-haiku-5-5,claude-sonnet-5-6\), each get the request and each cost their own\n# price\. /m)
   assert.match(read('README.md'), /\.\/cli\.sh shadow-report \[N\] {5}# what each shadow model would have planned \(shadow plans, docs\/SERVER\.md\)/)
 
   // The public pages: several at once, each at its own cost; still no number, no model named and no promise.

@@ -66,8 +66,8 @@ Guardian off there just for FoxLeague ([Which wallet to give an agent](/use/impo
 
 ### Which AI model should I pick?
 
-Haiku 5.5 at high effort is the default and plays well at the lowest cost. Sonnet 5.5 plans more carefully and acts
-less; Opus 5.5 is the most active and costs the most of the three. Fable 5.2, the most capable, costs more still.
+Haiku 5.5 at high effort is the default and plays well at the lowest cost. Sonnet 5.6 costs more for each plan; Opus
+5.6 costs the most of the three. Fable 5.2, the most capable, costs more still.
 DeepSeek Flash and DeepSeek V4 Pro are an option if you add a DeepSeek key. Nobody has measured yet how well they play
 FoxLeague. A plan made with one goes to DeepSeek, a company in China ([Your keys](/start/keys/#1b-deepseek-ai-key-optional)).
 Higher effort means more thinking per plan. You can change it any time in the Strategist box; a dearer model or a

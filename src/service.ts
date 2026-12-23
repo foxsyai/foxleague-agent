@@ -736,7 +736,7 @@ export class Service {
     return MODELS[model]?.label ?? model
   }
 
-  /** The models refused with a 403 apart from `model`, as the owner reads them ("Opus 5.5 and Sonnet 5.5"). */
+  /** The models refused with a 403 apart from `model`, as the owner reads them ("Opus 5.6 and Sonnet 5.6"). */
   private otherRefused(model: string): string {
     const labels = [...this.accountStops.values()].flatMap(s => (s.model !== null && s.model !== model ? [this.modelLabel(s.model)] : []))
     return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : (labels[0] ?? '')

@@ -21,8 +21,8 @@ import { Sessions, hashPassword } from '../src/web/auth.ts'
 import * as web from '../src/web/server.ts'
 import { snapshot } from './fixtures.ts'
 
-const OPUS = 'claude-opus-5-5'
-const SONNET = 'claude-sonnet-5-5'
+const OPUS = 'claude-opus-5-6'
+const SONNET = 'claude-sonnet-5-6'
 const HAIKU = 'claude-haiku-5-5'
 const FABLE = 'claude-fable-5-2'
 
@@ -67,7 +67,7 @@ test('PAM-2 the effective pair: its own model and effort where it has them, else
     const c = choose({ aiModel: odd, aiEffort: 'low' })
     assert.deepEqual([c.model, c.effort], [OPUS, 'low'], `${odd}: the all-agents model, the own effort still holds`)
     assert.equal(c.ignored.length, 1)
-    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2\\): it plays the all-agents model ${OPUS}$`))
+    assert.match(c.ignored[0]!, new RegExp(`^its own model ${odd} is not on the list \\(deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2\\): it plays the all-agents model ${OPUS}$`))
   }
   const turbo = choose({ aiModel: HAIKU, aiEffort: 'turbo' })
   assert.deepEqual([turbo.model, turbo.effort], [HAIKU, 'high'], 'Haiku 5.5 at the all-agents effort: never the all-agents model because of the effort')
@@ -170,13 +170,13 @@ test('PAM-3 each agent plans with its own model and effort, the others with the 
   assert.notEqual(m.inner.strategistFor(HAIKU), m.svc.strategist)
   assert.equal(m.inner.strategistFor(SONNET), m.svc.strategist)
   assert.deepEqual([m.svc.strategist!.model, m.svc.strategist!.effort], [SONNET, 'medium'], 'the all-agents pair is unchanged')
-  // The bill: Haiku 5.5 twice (1,000 in and 200 out at $0.10 and $0.50), Sonnet 5.5 twice ($2 and $10).
+  // The bill: Haiku 5.5 twice (1,000 in and 200 out at $0.10 and $0.50), Sonnet 5.6 twice ($2 and $10).
   assert.ok(Math.abs(Number(m.svc.store.getKv('model_usd_total')) - (2 * 0.0002 + 2 * 0.004)) < 1e-12, m.svc.store.getKv('model_usd_total'))
   // Every agent ran its own plan.
   assert.deepEqual(m.ran.map(r => r.index), [0, 1, 2, 3])
   // The plan's cost line names the AI where it is not the all-agents one; the next request never reads that line.
   assert.match(m.svc.store.getKv('last_plan_0')!, /\nmodel cost \$0\.0002, Haiku 5\.5 at high effort \(cache read 0 tokens\)$/)
-  assert.match(m.svc.store.getKv('last_plan_2')!, /\nmodel cost \$0\.0040, Sonnet 5\.5 at low effort \(cache read 0 tokens\)$/)
+  assert.match(m.svc.store.getKv('last_plan_2')!, /\nmodel cost \$0\.0040, Sonnet 5\.6 at low effort \(cache read 0 tokens\)$/)
   assert.match(m.svc.store.getKv('last_plan_1')!, /\nmodel cost \$0\.0040 \(cache read 0 tokens\)$/, 'the all-agents pair: the line as before')
   await m.svc.tick(0)
   assert.doesNotMatch(m.requests.at(-1)!.messages[0]!.content, /Haiku|model cost/)
@@ -196,7 +196,7 @@ test('PAM-4 an own value the list does not know, written by hand on the server: 
   for (let k = 0; k < 2; k++) for (const i of [0, 1]) await m.svc.tick(i)
   assert.deepEqual(m.requests.map(asked), [[SONNET, 'medium', 16_000], [HAIKU, 'medium', 16_000], [SONNET, 'medium', 16_000], [HAIKU, 'medium', 16_000]], 'never an unknown model, never a dearer one than its own')
   const said = (re: RegExp) => logged.filter(l => re.test(l)).length
-  assert.equal(said(/agent 1: its own model gpt-oss is not on the list \([^)]*\): it plays the all-agents model claude-sonnet-5-5; its own effort turbo is not one of low, medium, high, xhigh, max: it plays the all-agents effort medium$/), 1, logged.join(' | '))
+  assert.equal(said(/agent 1: its own model gpt-oss is not on the list \([^)]*\): it plays the all-agents model claude-sonnet-5-6; its own effort turbo is not one of low, medium, high, xhigh, max: it plays the all-agents effort medium$/), 1, logged.join(' | '))
   assert.equal(said(/agent 2: its own effort ultra is not one of low, medium, high, xhigh, max: it plays the all-agents effort medium$/), 1, logged.join(' | '))
   // Corrected on the machine: it plays its own, and nothing more is said.
   logged.length = 0
@@ -272,7 +272,7 @@ test('PAM-6 the setting: an entry may carry its effort (model:effort); each agen
     const store = new Store('', ':memory:')
     const runs = (playing: { model: string; effort: string }, index: number | null = null) => shadow.shadowRuns!(shadow.shadowChoices(store, playing, index))
     const opusHigh = { model: OPUS, effort: 'high' }
-    // The owner's test on agent 7 (index 6): Opus 5.5 at three other efforts next to Opus 5.5 at high.
+    // The owner's test on agent 7 (index 6): Opus 5.6 at three other efforts next to Opus 5.6 at high.
     store.setKv('shadow_model_agent_7', `${OPUS}:low,${OPUS}:medium,${OPUS}:xhigh`)
     assert.deepEqual(shadow.shadowChoices(store, opusHigh, 6), { models: [`${OPUS}:low`, `${OPUS}:medium`, `${OPUS}:xhigh`], effort: 'medium', leftOut: [] })
     assert.deepEqual(runs(opusHigh, 6), [{ model: OPUS, effort: 'low' }, { model: OPUS, effort: 'medium' }, { model: OPUS, effort: 'xhigh' }])
@@ -308,7 +308,7 @@ test('PAM-6 the setting: an entry may carry its effort (model:effort); each agen
       `${OPUS}:turbo has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}:HIGH has an effort that is not one of low, medium, high, xhigh, max`,
       `${OPUS}: has an effort that is not one of low, medium, high, xhigh, max`,
-      'gpt-oss:low is not a model on the list (deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2)',
+      'gpt-oss:low is not a model on the list (deepseek-flash, deepseek-v4-pro, claude-haiku-5-5, claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2)',
     ])
     assert.deepEqual(shadow.shadowModelsSet(store, 2), [`${HAIKU}:low`], 'the web rule reads the entries that can run')
     // A repeated pair counts once, said nowhere: written twice, or once with and once without the effort shadow_effort gives.
@@ -324,7 +324,7 @@ test('PAM-6 the setting: an entry may carry its effort (model:effort); each agen
     // The all-agents list takes efforts too.
     store.setKv('shadow_model', `${SONNET}:low, ${SONNET}`)
     store.setKv('shadow_effort', 'medium')
-    assert.deepEqual(runs({ model: SONNET, effort: 'low' }, 9), [], 'Sonnet 5.5 at low plays: both entries rest')
+    assert.deepEqual(runs({ model: SONNET, effort: 'low' }, 9), [], 'Sonnet 5.6 at low plays: both entries rest')
     assert.deepEqual(runs({ model: OPUS, effort: 'low' }, 9), [{ model: SONNET, effort: 'low' }, { model: SONNET, effort: 'medium' }])
     // The settings of before read byte for byte as before, with the playing model given alone (no effort known).
     store.setKv('shadow_model', `${HAIKU}, ${OPUS}`)
@@ -360,15 +360,15 @@ test('PAM-7 in the service: an agent with its own list asks the same model at th
     assert.deepEqual(kept.map(k => [k.agentIndex, k.realModel, k.realEffort, k.shadowModel, k.shadowEffort, k.outcome]).sort(), [
       [0, OPUS, 'high', OPUS, 'low', 'plan'], [0, OPUS, 'high', OPUS, 'medium', 'plan'], [0, OPUS, 'high', OPUS, 'xhigh', 'plan'],
     ])
-    assert.deepEqual(m.svc.store.activity(0, 20).filter(r => r.kind === 'shadow').map(r => r.summary.match(/^shadow plan by [^,]+, \$[\d.]+/)?.[0]).sort(), ['shadow plan by Opus 5.5 (low), $0.0080', 'shadow plan by Opus 5.5 (medium), $0.0080', 'shadow plan by Opus 5.5 (xhigh), $0.0080'])
-    // The bill: the real plan and each shadow plan at Opus 5.5's price.
+    assert.deepEqual(m.svc.store.activity(0, 20).filter(r => r.kind === 'shadow').map(r => r.summary.match(/^shadow plan by [^,]+, \$[\d.]+/)?.[0]).sort(), ['shadow plan by Opus 5.6 (low), $0.0080', 'shadow plan by Opus 5.6 (medium), $0.0080', 'shadow plan by Opus 5.6 (xhigh), $0.0080'])
+    // The bill: the real plan and each shadow plan at Opus 5.6's price.
     assert.ok(Math.abs(Number(m.svc.store.getKv('model_usd_total')) - 4 * 0.008) < 1e-12, m.svc.store.getKv('model_usd_total'))
     // Another agent follows the all-agents list, which is off: one request, no shadow.
     const before = m.requests.length
     await m.svc.tick(1)
     await m.settled()
     assert.deepEqual(m.requests.slice(before).map(asked), [[SONNET, 'medium', 16_000]])
-    // The guard: Opus 5.5 at low still on its way holds back only its own next shadow plan, not medium or xhigh.
+    // The guard: Opus 5.6 at low still on its way holds back only its own next shadow plan, not medium or xhigh.
     hang.add(`${OPUS}:low`)
     await m.svc.tick(0)
     await new Promise(r => setTimeout(r, 30))
@@ -376,7 +376,7 @@ test('PAM-7 in the service: an agent with its own list asks the same model at th
     await m.svc.tick(0)
     await new Promise(r => setTimeout(r, 30))
     assert.deepEqual(m.requests.slice(second).map(asked), [[OPUS, 'high', 32_000], [OPUS, 'medium', 16_000], [OPUS, 'xhigh', 80_000]], 'low is still on its way: not asked again')
-    // Nor another agent's same pair: agent 3 with its own list asks Opus 5.5 at low too... and hangs on it by itself.
+    // Nor another agent's same pair: agent 3 with its own list asks Opus 5.6 at low too... and hangs on it by itself.
     m.svc.store.setKv('shadow_model_agent_3', `${OPUS}:low`)
     const third = m.requests.length
     await m.svc.tick(2)
@@ -406,7 +406,7 @@ const webRules = web as unknown as {
 test('PAM-8 wakesShadow reads model and effort: an entry with an effort wakes when its pair stops playing, also on a lower effort; one without wakes only when its model stops playing', () => {
   const wakes = webRules.wakesShadow
   const at = (model: string, effort: string): Pair => ({ model, effort })
-  assert.equal(wakes([`${OPUS}:high`], at(OPUS, 'high'), at(OPUS, 'medium')), true, 'less effort, but the Opus 5.5 high shadow starts')
+  assert.equal(wakes([`${OPUS}:high`], at(OPUS, 'high'), at(OPUS, 'medium')), true, 'less effort, but the Opus 5.6 high shadow starts')
   assert.equal(wakes([`${OPUS}:high`], at(OPUS, 'medium'), at(OPUS, 'high')), false, 'it goes to rest')
   assert.equal(wakes([`${OPUS}:high`], at(OPUS, 'high'), at(SONNET, 'high')), true, 'another model')
   assert.equal(wakes([`${OPUS}:low`, `${OPUS}:medium`], at(OPUS, 'high'), at(OPUS, 'xhigh')), false, 'both ran before and run after')
@@ -445,9 +445,9 @@ test('PAM-9 an agent\'s own model or effort: dearer or higher needs the password
   const set = (i: number, body: Record<string, unknown>) => post(`/api/agents/${i}/settings`, body)
   try {
     assert.deepEqual([svc.strategist!.model, svc.strategist!.effort], [SONNET, 'medium'])
-    // Dearer than the all-agents Sonnet 5.5 it plays now: the password.
+    // Dearer than the all-agents Sonnet 5.6 it plays now: the password.
     let res = await set(0, { aiModel: OPUS })
-    assert.equal(res.status, 403, 'Opus 5.5 for one agent was switched on with one click')
+    assert.equal(res.status, 403, 'Opus 5.6 for one agent was switched on with one click')
     assert.deepEqual(own(0), ['', ''])
     res = await set(0, { aiModel: OPUS, password: 'wrong' })
     assert.equal(res.status, 403)
@@ -467,12 +467,12 @@ test('PAM-9 an agent\'s own model or effort: dearer or higher needs the password
     res = await set(0, { aiEffort: 'low' })
     assert.equal(res.status, 200, await res.text())
     assert.deepEqual(own(0), [HAIKU, 'low'])
-    // Back to the all-agents model: from Haiku 5.5 it lands on Sonnet 5.5, dearer: the password.
+    // Back to the all-agents model: from Haiku 5.5 it lands on Sonnet 5.6, dearer: the password.
     res = await set(0, { aiModel: '' })
     assert.equal(res.status, 403, 'back to "same as all agents" landed on a dearer model with one click')
     res = await set(0, { aiModel: '', password })
     assert.equal(res.status, 200, await res.text())
-    // From Fable 5.2 it lands on the cheaper Sonnet 5.5: one click.
+    // From Fable 5.2 it lands on the cheaper Sonnet 5.6: one click.
     assert.equal((await set(0, { aiModel: FABLE, password })).status, 200)
     res = await set(0, { aiModel: '' })
     assert.equal(res.status, 200, await res.text())
@@ -485,11 +485,11 @@ test('PAM-9 an agent\'s own model or effort: dearer or higher needs the password
       assert.equal(res.status, 400, JSON.stringify(body))
     }
     assert.deepEqual(own(0), ['', 'low'])
-    // The shadow plans of this agent (its own list, set on the machine). Sonnet 5.5 at high rests while it plays it.
+    // The shadow plans of this agent (its own list, set on the machine). Sonnet 5.6 at high rests while it plays it.
     svc.store.setKv('shadow_model_agent_2', `${SONNET}:high`)
     assert.equal((await set(1, { aiEffort: 'high', password })).status, 200)
     res = await set(1, { aiEffort: 'low' })
-    assert.equal(res.status, 403, 'less effort, but every plan of agent 2 would also pay for a Sonnet 5.5 shadow plan at high')
+    assert.equal(res.status, 403, 'less effort, but every plan of agent 2 would also pay for a Sonnet 5.6 shadow plan at high')
     res = await set(1, { aiEffort: 'low', password })
     assert.equal(res.status, 200, await res.text())
     res = await set(1, { aiModel: HAIKU })
@@ -543,7 +543,7 @@ test('PAM-10 the all-agents switch looks at what it changes: agents with their o
     for (const i of [0, 1]) svc.store.updateSettings(i, { aiModel: '', aiEffort: '' })
     svc.setStrategist(SONNET, 'high', 'test')
     res = await switchTo(SONNET, 'medium')
-    assert.equal(res.status, 403, 'less effort, but the Sonnet 5.5 shadow at high would start on every plan')
+    assert.equal(res.status, 403, 'less effort, but the Sonnet 5.6 shadow at high would start on every plan')
     res = await switchTo(SONNET, 'medium', password)
     assert.equal(res.status, 200, await res.text())
     // Every agent with its own effort: the all-agents effort moves nobody, one click. Their own lists hold the entry at
@@ -592,44 +592,44 @@ const row = (more: Partial<Row> = {}): Row => ({
   inputTokens: 90_000, outputTokens: 2_000, cacheReadTokens: 0, cacheWriteTokens: 0, usd: 0.01, ms: 10_000, ...more,
 })
 
-test('PAM-12 shadow-report: the numbers once per model and effort, labelled "Opus 5.5 (low)"; each real plan with its model and effort and its shadow plans at every effort below it; per agent', async () => {
+test('PAM-12 shadow-report: the numbers once per model and effort, labelled "Opus 5.6 (low)"; each real plan with its model and effort and its shadow plans at every effort below it; per agent', async () => {
   const { shadowReport } = await import('../src/strategist/shadow.ts')
   const store = new Store('', ':memory:')
   const add = (at: string, more: Partial<Row>) => {
     const id = store.addShadowPlan(row(more))
     store.db.prepare('UPDATE shadow_plans SET at = ? WHERE id = ?').run(`2026-11-13T${at}:07.000Z`, id)
   }
-  // Agent 7 on Opus 5.5 at high, two plans, each with Opus 5.5 at xhigh, low and medium (recorded in the order they answered).
+  // Agent 7 on Opus 5.6 at high, two plans, each with Opus 5.6 at xhigh, low and medium (recorded in the order they answered).
   for (const [at, real] of [['10:00', 'REAL sync and a casual game'], ['11:00', 'REAL nothing to do']] as const) {
     const r = { summary: real, actions: real.includes('sync') ? [ok('sync'), ok('play_match')] : [], usd: 0.2, servedBy: OPUS }
     add(at, { real: r, shadowEffort: 'xhigh', usd: 0.03, ms: 40_000, shadow: { summary: 'SHADOW xhigh bids', actions: [ok('bid'), ok('sync')] } })
     add(at, { real: r, shadowEffort: 'low', usd: 0.005, ms: 6_000 })
     add(at, { real: r, shadowEffort: 'medium', usd: 0.01, ms: 12_000, ...(at === '11:00' ? { outcome: 'timeout' as const, shadow: { summary: '', actions: [] }, usd: 0, ms: 600_000 } : {}) })
   }
-  // Agent 1 on Sonnet 5.5 at high with Sonnet 5.5 at low, in the same report for all agents.
+  // Agent 1 on Sonnet 5.6 at high with Sonnet 5.6 at low, in the same report for all agents.
   add('11:30', { agentIndex: 0, realModel: SONNET, shadowModel: SONNET, shadowEffort: 'low', usd: 0.002 })
   const text = shadowReport(store.shadowPlans(6), { agentIndex: 6, last: 2 })
   assert.deepEqual(text.split('\n'), [
     'Shadow plans (agent 7): 6 by 3 shadow pairs (model and effort), from 2026-11-13 10:00 to 2026-11-13 11:00 UTC',
     '',
-    'Opus 5.5 (low): 2 shadow plans',
-    'Models: Opus 5.5 (low) next to Opus 5.5 (high)',
+    'Opus 5.6 (low): 2 shadow plans',
+    'Models: Opus 5.6 (low) next to Opus 5.6 (high)',
     'With a valid tool call: 2 of 2',
     'Actions proposed by the shadow: 2, of which 2 parsed',
     'Same action types as the real plan of the same tick: 0 of 2',
     'Average cost: $0.0050 a shadow plan ($0.01 in all); the real plans of the same ticks: $0.2000 each',
     'Average time: 6 s over the 2 that answered',
     '',
-    'Opus 5.5 (medium): 2 shadow plans',
-    'Models: Opus 5.5 (medium) next to Opus 5.5 (high)',
+    'Opus 5.6 (medium): 2 shadow plans',
+    'Models: Opus 5.6 (medium) next to Opus 5.6 (high)',
     'With a valid tool call: 1 of 2 (1 no answer in time)',
     'Actions proposed by the shadow: 1, of which 1 parsed',
     'Same action types as the real plan of the same tick: 0 of 1',
     'Average cost: $0.0050 a shadow plan ($0.01 in all); the real plans of the same ticks: $0.2000 each',
     'Average time: 12 s over the 1 that answered',
     '',
-    'Opus 5.5 (xhigh): 2 shadow plans',
-    'Models: Opus 5.5 (xhigh) next to Opus 5.5 (high)',
+    'Opus 5.6 (xhigh): 2 shadow plans',
+    'Models: Opus 5.6 (xhigh) next to Opus 5.6 (high)',
     'With a valid tool call: 2 of 2',
     'Actions proposed by the shadow: 4, of which 4 parsed',
     'Same action types as the real plan of the same tick: 0 of 2',
@@ -640,31 +640,31 @@ test('PAM-12 shadow-report: the numbers once per model and effort, labelled "Opu
     '',
     'The last 2:',
     '2026-11-13 11:00 agent 7',
-    '  real   Opus 5.5 (high): no actions',
+    '  real   Opus 5.6 (high): no actions',
     '         REAL nothing to do',
-    '  shadow Opus 5.5 (low), $0.0050, 6 s: sync',
+    '  shadow Opus 5.6 (low), $0.0050, 6 s: sync',
     '         SHADOW sync',
-    '  shadow Opus 5.5 (medium), $0.0000, 600 s: no answer in time',
+    '  shadow Opus 5.6 (medium), $0.0000, 600 s: no answer in time',
     '         ',
-    '  shadow Opus 5.5 (xhigh), $0.0300, 40 s: bid, sync',
+    '  shadow Opus 5.6 (xhigh), $0.0300, 40 s: bid, sync',
     '         SHADOW xhigh bids',
     '2026-11-13 10:00 agent 7',
-    '  real   Opus 5.5 (high): sync, play_match',
+    '  real   Opus 5.6 (high): sync, play_match',
     '         REAL sync and a casual game',
-    '  shadow Opus 5.5 (low), $0.0050, 6 s: sync',
+    '  shadow Opus 5.6 (low), $0.0050, 6 s: sync',
     '         SHADOW sync',
-    '  shadow Opus 5.5 (medium), $0.0100, 12 s: sync',
+    '  shadow Opus 5.6 (medium), $0.0100, 12 s: sync',
     '         SHADOW sync',
-    '  shadow Opus 5.5 (xhigh), $0.0300, 40 s: bid, sync',
+    '  shadow Opus 5.6 (xhigh), $0.0300, 40 s: bid, sync',
     '         SHADOW xhigh bids',
   ])
   // All agents: one block per model and effort, the models of the list first, the efforts from the least.
   const all = shadowReport(store.shadowPlans(null), { agentIndex: null }).split('\n')
   assert.equal(all[0], 'Shadow plans (all agents): 7 by 4 shadow pairs (model and effort), from 2026-11-13 10:00 to 2026-11-13 11:30 UTC')
-  assert.deepEqual(all.filter(l => / shadow plans?$/.test(l)), ['Sonnet 5.5 (low): 1 shadow plan', 'Opus 5.5 (low): 2 shadow plans', 'Opus 5.5 (medium): 2 shadow plans', 'Opus 5.5 (xhigh): 2 shadow plans'])
-  assert.ok(all.includes('  real   Sonnet 5.5 (high): sync, play_match'))
+  assert.deepEqual(all.filter(l => / shadow plans?$/.test(l)), ['Sonnet 5.6 (low): 1 shadow plan', 'Opus 5.6 (low): 2 shadow plans', 'Opus 5.6 (medium): 2 shadow plans', 'Opus 5.6 (xhigh): 2 shadow plans'])
+  assert.ok(all.includes('  real   Sonnet 5.6 (high): sync, play_match'))
   // One model at one effort, as before: the report reads as it did.
-  assert.match(shadowReport(store.shadowPlans(0), { agentIndex: 0 }), /^Shadow plans \(agent 1\): 1, from [^\n]+ UTC\nModels: Sonnet 5\.5 \(low\) next to Sonnet 5\.5 \(high\)\n/)
+  assert.match(shadowReport(store.shadowPlans(0), { agentIndex: 0 }), /^Shadow plans \(agent 1\): 1, from [^\n]+ UTC\nModels: Sonnet 5\.6 \(low\) next to Sonnet 5\.6 \(high\)\n/)
 })
 
 // ---- where the model is shown and set: the CLI, Telegram ----
@@ -720,10 +720,10 @@ test('PAM-14 Telegram /status and the start message show an agent\'s model and e
   const lines = (await m.svc.command('status', [], '')).split('\n')
   // The first line is the running version (the one-click update, test/update-service.test.ts).
   assert.match(lines[0]!, /^foxleague-agent \d+\.\d+\.\d+/)
-  assert.match(lines[1]!, /strategist claude-sonnet-5-5 \(medium\)/)
+  assert.match(lines[1]!, /strategist claude-sonnet-5-6 \(medium\)/)
   assert.match(lines[2]!, /^agent 1 erd1\w+$/, 'the all-agents pair: nothing added')
   assert.match(lines[3]!, /^agent 2 erd1\w+ · Haiku 5\.5 at high$/)
-  assert.match(lines[4]!, /^agent 3 erd1\w+ · Sonnet 5\.5 at low$/)
+  assert.match(lines[4]!, /^agent 3 erd1\w+ · Sonnet 5\.6 at low$/)
   // The start message lists the agents with the same words.
   const src = readFileSync(join(REPO, 'src/service.ts'), 'utf8')
   const start = src.slice(src.indexOf('  async start(): Promise<void> {'), src.indexOf('  private schedule('))
@@ -781,8 +781,8 @@ test('PAM-16 the dashboard: an agent\'s own AI model and effort with "Same as al
   // The choices: "Same as all agents (<the all-agents one>)" first, then the models with their price, or the five efforts.
   const instance = { model: OPUS, effort: 'high', models, efforts, shadowModels: [] as string[], ownAi: 0 }
   assert.deepEqual(pageFunctions<() => string[][]>(['aiModelOptions'], { instance })(), [
-    ['', 'Same as all agents (Opus 5.5)'], ['deepseek-flash', 'DeepSeek Flash · $0.15 / $0.6 per M tokens'], ['deepseek-v4-pro', 'DeepSeek V4 Pro · $0.66 / $1.98 per M tokens'],
-    [HAIKU, 'Haiku 5.5 · $0.1 / $0.5 per M tokens'], [SONNET, 'Sonnet 5.5 · $2 / $10 per M tokens'], [OPUS, 'Opus 5.5 · $4 / $20 per M tokens'], [FABLE, 'Fable 5.2 · $8 / $40 per M tokens'],
+    ['', 'Same as all agents (Opus 5.6)'], ['deepseek-flash', 'DeepSeek Flash · $0.15 / $0.6 per M tokens'], ['deepseek-v4-pro', 'DeepSeek V4 Pro · $0.66 / $1.98 per M tokens'],
+    [HAIKU, 'Haiku 5.5 · $0.1 / $0.5 per M tokens'], [SONNET, 'Sonnet 5.6 · $2 / $10 per M tokens'], [OPUS, 'Opus 5.6 · $4 / $20 per M tokens'], [FABLE, 'Fable 5.2 · $8 / $40 per M tokens'],
   ])
   assert.deepEqual(pageFunctions<() => string[][]>(['sameEffort', 'aiEffortOptions'], { instance })(), [['', 'Same as all agents (high)'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']])
 
@@ -828,19 +828,19 @@ test('PAM-16 the dashboard: an agent\'s own AI model and effort with "Same as al
   const tag = pageFunctions<(b: unknown) => string>(['aiTag'], { instance })
   assert.equal(tag({ ai: { model: OPUS, effort: 'high' } }), '')
   assert.equal(tag({ ai: { model: HAIKU, effort: 'high' } }), 'Haiku 5.5, high')
-  assert.equal(tag({ ai: { model: OPUS, effort: 'low' } }), 'Opus 5.5, low')
+  assert.equal(tag({ ai: { model: OPUS, effort: 'low' } }), 'Opus 5.6, low')
   assert.match(html, /b\.source === 'imported' \? el\('span', \{ class: 'vmode imported'[\s\S]{0,400}aiTag\(b\)/, 'the tab shows it')
   const count = (n: number) => pageFunctions<() => string>(['ownAiText'], { instance: { ...instance, ownAi: n } })()
   assert.deepEqual([count(0), count(1), count(7)], ['', ' · 1 agent uses its own model or effort', ' · 7 agents use their own model or effort'])
   assert.match(html, /\+ ownAiText\(\)/)
   // The hint under the fields: what the agent plays, its shadow plans set on the server.
   const hint = pageFunctions<(b: unknown, form: unknown) => string>(['ownAiHint'], { instance })
-  assert.equal(hint({ ai: { model: OPUS, effort: 'high', own: { model: null, effort: null }, ignored: [], shadows: [] } }, { aiModel: '', aiEffort: '' }), 'Plays Opus 5.5 at high effort, the same as all agents.')
+  assert.equal(hint({ ai: { model: OPUS, effort: 'high', own: { model: null, effort: null }, ignored: [], shadows: [] } }, { aiModel: '', aiEffort: '' }), 'Plays Opus 5.6 at high effort, the same as all agents.')
   assert.equal(hint({ ai: { model: SONNET, effort: 'high', own: { model: SONNET, effort: 'high' }, ignored: [], shadows: [`${SONNET}:low`, `${SONNET}:medium`, `${SONNET}:xhigh`], ownShadows: true } }, { aiModel: SONNET, aiEffort: 'high' }),
-    'Plays Sonnet 5.5 at high effort, its own. Shadow plans set on the server for this agent: Sonnet 5.5 (low), Sonnet 5.5 (medium) and Sonnet 5.5 (xhigh).')
+    'Plays Sonnet 5.6 at high effort, its own. Shadow plans set on the server for this agent: Sonnet 5.6 (low), Sonnet 5.6 (medium) and Sonnet 5.6 (xhigh).')
   assert.equal(hint({ ai: { model: OPUS, effort: 'low', own: { model: null, effort: 'low' }, ignored: ['its own model gpt-oss is not on the list'], shadows: [HAIKU], ownShadows: false } }, { aiModel: '', aiEffort: 'low' }),
-    'Plays Opus 5.5 at low effort, its own. Shadow plans set on the server for every agent: Haiku 5.5. A model saved on the server is not on the list, so the agent plays the all-agents one.')
-  assert.equal(hint({ ai: { model: OPUS, effort: 'high', own: { model: null, effort: null }, ignored: [], shadows: [] } }, { aiModel: HAIKU, aiEffort: 'low' }), 'Plays Opus 5.5 at high effort, the same as all agents. After saving: Haiku 5.5 at low effort.')
+    'Plays Opus 5.6 at low effort, its own. Shadow plans set on the server for every agent: Haiku 5.5. A model saved on the server is not on the list, so the agent plays the all-agents one.')
+  assert.equal(hint({ ai: { model: OPUS, effort: 'high', own: { model: null, effort: null }, ignored: [], shadows: [] } }, { aiModel: HAIKU, aiEffort: 'low' }), 'Plays Opus 5.6 at high effort, the same as all agents. After saving: Haiku 5.5 at low effort.')
   // The Strategist bubble says what it is now: the AI of every agent without its own.
   const strat = html.match(/k_strat: \['Strategist', `([^`]*)`/)?.[1] ?? ''
   assert.match(strat, /every agent without its own/)
@@ -1009,7 +1009,7 @@ test('R65A-2 the AI fields show the values the agent plays: an own model that le
     const hint = pageFunctions<(b: unknown, form: unknown) => string>(['ownAiHint'], S)
     const moved = strategist.agentChoice({ aiModel: 'claude-sonnet-5', aiEffort: 'high' }, all)
     const b = { ai: { model: moved.model, effort: moved.effort, own: { model: SONNET, effort: 'high' }, ignored: moved.ignored, shadows: [] } }
-    assert.equal(hint(b, { aiModel: SONNET, aiEffort: 'high' }), 'Plays Sonnet 5.5 at high effort, its own. The model saved on the server has left the list: the agent plays its successor, shown here.')
+    assert.equal(hint(b, { aiModel: SONNET, aiEffort: 'high' }), 'Plays Sonnet 5.6 at high effort, its own. The model saved on the server has left the list: the agent plays its successor, shown here.')
   }
 })
 
@@ -1067,9 +1067,9 @@ test('R65A-4 with the strategist off (no AI key yet) the page resolves "Same as 
     }
   }
   const follows = { ai: { model: SONNET, effort: 'medium', own: { model: null, effort: null }, ignored: [], shadows: [] } }
-  assert.equal(hint(follows, { aiModel: '', aiEffort: '' }), 'Plays Sonnet 5.5 at medium effort, the same as all agents.')
-  assert.equal(hint(follows, { aiModel: HAIKU, aiEffort: '' }), 'Plays Sonnet 5.5 at medium effort, the same as all agents. After saving: Haiku 5.5 at medium effort.')
-  assert.deepEqual(pageFunctions<() => string[][]>(['aiModelOptions'], S)()[0], ['', 'Same as all agents (Sonnet 5.5)'])
+  assert.equal(hint(follows, { aiModel: '', aiEffort: '' }), 'Plays Sonnet 5.6 at medium effort, the same as all agents.')
+  assert.equal(hint(follows, { aiModel: HAIKU, aiEffort: '' }), 'Plays Sonnet 5.6 at medium effort, the same as all agents. After saving: Haiku 5.5 at medium effort.')
+  assert.deepEqual(pageFunctions<() => string[][]>(['aiModelOptions'], S)()[0], ['', 'Same as all agents (Sonnet 5.6)'])
   assert.deepEqual(pageFunctions<() => string[][]>(['sameEffort', 'aiEffortOptions'], S)()[0], ['', 'Same as all agents (medium)'])
   // With a key the pair is the strategist's, the same as instance.model and effort: everything as before (PAM-16).
   // The server: no key, model and effort stay null (the Strategist box and the last plan say off), aiAll is the saved pair.
@@ -1137,17 +1137,17 @@ test('R65A-6 the Strategist box\'s password dialog reads the effort too and name
     const text = pageFunctions<(model: string, effort: string) => string>(['wakesShadow', 'aiRaiseText'], S)
     return (model: string, effort: string) => ({ title: wakes(model, effort) ? 'Start shadow plans' : 'Switch to a dearer AI', text: text(model, effort) })
   }
-  // A lower effort that starts the all-agents entry Opus 5.5 (high), resting while Opus 5.5 plays at high, for agent 1 and a new agent.
+  // A lower effort that starts the all-agents entry Opus 5.6 (high), resting while Opus 5.6 plays at high, for agent 1 and a new agent.
   const lower = dialog({ instance: { model: OPUS, effort: 'high', models, efforts, shadowModels: [OPUS], shadowEntries: [`${OPUS}:high`] }, agents: [{ index: 0, ai: { own: {}, shadows: [`${OPUS}:high`] } }, { index: 1, ai: { own: { model: SONNET, effort: 'high' }, shadows: [`${OPUS}:high`] } }], retired: [] })
   assert.deepEqual(lower(OPUS, 'medium'), {
     title: 'Start shadow plans',
-    text: 'Shadow plans set on this computer rest while the AI of the Strategist box plays and would start with this switch: Opus 5.5 (high) for agent 1 and any agent you add. Each adds its cost to every plan of those agents. Your password confirms it.',
+    text: 'Shadow plans set on this computer rest while the AI of the Strategist box plays and would start with this switch: Opus 5.6 (high) for agent 1 and any agent you add. Each adds its cost to every plan of those agents. Your password confirms it.',
   })
   // One agent's own list: named, never "every agent".
   const own = dialog({ instance: { model: SONNET, effort: 'low', models, efforts, shadowModels: [], shadowEntries: [] }, agents: [{ index: 0, ai: { own: { model: HAIKU, effort: 'high' }, shadows: [] } }], retired: [{ index: 2, ai: { own: {}, shadows: [`${SONNET}:low`, FABLE] } }] })
   const said = own(HAIKU, 'low')
   assert.equal(said.title, 'Start shadow plans')
-  assert.equal(said.text, 'Shadow plans set on this computer rest while the AI of the Strategist box plays and would start with this switch: Sonnet 5.5 (low) for agent 3. Each adds its cost to every plan of those agents. Your password confirms it.')
+  assert.equal(said.text, 'Shadow plans set on this computer rest while the AI of the Strategist box plays and would start with this switch: Sonnet 5.6 (low) for agent 3. Each adds its cost to every plan of those agents. Your password confirms it.')
   assert.doesNotMatch(said.text, /every agent|—|, and |, or /)
   // Several entries, several agents.
   const many = dialog({ instance: { model: FABLE, effort: 'medium', models, efforts, shadowModels: [FABLE], shadowEntries: [FABLE] }, agents: [{ index: 0, ai: { own: {}, shadows: [FABLE] } }, { index: 1, ai: { own: { effort: 'low' }, shadows: [`${FABLE}:low`] } }, { index: 4, ai: { own: {}, shadows: [FABLE] } }], retired: [] })

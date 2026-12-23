@@ -7,7 +7,7 @@
 //
 // The cost model. Units: the manual at the plain input price is 1 (the list prices in PRICES).
 // - A one-hour cache write costs 2. A read, a plan's or a keep-alive's, costs r, the read price over the input price:
-//   0.1 on Haiku 5.5 (on both of its rate cards), 0.05 on Sonnet 5.5 and Opus 5.5, 0.025 on Fable 5.2.
+//   0.1 on Haiku 5.5 (on both of its rate cards), 0.05 on Sonnet 5.6 and Opus 5.6, 0.025 on Fable 5.2.
 // - main pays 1 a plan for a lone agent whose plans are more than 55 minutes apart.
 // - A chain pays the write once, then a read every 50 minutes and a read at each plan.
 // The horizon is H = 50 minutes x (floor(1/r) - 1), so any stretch of H carries at most floor(1/r) reads: at most one
@@ -39,8 +39,8 @@ import type { Strategist } from '../../src/strategist/strategist.ts'
 import { snapshot } from '../fixtures.ts'
 
 const HAIKU = 'claude-haiku-5-5'
-const SONNET = 'claude-sonnet-5-5'
-const OPUS = 'claude-opus-5-5'
+const SONNET = 'claude-sonnet-5-6'
+const OPUS = 'claude-opus-5-6'
 const FABLE = 'claude-fable-5-2'
 const MIN = 60_000
 /** A Monday at the start of the default active hours (06:00 to 22:00 UTC). */
@@ -125,7 +125,7 @@ test('R128A-3 the manual is cached only where the chain costs no more than the p
       one.st.stopKeepAlive()
     }
 
-    // A keep-alive is sent while a call is due within the horizon: Haiku 5.5's is 450 minutes, Opus 5.5's 950.
+    // A keep-alive is sent while a call is due within the horizon: Haiku 5.5's is 450 minutes, Opus 5.6's 950.
     for (const [model, sent] of [[HAIKU, 0], [OPUS, 1]] as const) {
       const one = await at({ model, tick: 120 })
       one.inner.nextAt.set(0, MORNING + 50 * MIN + 456 * MIN)
