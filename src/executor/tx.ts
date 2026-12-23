@@ -290,7 +290,8 @@ function signedFloors(hex: string): [number, number] | null {
 /**
  * The bytes a prepared fusion has the agent sign (a fusionMint fusionMintTx accepted) against the cards and the preview
  * (SEC-21). The players contract makes the new card from the 7 stats FoxLeague signed for each input and compares them
- * with nothing, so each must be at least the card's live stat in the snapshot (at most the cap). The preview must be what
+ * with nothing, so each must be at least the card's live stat in the snapshot (at most the cap) and never above the cap
+ * (R134B-2). The preview must be what
  * the contract's own rule (player_nft.rs fusion_mint_stats) gives from these stats and floors. The cards, position,
  * rarity, floors, cost and expiry the contract checks itself. Anything else, or bytes that cannot be read, throws.
  */
@@ -305,6 +306,8 @@ export function fusionSignedCheck(prep: FusionPrepared, inputs: { rarity: string
   for (const [i, card] of inputs.entries()) {
     for (const [k, stat] of STATS.entries()) {
       if (!(cards[i]![k]! >= Math.min(card.live[stat] ?? Number.NaN, RARITY_CAP[from]))) notPlanned(`it signs input ${i + 1} with a ${stat} of ${cards[i]![k]}, the card has ${card.live[stat]}`)
+      // Never above the cap of the inputs' rarity: the players contract refuses such an input and the gas is lost (R134B-2).
+      if (cards[i]![k]! > RARITY_CAP[from]) notPlanned(`it signs input ${i + 1} with a ${stat} of ${cards[i]![k]}, above the ${from} cap of ${RARITY_CAP[from]}`)
     }
   }
   const [average, minimum] = floors
