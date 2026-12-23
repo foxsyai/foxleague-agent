@@ -3384,6 +3384,34 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The agent review's last two runs on Opus 5.6 (2026-12-23)
+
+The owner's choice of 2026-12-23: the two Opus runs of the agent review move from Claude Opus 5.5 to Claude Opus 5.6
+(`claude-opus-5-6`, the current Opus in Anthropic's model overview, at the price of 5.5). The effort (xhigh) and the
+order stay: Fable 5.2 at high effort on the main token, then on the backup token, then Opus on the main token and last
+on the backup token. The fixes of an audit move with it in `AGENTS.md`. 8 tests of `test/review-workflow.test.ts`,
+`test/manual-sync.test.ts` and `test/audit-1111/docs-agents.test.ts` failed on 5c2d008 (the model of both Opus runs, the
+run the result names, the order and the audit rule `AGENTS.md` names) and pass now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| REV-13 | info (the owner, 2026-12-23) | The review fell back to Claude Opus 5.5 when Fable reached no model and `AGENTS.md` gave the fixes of an audit to Opus 5.5, while Anthropic's current Opus is 5.6 | `.github/workflows/claude-review.yml` runs both Opus runs with `--model claude-opus-5-6 --effort xhigh` (the anchor `&opus_args`, which the backup run takes too). "Enforce verdict" names "Opus 5.6 xhigh on the main token" or "on the backup token" in the summary and the status. The pinned Claude Code (`CLI_VERSION` 2.1.296, its hash unchanged) runs the model and sends xhigh. It prints one line `[claude-code:unrecognized_model]` on stderr, which no step reads: the checks read the record, the verdict file and the gate's log. The pinned action judges a run by its result message. `AGENTS.md` names Opus 5.6 for the review and for the fixes of an audit. REV-13 in `test/review-workflow.test.ts` holds that no line of the workflow or of `AGENTS.md` names Opus 5.5 |
+| REV-14 | info (the owner, 2026-12-23) | `AGENTS.md` had audits and adversarial reviews done by Claude Fable 5.2 at high effort; the owner's rule for all four projects is extra-high | `AGENTS.md` names Fable 5.2 at extra-high effort for an audit; the agent review on GitHub keeps Fable 5.2 at high effort on both tokens, since it runs on every review and the weekly Fable limit has run out twice. `test/audit-1111/docs-agents.test.ts` failed on the old line and passes now |
+
+Stays open:
+- **The answer cap of the pinned CLI for this model.** Claude Code 2.1.296 does not know `claude-opus-5-6` yet and asks
+  at most 32,000 output tokens per answer (128,000 for Opus 5.5). Not measured on a review: whether an answer of the
+  review comes near it. A later pinned CLI that knows the model lifts it.
+- **The check after Opus on the main token** reads the model the record's init message names and looks it up in the
+  usage (REV-11). That the pinned CLI names `claude-opus-5-6` alike in both places was not seen on a review. Were they
+  to differ, the check would take a run of Opus that wrote for one that reached no model and start Opus on the backup
+  token: a second review and its cost, never a lost verdict.
+- No review has run on Opus 5.6 yet: the first one that falls back to Opus after the merge is the proof.
+- This pull request changes `.github/` and `AGENTS.md`, so the review fails it on purpose: the maintainer checks it by
+  hand and merges it with the bypass. It takes effect after the merge, as the review runs from `main`.
+- The models the agent offers its owners and plays with are not part of this change (another pull request).
+- Production was not read for this change and nothing was deployed.
+
 ## Review of the three partial fixes (2026-12-23)
 
 A read-only review of PR #134 (SEC-16, SEC-21 and SEC-44, "Three partial fixes closed" above, by Viorel) with `main` of
