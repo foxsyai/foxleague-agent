@@ -433,13 +433,15 @@ const teamsBlock = (teams: string): string => `Every team of the owner's agents,
 /**
  * An answer without the Markdown marks a model writes although the request asks for plain text (CHAT-PLAIN): neither
  * Telegram nor the dashboard's chat draws them. Bold, italic, inline code, code fences and heading marks go, the words
- * stay. Never the last step before Telegram: untappable comes after it, so a mark inside a "/pause" hides nothing.
+ * stay: a power (2**3) opens nothing (R153A-1). Never the last step before Telegram: untappable comes after it, so a
+ * mark inside a "/pause" hides nothing.
  */
 export function plainReply(text: string): string {
   return text
-    .replace(/^[ \t]*```[^\n]*\n?/gm, '')
+    .replace(/^[ \t]*```[\w+-]*[ \t]*$\n?/gm, '')
+    .replace(/```/g, '')
     .replace(/^#{1,6}[ \t]+(?=\S)/gm, '')
-    .replace(/(\*{2,3})(?=[^\s*])([^\n]{0,1000}?[^\s*])\1/g, '$2')
+    .replace(/(?<![\w*])(\*{2,3})(?=[^\s*])((?:(?!\*\*)[^\n])*?[^\s*])\1(?!\w)/g, '$2')
     .replace(/(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])/g, '$1')
     .replace(/`([^`\n]+)`/g, '$1')
 }

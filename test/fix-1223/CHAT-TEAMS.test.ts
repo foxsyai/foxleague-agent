@@ -114,6 +114,8 @@ test('CHAT-TEAMS /ask and the chat carry every team of the owner, so a question 
     for (const i of [2, 3, 4]) assert.match(asked, new RegExp(`agent ${i} "Team ${i}": ELO ${1399 + i} Silver, best XI OVR ${44 + i},`))
     assert.match(asked, /agent 5: not read yet since this service started/)
     assert.match(asked, /snapshot above is agent 1's/, 'and it says whose snapshot it is')
+    // R153A-2: the read just made has no profile (offline), so agent 1's line keeps the earlier one.
+    assert.match(asked, /\nagent 1 "Team 1": ELO 1400 Silver, best XI OVR 45,/)
     // The chat about all agents: three snapshots as before and a line for each team.
     assert.equal((await svc.discuss('which team is the best?', 'Telegram')).reply, 'Team 4 is the best.')
     const chat = JSON.parse(sent[1]!)[0].content as string
@@ -126,6 +128,24 @@ test('CHAT-TEAMS /ask and the chat carry every team of the owner, so a question 
       assert.ok(at < text.search(/## The owner('s message| asks)/))
       assert.equal(text.split('SNAPSHOT>>>\n').length - 1, text.split('<<<SNAPSHOT\n').length - 1, 'each frame opens and closes')
     }
+  } finally {
+    await close()
+  }
+})
+
+test('R153A-2 the line of the agent /ask just read comes from that read when it has the profile, else from the last one that has', async () => {
+  const { svc, close } = await service(3, 'fine')
+  try {
+    const text = (elo: number | null) => {
+      const fresh = team('Team 1', elo ?? 0, 47)
+      if (elo === null) Object.assign(fresh, { profile: null, registration: { ...fresh.registration, registered: true } })
+      return (svc as unknown as { teamsText(f?: { index: number; snapshot: AgentSnapshot }): string }).teamsText({ index: 0, snapshot: fresh }).split('\n')
+    }
+    assert.match(text(1499)[0]!, /^agent 1 "Team 1": ELO 1499 Silver, best XI OVR 47,/, 'the fresh read has it')
+    assert.match(text(null)[0]!, /^agent 1 "Team 1": ELO 1400 Silver, best XI OVR 45,/, 'the fresh read failed: the earlier one stays')
+    assert.match(text(1499)[1]!, /^agent 2 "Team 2": ELO 1401 /, 'the others are not touched')
+    svc.snapshots.delete(0)
+    assert.match(text(null)[0]!, /^agent 1.*: its record could not be read/, 'nothing earlier: it says so')
   } finally {
     await close()
   }
@@ -157,6 +177,17 @@ test('CHAT-PLAIN the Markdown marks a model writes anyway are taken out; everyth
   for (const same of ['3 * 4 * 5 = 60 and 5*4*3', '* first\n* second', '#1 on the board, not #2', 'a card with 5* and one with 4*', 'fox_steady_xi', '2 ** 3', '1. Tartu Wanderers\n2. Tromso Rovers']) assert.equal(plain(same), same)
   // A mark inside a command cannot hide it from the step that makes others' text untappable, which comes after.
   assert.equal(untappable(plain('tap /`pause` or /**kill**')), 'tap / pause or / kill')
+})
+
+test('R153A-1 only marks go: powers without spaces and a fence on one line keep their words', () => {
+  const plain = strategist.plainReply
+  for (const same of ['2**3 and 4**5', '2**3 and **kwargs', '10**6 FOXSY']) assert.equal(plain(same), same)
+  assert.equal(plain('```Silver only, no boosters```'), 'Silver only, no boosters')
+  assert.equal(plain('```npm test``` runs the tests'), 'npm test runs the tests')
+  assert.equal(plain('```text\nagent 7\n```\ndone'), 'agent 7\ndone')
+  // A mark that cannot close leaves the next pair alone.
+  assert.equal(plain('**A**s and **B**, 2**3'), '**A**s and B, 2**3')
+  assert.equal(plain("(**Fox Steady XI**)'s **best *form* yet**."), "(Fox Steady XI)'s best form yet.")
 })
 
 test('CHAT-PLAIN /ask, the chat and the line on a proposal are shown without the marks', async () => {
