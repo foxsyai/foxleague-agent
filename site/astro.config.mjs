@@ -1,26 +1,16 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-
-// External links open in a new tab, as on docs.foxleague.ai (internal links are relative and stay in-page).
-function rehypeExternalLinksNewTab() {
-	return (/** @type {any} */ tree) => {
-		const visit = (/** @type {any} */ node) => {
-			if (node.type === 'element' && node.tagName === 'a' && typeof node.properties?.href === 'string' && /^https?:\/\//i.test(node.properties.href)) {
-				node.properties.target = '_blank';
-				node.properties.rel = ['noopener', 'noreferrer'];
-			}
-			if (Array.isArray(node.children)) node.children.forEach(visit);
-		};
-		visit(tree);
-	};
-}
+import { unified } from '@astrojs/markdown-remark';
+import { rehypeExternalLinksNewTab } from './src/plugins/external-links.mjs';
 
 // Served at https://agent.foxleague.ai, the same stack and look as https://docs.foxleague.ai.
 export default defineConfig({
 	site: 'https://agent.foxleague.ai',
 	trailingSlash: 'always',
-	markdown: { rehypePlugins: [rehypeExternalLinksNewTab] },
+	// The pages render on remark and rehype as under astro 6 (astro 7's default, Sätteri, changes some of their
+	// punctuation), with the plugin that opens external links in a new tab.
+	markdown: { processor: unified({ rehypePlugins: [rehypeExternalLinksNewTab] }) },
 	integrations: [
 		starlight({
 			title: 'FoxLeague Agent',
