@@ -2,7 +2,7 @@
 // keeps the private fee of the games played and gives the deposit back under the same mark 02 of the players contract
 // (docs/FOXLEAGUE-INTEGRATION.md 12.1: the mark says no amount). A create refused with "already refunded" and the mark 02
 // took the whole payment, fee included, out of the caps. As R134A-1: only a payment that is its deposit alone (a private
-// fee of 0, as FoxLeague's quote said at the payment) is credited on the mark; one with a fee, or a fee not on record,
+// fee of 0, as FoxLeague's quote said at the payment) is credited on the mark; one with a fee or with no fee on record
 // keeps counting.
 
 import assert from 'node:assert/strict'

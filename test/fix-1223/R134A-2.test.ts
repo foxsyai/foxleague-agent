@@ -1,7 +1,7 @@
 // R134A-2 (review of PR #134, 2026-12-23): after FoxLeague's "already refunded" the owner was told that the payment
-// "keeps counting against the budget until the players contract shows the refund" in three cases, and only one of them
+// "keeps counting against the budget until the players contract shows the refund" in three cases. Only one of them
 // is watched: the mark open or unread (the refund checks ask again at every tick). With the mark 01 (used) the row is
-// closed and never credited, and with 02 but nothing of the payment still counting there is nothing to credit; in both
+// closed and never credited; with 02 but nothing of the payment still counting there is nothing to credit. In both
 // the agent no longer looks. Each notice is now worded from what became of the row: credited, watching or closed.
 
 import assert from 'node:assert/strict'
@@ -38,7 +38,7 @@ test('R134A-2: a refund the players contract shows with nothing of the payment s
   assert.match(said, /not looked for again/)
 })
 
-test('R134A-2 control: a mark still open is watched, and the owner is told so', async () => {
+test('R134A-2 control: a mark still open is watched and the owner is told so', async () => {
   const p = await paid()
   p.rig.answer = says(ALREADY)
   p.rig.mark = () => OPEN
