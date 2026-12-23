@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { parseAction } from '../../src/executor/actions.ts'
 import { creditRefunds } from '../../src/executor/refunds.ts'
 import { ApiRefusal } from '../../src/foxleague/api.ts'
+import { wholeToAtomic } from '../../src/util/encoding.ts'
 import { liveWallet, setup, snapshot, withLive } from '../fixtures.ts'
 import { HASH, OPEN, REFUNDED } from './shop-paid.ts'
 
@@ -18,12 +19,15 @@ const cup = (invites: boolean) => parseAction({
   starts_in_hours: 98, registration_closes_minutes_before: 60, round_interval_minutes: 30, ...(invites ? { invite_user_ids: [201, 202, 203] } : { ovr_max: 20 }),
 })
 
-/** A create FoxLeague refuses with "already refunded" once it carries the organizer payment; `privateFee` is the quote's. */
-async function run(o: { privateFee: number; mark: string[]; invites?: boolean }) {
+/**
+ * A create FoxLeague refuses with "already refunded" once it carries the organizer payment; `privateFee` is the quote's.
+ * With `held` the payment was made before (its pending row holds this payload) and the create uses it.
+ */
+async function run(o: { privateFee: number; mark: string[]; invites?: boolean; held?: object }) {
   const rig = { mark: o.mark }
   const query = async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? rig.mark : [])
   const m = setup({
-    chain: { query, send: async () => HASH },
+    chain: { query, send: async () => (o.held ? assert.fail('the payment held is used, none made') : HASH) },
     fox: {
       bestXiOvr: async () => ({ best_xi_ovr: 20 }),
       organizerFeeQuote: async () => ({ owed: true, games: 6, private_fee_foxsy: o.privateFee, deposit_foxsy: 150, total_foxsy: 150 + o.privateFee, grace_minutes: 60, no_free_cancel: false }),
@@ -32,6 +36,10 @@ async function run(o: { privateFee: number; mark: string[]; invites?: boolean })
       },
     },
   })
+  if (o.held) {
+    m.store.recordSpend({ agentIndex: 0, at: new Date(), gameDay: 'd', category: 'play', action: 'shop:organizer_fee', foxsyAtomic: wholeToAtomic(150 + o.privateFee), egldAtomic: 0n, usd: 0.4, txHash: HASH, dryRun: false })
+    m.store.addPending(HASH, 0, 'organizer_fee', o.held)
+  }
   const s = snapshot()
   s.config!.organizer_fees = { live: true, live_from: '2026-11-09T14:00:00Z', private_match_fee_foxsy: o.privateFee ? 25 : 0, calendar_deposit_per_match_foxsy: 25, calendar_deposit_min_foxsy: 0, calendar_deposit_grace_minutes: 60 }
   s.config!.private_tournament_prize_split = { first: 40, second: 25, third: 15, platform_fee_percent: 20 } as never
@@ -59,4 +67,11 @@ test('R134A-1b control: a payment that is its deposit alone is credited on the m
     late.rig.mark = REFUNDED
     assert.equal(await late.tick(), 1)
   }
+})
+
+test('R134A-1b: a payment held from before whose row does not say its private fee keeps counting under the mark 02', async () => {
+  const old = await run({ privateFee: 0, mark: REFUNDED, held: { total: 150 } })
+  assert.equal(old.counts(), 1, `credited with its private fee unknown: ${old.r.summary}`)
+  const zero = await run({ privateFee: 0, mark: REFUNDED, held: { total: 150, private_fee: 0 } })
+  assert.equal(zero.counts(), 0, zero.r.summary)
 })
