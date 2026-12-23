@@ -3384,6 +3384,113 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## astro 7 for the site (2026-12-23)
+
+GHSA-26w7-cxv4-gfx2 (critical, no CVE), published 2026-09-08, holds astro below 7.2.8: astro's image optimization
+handed an AVIF image to sharp, whose libheif a crafted file could make run code. No 6.x release has the fix. The site's
+lockfile (`site/package-lock.json`) named astro 6.0.1. It was not reached: the site is a static build of the pages and
+images committed here, served by nginx (`site/deploy-site.sh` copies `dist/` with rsync, `site/Dockerfile` serves it);
+the build optimizes one committed image (`site/src/assets/hero.png`, the home picture; `public/` is copied as is), the
+repository holds no AVIF or HEIF image and `astro.config.mjs` sets no `image` options, so no outside image is fetched;
+the dev server listens on localhost only (DEP-4). Someone would have had to commit a crafted AVIF and build the site.
+The owner approved the move to astro 7 (DEP-5). Nothing in `src/`, the agent's `package.json` or its lockfile changed:
+installed agents carry none of these packages; the root `npm audit` still finds 0.
+
+The site is built on the maintainer's computer (Node 22.22.0), in CI (setup-node `'22.18'`, step "The manual builds")
+and by `site/Dockerfile` (`node:22-slim`, the newest 22.x). The versions were read from the registry on 23 Dec and the
+lockfile resolved with `--before=2026-12-20`, so no package in it is younger than 3 days:
+
+| Package | Version | Published | Node | Why this one |
+|---|---|---|---|---|
+| astro | 7.3.8 | 2026-10-08 | `>=22.12.0` | the newest astro that runs on 22.18: 7.4.0 and 7.4.1 ask for `>=22.22.0`, 7.4.2 and later for `>=22.23.4` |
+| @astrojs/starlight | 0.43.3 | 2026-12-11 | none | the newest Starlight for astro 7 (`astro ^7.2.10`); 0.43.4 was two days old |
+| sharp | 0.35.6 | 2026-11-28 | `>=20.9.0` | astro 7 asks for `^0.35.4`; 0.35.5 fixed sharp's three advisories |
+| @astrojs/markdown-remark | 7.3.2 | 2026-10-06 | none | the unified processor (below); 7.3.3 and later bring @astrojs/prism 4.1.x (`>=22.22.0`, then `>=22.23.4`) |
+| @astrojs/mdx (override) | 8.0.3 | 2026-10-06 | `>=22.12.0` | Starlight asks for `^8.0.3`; 8.1.0 asks for `>=22.22.0`, 8.1.1 and later for `>=22.23.4` |
+| @astrojs/markdown-satteri (override) | 0.4.3 | 2026-10-06 | none | astro and mdx ask for exactly 0.4.3, Starlight for `^0.4.3`; 0.4.4 and later bring @astrojs/prism 4.1.x |
+| @astrojs/sitemap (override) | 3.7.4 | 2026-08-31 | none | Starlight asks for `^3.7.4`; 3.7.5 and later ask for sitemap `^10.0.0`, whose only release asks for `>=22.22.1` (3.7.4 brings sitemap 9.0.1, `>=20.19.5`) |
+
+The first four are pinned in `site/package.json` and the three overrides keep a later `npm install` from moving them; each
+override sits inside every range a package of the lockfile asks for it. vite is 8.4.4 (2026-12-15) through astro's
+`^8.3.1`, no override names it. A plain `npm install --package-lock-only` leaves the lockfile byte for byte. `npm audit
+signatures` on an install of it verifies the registry signatures of all 356 packages and 99 attestations. astro,
+Starlight, sharp, markdown-remark, mdx, markdown-satteri, @astrojs/sitemap, vite and undici each carry SLSA provenance;
+sitemap 9.0.1 carries a registry signature only, as its maintainers publish it.
+
+Breaking changes, read in astro's upgrade guide for v7 and Starlight's changelog from 0.38.3 to 0.43.3:
+- Sätteri is astro 7's default Markdown processor; a legacy `markdown.rehypePlugins` stops the build unless
+  `@astrojs/markdown-remark` is installed. The site's one rehype plugin opens external links in a new tab. Ported to a
+  Sätteri hast plugin it gave the same links on every page, but Sätteri's smart punctuation changed the content: three
+  image alt texts got a curly apostrophe and one quote of the Windows page turned around (‘&&’ where astro 6 printed
+  ’&&’). The rule was to keep the port only with no content difference, so the site sets `markdown.processor:
+  unified({ rehypePlugins: [rehypeExternalLinksNewTab] })` from `@astrojs/markdown-remark` 7.3.2, with the plugin
+  unchanged in a file of its own (`site/src/plugins/external-links.mjs`); the pages render as astro 6 rendered them.
+- `compressHTML` now strips whitespace between elements in the JSX way. The text of the pages differs only where
+  whitespace sat between table cells and between the parts of Starlight's cards and header, boxes that do not show it;
+  the screenshots show no missing space. The default is kept.
+- Starlight 0.43 scopes its styles with astro's `attribute` strategy in place of `where`. `custom.css` sets colours
+  and the heading font; the screenshots show no change. The default is kept.
+- Starlight 0.42 rewrote the mobile menu button (its label is a hidden "Menu" text where it was an `aria-label`) and
+  0.43 shows the current section next to "On this page" on a phone from the first paint. No style of the site targets
+  either. Starlight 0.42 also supports Chrome 116, Safari 17 and Firefox 125 or later.
+- Vite 8 minifies CSS with Lightning CSS: of the vendor prefixes in the served styles one went, the
+  `-webkit-backdrop-filter` of the search dialog's backdrop, so Safari 17 shows that backdrop without its blur
+  (Safari 18 reads the plain property). Keeping it takes `vite.build.cssTarget`, a `vite` key that DEP-4's unreached
+  control refuses; it is left.
+- The upgrade guide's other entries (the Rust compiler, `src/fetch.ts`, removed features) touch nothing here: the site
+  has no `.astro` file of its own and no `src/fetch.ts`.
+
+The proof the site is the same: main (9ca931a) and this branch were each built from a fresh clone, as
+`site/deploy-site.sh` builds. Both give 99 files and the same 21 pages at the same addresses, `index.html` and
+`404.html` among them; every page has the same title, the same meta tags (but the generator) and the same links, with
+the same `target` and `rel` (185 to the outside, the 25 written in the pages open in a new tab); the sitemap and
+`robots.txt` are byte for byte the same and no internal link leads nowhere. Token by token, the rendered Markdown of
+every page is the same but Starlight's own heading anchor icon (an SVG it redrew). Only file names of hashed assets
+differ, with Expressive Code's stylesheet and Starlight's new `starlight-toc` script. Headless Chrome screenshots of
+the home page, the Linux install page and the 404 page at 1440 and 390 pixels wide show the same pages: 11 to 2,333
+pixels of a shot differ, in the anti-aliasing of the header and the anchor icons (on a phone also in the current
+section shown beside "On this page"). The same commit builds in a `node:22.18-slim` container (21 pages, npm warns
+about undici's engine only); a trace of every module Node resolves during the build finds unifont and never undici.
+
+The tests are in `test/fix-1223/DEP-5.test.ts`. On main five of its ten fail, each for its own reason: DEP-5
+("node_modules/astro 6.0.1 is outside GHSA-26w7-cxv4-gfx2 (7.2.8 or later)"), DEP-5 pins, DEP-5 engines
+("node_modules/@napi-rs/lzma-linux-x64-gnu 1.5.1 asks for Node ^22.20 || ^24.12 || >=25", a binary rollup 4.63.5 brought
+under astro 6 and CI installed on 22.18), DEP-5 install scripts (esbuild, fsevents and sharp 0.34.2 marked one) and
+DEP-5 links (no plugin file); all ten pass now. On a lockfile resolved without the overrides DEP-5 engines fails with
+@astrojs/mdx 8.1.0, its nested @astrojs/prism 4.1.0 and sitemap 10.0.0. The engines control, fonts, registry, advisory
+and unreached controls pass on both.
+
+`test/fix-1222/DEP-4.test.ts` still proves what it was for, on the 8 line: the one vite of the lockfile is outside
+every range of GHSA-p4f5-76q4-ffq7 and inside astro's range. What changed in it: the versions control holds astro's
+range at `^8.3.1` (was `^7.3.1`), refuses 8.3.1 to 8.3.6 (inside that range and held), 8.0.0 to 8.3.0, 7.x and 9.0.0
+and takes 8.3.7 to 8.9.12; the advisory control adds 8.4.4 to the versions it does not hold; esbuild left the known
+install scripts, so only fsevents' is taken among vite's dependencies (vite 8 no longer depends on esbuild; under the
+old list its install script would have passed) and the nested control takes vite 8's shape and refuses esbuild's
+script now; the unreached control's "site/package.json overrides no dependency" became "no override names vite, at any
+depth, nor points at it", since DEP-5 adds three overrides. On main its first test and the versions control fail
+(esbuild's install script, `^7.3.1`); all five pass now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DEP-5 | low (not reached; critical in the advisory, where it takes a crafted AVIF that the image optimization reads) | astro 6.0.1 holds GHSA-26w7-cxv4-gfx2 (fixed only in astro 7.2.8) and 12 more of astro's advisories, 10 of which 7.3.8 is past; Starlight 0.38.3 kept i18next below 26.3.4 and sharp 0.34.2 held three of sharp's; the lockfile also held 15 alerts that a fresh resolve inside the same ranges moves past (undici 8, zod, parse5, source-map-js, http-cache-semantics, semver, postcss-selector-parser 2) and esbuild's. The build reads only committed images, so the AVIF path was not open (above) | astro 7.3.8, Starlight 0.43.3 and sharp 0.35.6, with @astrojs/markdown-remark 7.3.2 for the unified processor and three overrides, chosen as above. DEP-5 checks one astro, outside the advisory, pinned, inside Starlight's range, from the registry with a sha512 integrity and no install script; DEP-5 pins checks the four pins, the three overrides and that each sits once in the lockfile, inside every range that asks for it; DEP-5 registry checks every package of the lockfile comes from `registry.npmjs.org` with a sha512 integrity; DEP-5 install scripts checks that fsevents (macOS only) is the one package that marks an install script (no install of the site runs one: INSTALL-12); DEP-5 links runs the plugin on a made-up tree (http and https links at any depth open in a new tab, nothing else changes) and holds the config to the unified processor with it; DEP-5 advisory and DEP-5 unreached hold the advisory's range and the facts above (no AVIF or HEIF, one optimized image, no image options) |
+| DEP-5 engines | low (a build tool on a Node older than it declares) | A package that declares a newer Node than the one a build runs on may use what that Node lacks. The first trial resolve of astro 7.3.8 and Starlight held @astrojs/prism 4.1.2 (`>=22.23.4`), @astrojs/mdx 8.1.0 (`>=22.22.0`) and sitemap 10.0.0 (`>=22.22.1`); main already held two (undici 8.11.2 and @napi-rs/lzma-linux-x64-gnu 1.5.1) and npm only warns. No astro with the fix avoids undici 8: astro 7.2.8 to 7.3.8 ask for unifont `~0.7.5`, unifont 0.7.5 for undici `^8.0.0` and all 29 undici 8 releases ask for `>=22.19.0` | The overrides and the markdown-remark pin above. DEP-5 engines reads the Node of CI from `ci.yml` (one setup-node, `'22.18'`, in the job that builds the site; another value fails the test) and checks every package of the lockfile declares no Node or a range that holds it, read by a small range reader that takes every form the lockfile uses and fails on one it cannot read. Two are allowed by name, the owner's choice: undici 8.x, only while unifont is the one package that asks for it and the site uses no Fonts API (unifont loads undici with `await import("undici")` only to fetch remote fonts; the trace above shows the build never loads it) and `@img/sharp-win32-ia32`, only while it is optional, for `win32` alone and `ia32` alone (sharp's binary for Windows on 32-bit chips, `^20.9.0`, which no machine that builds the site installs). DEP-5 fonts holds that the site uses no Fonts API (no `fonts` or `fontProviders` in the config, no Font component in `site/src`; it loads Teko with a stylesheet link). The engines control refuses on made-up lockfiles prism 4.1.2, mdx 8.1.0, sitemap 10.0.0, a nested prism 4.1.0, undici once the site uses the Fonts API or another package asks for it, an undici of another major, the Windows binary once it may install on Linux or is not optional, a binary for Linux and the lzma binary of main; it checks the range reader on 58 ranges and versions |
+
+Stays open:
+- Nothing deployed or published: the site's next publish (`site/deploy-site.sh`) builds with astro 7. Production was not
+  read for this change.
+- 11 of the 42 open Dependabot alerts (all in the site's lockfile) stay; 31 close once this change reaches main. astro
+  GHSA-mh32-jxcr-mh9f (low, fixed in 7.4.5) and GHSA-r3h5-4585-7x3w (medium, the image endpoint of `@astrojs/node`,
+  which the site does not use; fixed in 7.4.7): both releases ask for Node 22.23.4 or later. css-what (3) and domutils
+  (6) come through svgo 4.1.0, the newest, which every astro 7 asks for (`^4.1.0`) and which asks for css-what `^7.0.0`
+  and css-select `^6.0.0`; svgo runs only on SVG images the site imports; it imports none. `npm audit` in `site/`
+  reports these as 5 packages (2 high, 3 moderate; it reported 18 before: 1 critical, 10 high, 6 moderate, 1 low) and
+  names astro 7.5.3 as their fix, which does not hold: astro 7.5.3 asks for the same svgo and for Node 22.23.4.
+- The undici exception stands until CI builds on Node 22.19 or later or unifont stops asking for undici 8; DEP-5
+  engines fails the day the site turns on astro's Fonts API.
+- Safari 17 shows the search dialog's backdrop without its blur (above).
+- No job audits the site's lockfile (`ci.yml` and `audit.yml` read the root one). Adding one is a change to `.github/`,
+  which the owner checks by hand.
+
 ## vite 7.3.8 in the site's lockfile (2026-12-23)
 
 GHSA-p4f5-76q4-ffq7 (critical, CVE-2026-140097), published 2026-12-16, holds vite 4.0.0 to 6.4.5, 7.0.0 to 7.3.7 and on
