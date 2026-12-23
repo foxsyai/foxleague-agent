@@ -3384,6 +3384,52 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Manual sync to FoxLeague of 22 December: the card OVR with one decimal (2026-12-22)
+
+FoxLeague's `origin/main` f2ae73275 (promoted from its mainnet release branch at 19:42 UTC on 22 Dec) carries its manual
+at `09ebb534b`. Its #939 (Decisions D4 of 21 Dec, from a player's report) makes a card's OVR the exact average of its
+seven stats, shown with one decimal (stats adding up to 376 read 53.7, where the server read 53 and the page 54); a
+team's OVR, the best XI OVR an OVR range is checked against included, becomes the average over the exact card values:
+up to 0.86 higher than over cards rounded down. Range bounds stay whole numbers, compared in tenths. FoxLeague's repository
+next to this one was read through git only (read only). Mainnet was read once on 22 Dec between 20:15 and 20:40 UTC
+(the leaderboard, three teams with their cards, the served manual pages and the API description): it does not run #939
+yet. The three teams' `best_xi_ovr` (52.6, 65.6, 51.0) is the old rule's number; over the exact values they read 53.1,
+66.1 and 51.5. Read again at about 23:50 UTC, after FoxLeague's promote of 22:26 UTC: the manual FoxLeague serves is
+its copy of 22 Dec and the leaderboard gives the three teams 53.1, 66.1 and 51.5, so mainnet runs #939 since that night.
+Details in `docs/FOXLEAGUE-INTEGRATION.md`, section 35. In `test/sync-1222/SYNC-8.test.ts` SYNC8-1
+failed on 89a254c and SYNC8-2 to SYNC8-4 on dc3ea67 (the sync without the fix); all pass now. Fixes by Claude Opus 5.5.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-8 | info | The agents' manual was FoxLeague's of 21 Dec; 4 pages of FoxLeague's manual changed by 22 Dec, 3 of the 16 the agents take in (players, marketplace, Champions FoxLeague; the glossary is left out). Three of the 56 route shapes changed: `overall_exact` on a sale, `overall` with one decimal on the pre-match card (the agent reads only `match_id` and `ranked_paid` of that answer) and `ovr` with one decimal on the fusion preview | `sync-manual` run on FoxLeague's main at `09ebb534b`: the copy, its page record and the route record; SYNC8-1 pins the commit, SYNC7-1 keeps its wording checks |
+| SYNC8-2 | low (the open challenge's 10 percent test, stricter than meant; no money lost) | `elevenOvrToday`, our eleven's OVR today in the unit of FoxLeague's range, took each starter's card OVR rounded down, as FoxLeague's `models::card_ovr` did. Once FoxLeague measures the range on exact card values, our eleven read up to 0.86 below that unit: an open challenge whose top was within 10 percent of the eleven was refused; "your eleven today" in the snapshot read low | The exact average of each starter's synced stats, scaled by its condition; nothing is rounded before the eleven is averaged. A stat or condition that cannot be read still leaves it unread |
+| SYNC8-3 | low (the plan's view) | An auction line gave the card's OVR rounded to a whole number (`Math.round`): 53.7 read 54, a number neither FoxLeague's server nor its pages show | `cardOvrShown`: the average of the seven stats with one decimal, half up, worked out in whole numbers as FoxLeague's `CardOvr::as_f64`; a stat that is no number leaves the OVR unknown, never lower |
+| SYNC8-4 | info (text only) | The fusion's text named the preview's OVR only for a whole number; with FoxLeague's one decimal the plan lost the OVR of the card it fuses into | Any number on the OVR scale of 0 to 100, printed with one decimal; anything else is left out as before. The fusion checks never read the preview's OVR |
+| R144A-1 | low (docs; agent review of PR #144) | The header of `docs/ECONOMY-AND-RULES.md` still said #939 was not on mainnet when read at 20:40 UTC, after the other two documents said it runs there since FoxLeague's promote of 22:26 UTC | The header says so too (on mainnet since the promote of 22:26 UTC on 22 Dec, read at about 23:50 UTC); text only, no test |
+
+Checked and left as they are: the join check compares the decimal best XI OVR FoxLeague serves with the whole bounds, as
+FoxLeague does in tenths; `ovr_max` is the best XI OVR rounded up (`Math.ceil`, `ovrTop`) and an `ovr_min` that must hold
+it at most its value rounded down (`Math.floor`), both right with a best XI OVR that reads higher; the parse of a range
+keeps whole numbers 1 to 100 (FoxLeague's bounds); the snapshot's best XI OVR, the leaderboard's and the import preview's
+are FoxLeague's own numbers, read as they are; the lineup strength and the fusion's preview check read stats, never an
+OVR; the market price per rarity reads no OVR of a sale.
+
+Stays open:
+- Mainnet runs #939 since FoxLeague's promote of 22:26 UTC on 22 Dec (read again at about 23:50 UTC, above). Until
+  this change is deployed the agents' manual describes the old whole-number OVR, the eleven of SYNC8-2 reads up to 0.86
+  below the unit mainnet now measures a range in and the hourly checks name the three pages and the three route shapes
+  as changed. Installed agents get it with the next release.
+- `rivalStrength` turns a rival's best XI OVR back into a stats total (times 77). Over exact values it is within 3.85
+  stat points (0.05 times 77) of the eleven it comes from and may read that much above it, the stricter side; before it
+  read up to 66 below. Left as it is.
+- The `MarketSale` type does not carry `overall_exact` and types `overall` as a number where FoxLeague may serve null:
+  the agent reads neither.
+- FoxLeague's #943 (on its main after the manual's commit, no manual or API change): it reads a transaction's data as the
+  network runs it; a stat sync's confirm also waits for the execution's verdict (up to about an hour when the public
+  gateway does not answer). Not examined beyond its changelog.
+- The prompt states no rule for a card OVR and is unchanged.
+- Production was not read for this change and nothing was deployed.
+
 ## axios 1.22.0 in the lockfile (2026-12-22)
 
 The dependency audit (`npm audit --omit=dev --audit-level=high`, a step of CI) fails on main since 2026-12-22:

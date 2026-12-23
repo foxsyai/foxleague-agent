@@ -20,6 +20,9 @@ number comes from and where a client can read the live value.
   (the XP booster's price).
 - **Updated for FoxLeague of 2026-12-22** (`origin/main` at `5918c7084`; the players contract of the 10% royalty is not
   on mainnet yet): sections 20 and 25 (the gas of a sync and a listing).
+- **Updated for FoxLeague of 2026-12-22, the card OVR** (`origin/main` at `f2ae73275`, manual `09ebb534b`, #939; on
+  mainnet since FoxLeague's promote of 22:26 UTC on 22 Dec, read at about 23:50 UTC): sections 1 and 19 (a card's OVR with one decimal, the best XI OVR over the exact card
+  values).
 - **Deployed values can differ from code defaults.** The deploy seeds many registry keys over the code
   defaults and an admin can change any key at runtime. Section 15 lists every value where the code
   default and the mainnet value disagree. When a public endpoint serves a value, read it there.
@@ -56,6 +59,7 @@ Source priority used by the manual itself (EM:13): SEED > CC > CR defaults > con
 | Starting stats | rolled at 40 to 60 percent of the rarity cap | PNFT:52-61 |
 | Positions | GK, DEF, MID, FWD | |
 | Stats | speed, accuracy, defense, power, control, vision, stamina | `backend/src/routes/training.rs:258` |
+| Card OVR | the average of the 7 stats, exact, shown with one decimal half up (stats adding up to 376 read 53.7) since FoxLeague's main of 2026-12-22 (#939, Decisions D4); before, the server rounded it down (53) and the page to the nearest (54). An AI opponent is still sized on the card rounded down | `backend/src/models.rs` (`CardOvr`, `as_f64`, `rounded_down`); `backend/src/card_ovr_vectors.json`; Manual `getting-started/players.md` (OVR explained). The agent: `elevenOvrToday` and `cardOvrShown` in `src/executor/rules.ts` (SYNC8-2, SYNC8-3) |
 
 ---
 
@@ -545,7 +549,9 @@ on FoxLeague's main yet). What the page says today:
   ends (the stricter side). Since 2026-12-02 (owner, LK-ALL; since 2026-10-24 it judged the field and could leave before the seats locked) the agent accepts every invitation at every level within the owner's limits, by plain code at its next plan (with a swap of EGLD first when the FOXSY held is short), whatever the invited teams or the schedule, never creates one, never leaves a seat (the owner still may) and tells the owner of each pending invitation. FoxLeague closes a declined invitation for good; leaving counts as declining (`league_invitations.rs`, "You left this tournament, so your invitation is closed."). From FoxLeague's code: 36 seats, 8 league matches each, then places 1 to 24 play the knockout (two-legged play-off, round of 16, quarter-finals and semi-finals, then the final or the third place match): at most 17 matches; one match at a time for the whole tournament (144 league then 46 knockout matches with 36 teams, one per round interval); since FoxLeague #868 and #869 (manual 983e96d0d, 2026-12-07) an edition not full at the deadline is played with the largest of 24, 28 and 32 not above the teams seated (the same shape and the same 24 prize places; 96, 112 or 128 league matches), the teams that joined last do not play, their seat is removed and their entry refunded on chain; below 24 it is cancelled; the agent keeps such a refunded entry as spend until the edition completes, then credits it (the contract holds nothing for it and it never sat: `refunds.ts`), the cautious side; invitations of four waves stay open until the deadline and the first to accept take the seats; while it runs a team joins or creates no other standard tournament; one League + Knockout at a time; no leaving once the seats lock.
 - **OVR range** (manual of 2026-10-24, live on mainnet that evening). A tournament or 1v1 can carry `ovr_min` and
   `ovr_max` (whole numbers 1 to 100), checked once at the join against the team's best XI OVR (the average OVR of the
-  strongest eleven it can field, to one decimal; `GET /api/teams/best-xi-ovr`). Outside it a paid entry is refunded,
+  strongest eleven it can field, to one decimal; `GET /api/teams/best-xi-ovr`; over the exact card values since
+  FoxLeague's main of 2026-12-22, up to 0.86 above the average of cards rounded down it was before, the bounds still
+  whole numbers compared in tenths). Outside it a paid entry is refunded,
   the gas lost. The agent reads its best XI OVR right before paying and joins only inside the range (unreadable or a
   value it cannot read refuses).
   The agent may set a range on a tournament or an open 1v1 it creates (whole numbers 1 to 100, min <= max), only one
@@ -554,7 +560,7 @@ on FoxLeague's main yet). What the page says today:
   2026-11-06), and both ends of it (owner, 2026-11-16, OPEN-1V1: refused without, naming the top and a bottom about 10
   percent under; the prompt posts one only when the squad needs competitive matches a targeted challenge, a
   tournament or ranked cannot give), so FoxLeague keeps every team stronger by OVR out, and none while that top is more than 10 percent above
-  the eleven at today's condition (each starter's card OVR scaled by its condition; R54A-1), which a ranked start,
+  the eleven at today's condition (each starter's exact card OVR scaled by its condition; R54A-1, SYNC8-2), which a ranked start,
   training a starter or a new eleven must keep while it waits (R54A-3). A public tournament it creates by itself carries a
   top, `ovr_max` its best XI OVR rounded up and no higher, read right before the create (CREATE-TOP, the owner's rule of
   2026-12-22: only teams of its strength or weaker join a tournament it pays into; until then about 10 percent either
