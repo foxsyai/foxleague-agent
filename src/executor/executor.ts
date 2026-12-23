@@ -23,7 +23,7 @@ import { agentName } from '../names.ts'
 import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
-import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, SHOP_FINAL, confirmShop, refundedWhole, settleShopAnswer } from './pending.ts'
+import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, REFUND_CLOSED, SHOP_FINAL, confirmShop, refundedWhole, settleShopAnswer } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, lineupStrength, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
@@ -1576,10 +1576,12 @@ export class Executor {
             if (err instanceof ApiRefusal && !err.isTxPending && ORGANIZER_HASH_ANSWER.test(err.message) && SHOP_FINAL.test(err.message)) {
               const held = store.pending(agent.index).find(p => p.hash === organizerHash)
               const settled = await settleShopAnswer(store, chain, agent.index, organizerHash, err.message, refundedWhole('organizer_fee', held?.payload))
+              // Worded from what became of its row: watched only while it is open or unread (R134A-2).
               const counting = {
                 used: '',
-                credited: '',
-                counting: '; it keeps counting against the budget until the players contract shows its refund',
+                credited: '; the players contract shows its refund, so it no longer counts against the budget',
+                watching: '; it keeps counting against the budget until the players contract shows its refund',
+                closed: `; ${REFUND_CLOSED}`,
                 part: '; FoxLeague can keep its private fee and the players contract does not say how much came back, so it keeps counting against the budget until its game day and its calendar month are over',
               }[settled]
               return finish('error', `${desc}: organizer payment ${organizerHash} cannot be used: ${why}${counting}`, 0, organizerHash)

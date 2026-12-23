@@ -164,7 +164,7 @@ export async function creditRefunds(d: RefundDeps, agent: AgentRow, dryRun: bool
   if (JSON.stringify(gone) !== goneBefore) d.store.setKv(goneKey, JSON.stringify(gone))
   for (const p of d.store.pending(agent.index, 'refund_due')) {
     if (now - new Date(p.sentAt).getTime() > SHOP_REFUND_WATCH_MS) d.store.resolvePending(p.hash, 'done')
-    else if (await creditShopRefund(d.store, d.chain, agent.index, p.hash, refundedWhole(p.kind, p.payload))) credited++
+    else if ((await creditShopRefund(d.store, d.chain, agent.index, p.hash, refundedWhole(p.kind, p.payload))) === 'credited') credited++
   }
   if (d.fox) credited += await creditCancelledEntries({ ...d, fox: d.fox }, agent, now)
   return credited
