@@ -760,6 +760,11 @@ export class Store {
     return (this.db.prepare("SELECT DISTINCT agent_idx FROM pending_tx WHERE state = 'pending' ORDER BY agent_idx").all() as { agent_idx: number }[]).map(r => Number(r.agent_idx))
   }
 
+  /** A pending row's payload replaced, its time and state kept (R148A-1: what a held organizer payment went with). */
+  setPendingPayload(hash: string, payload: unknown): void {
+    this.db.prepare('UPDATE pending_tx SET payload = ? WHERE hash = ?').run(JSON.stringify(payload), hash)
+  }
+
   resolvePending(hash: string, state: 'done' | 'failed' | 'abandoned' | 'refund_due'): void {
     this.db.prepare('UPDATE pending_tx SET state = ? WHERE hash = ?').run(state, hash)
   }

@@ -1493,7 +1493,19 @@ export class Executor {
         const newKey = () => key
         // An earlier organizer payment no create used goes with this one: never a second payment.
         let organizerHash = typeof v.facts.organizerHash === 'string' ? v.facts.organizerHash : undefined
-        if (organizerHash) body.organizer_fee_tx_hash = organizerHash
+        if (organizerHash) {
+          body.organizer_fee_tx_hash = organizerHash
+          // A held payment goes with any create that owes its total, whatever the split. Its row remembers each one before
+          // the create is asked: one that owes a private fee or whose fee is unknown makes the payment never whole again,
+          // whatever a later create owes, since FoxLeague can give that create's deposit back without its fee (R148A-1).
+          const row = store.pending(agent.index).find(p => p.hash === organizerHash)
+          const was = (row?.payload as { private_fee?: unknown } | null | undefined)?.private_fee
+          const owes = v.facts.organizerPrivateFeeFoxsy
+          if (row && !(was === 0 && owes === 0)) {
+            const kept = typeof was === 'number' && typeof owes === 'number' ? Math.max(was, owes) : null
+            store.setPendingPayload(organizerHash, { ...(typeof row.payload === 'object' && row.payload ? row.payload : {}), private_fee: kept })
+          }
+        }
         booking.reached = true // from here a tournament or a 1v1 may exist, whatever the answer
         let created: Tournament | undefined
         if (booking.organizer && built.txs.length) {
