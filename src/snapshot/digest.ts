@@ -436,6 +436,26 @@ function levelLines(s: AgentSnapshot): string[] {
 }
 
 /**
+ * One line for each of the owner's teams, for the manager's chat and /ask only (CHAT-TEAMS): enough to compare them. A
+ * plan never carries it, the agents play alone. From each agent's last snapshot, which is why the line says when it was
+ * read. What could not be read is unknown, never zero.
+ */
+export function renderTeams(rows: readonly { index: number; snapshot: AgentSnapshot | undefined }[]): string {
+  return rows.map(({ index, snapshot: s }) => {
+    const who = agentName(index)
+    if (!s) return `${who}: not read yet since this service started`
+    const named = s.profile?.team_name ?? s.registration.teamName
+    const clean = named ? txt(named, 20) : ''
+    const name = clean ? ` "${clean}"` : named ? ' (team name unreadable)' : ''
+    const read = `(read ${s.takenAt.slice(0, 16).replace('T', ' ')} UTC)`
+    const p = s.profile
+    if (!p) return s.registration.registered || s.registration.profileUnreadable ? `${who}${name}: its record could not be read ${read}` : `${who}: no team yet`
+    const foxsy = s.chain ? `${Number(formatAtomic(s.chain.foxsy, 0)).toLocaleString('en-US')} FOXSY` : 'FOXSY unknown'
+    return `${who}${name}: ELO ${known(p.elo_rating)} ${word(p.league)}, best XI OVR ${known(s.auth?.bestXiOvr)}, W/D/L ${known(p.matches_won)}/${known(p.matches_drawn)}/${known(p.matches_lost)}, tournament wins ${known(p.tournament_wins)}, ${known(p.player_count)} cards, ${foxsy} ${read}`
+  }).join('\n')
+}
+
+/**
  * The snapshot as text. `tickMinutes` is the agent's tick when the text goes into its plan: the first start each free
  * gap gives leaves room for that plan's actions to run (R74A-2). Without it (the CLI, the owner's chat) the longest
  * tick the settings allow is taken, the safe side.

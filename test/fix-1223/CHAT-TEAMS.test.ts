@@ -64,6 +64,8 @@ test('CHAT-TEAMS a balance or a name that could not be read is said so; a name c
   assert.equal(text.split('\n').length, 1)
   assert.doesNotMatch(text, /SNAPSHOT>>>|##/)
   assert.match(text, /, FOXSY unknown \(read /)
+  // A name with nothing left once cleaned is unreadable, as in the chat's list of agents (SEC-32), not an empty quote.
+  assert.match(digest.renderTeams([{ index: 0, snapshot: team('\u200b\u200b', 1400, 45) }]), /^agent 1 \(team name unreadable\): ELO 1400 /)
 })
 
 /** A strategist whose requests are kept and whose every answer is `text`. */
@@ -84,16 +86,18 @@ async function service(n: number, text: string) {
     gatewayRps: 5, apiRps: 1, foxleagueRps: 5, anthropicApiKey: 'sk-ant-not-a-real-key-for-this-test-only', model: 'claude-haiku-5-5', telegramToken: undefined, telegramChatId: undefined,
     isServer: false, defaultDryRun: true, maxAgents: 10,
   } as Config)
+  // Before the first agent: adding one schedules its tick; none may run here.
+  ;(svc as unknown as { schedule: unknown }).schedule = () => undefined
   svc.ensureAgents()
   while (svc.store.agents().length < n) svc.addNextAgent()
-  ;(svc as unknown as { schedule: unknown }).schedule = () => undefined
   svc.notify = () => undefined
   const sent: string[] = []
   svc.strategist = answering(text, sent) as never
   const offline = new Proxy({}, { get: () => async () => { throw new Error('offline in this test') } })
   Object.assign(svc as object, { chain: offline, fox: offline })
   for (let i = 0; i < n - 1; i++) svc.snapshots.set(i, team(`Team ${i + 1}`, 1400 + i, 45 + i))
-  const close = () => {
+  const close = async () => {
+    await svc.stop()
     svc.store.db.close()
     rmSync(dir, { recursive: true, force: true })
   }
@@ -123,11 +127,11 @@ test('CHAT-TEAMS /ask and the chat carry every team of the owner, so a question 
       assert.equal(text.split('SNAPSHOT>>>\n').length - 1, text.split('<<<SNAPSHOT\n').length - 1, 'each frame opens and closes')
     }
   } finally {
-    close()
+    await close()
   }
 })
 
-test('CHAT-TEAMS one agent alone gets no list, and a plan never carries it: the agents play alone', async () => {
+test('CHAT-TEAMS one agent alone gets no list; a plan never carries it: the agents play alone', async () => {
   const { svc, sent, close } = await service(1, 'fine')
   try {
     svc.snapshots.set(0, team('Only FC', 1450, 44))
@@ -135,7 +139,7 @@ test('CHAT-TEAMS one agent alone gets no list, and a plan never carries it: the 
     await svc.discuss('how are we?', 'Telegram')
     for (const text of sent) assert.equal(text.includes(HEAD), false)
   } finally {
-    close()
+    await close()
   }
   const plan = renderPlanRequest({ snapshot: team('Only FC', 1450, 44), settings: DEFAULT_SETTINGS, budget: budgetView(setup().store, 0, DEFAULT_SETTINGS, true, new Date(), 14), recent: [], dryRun: true })
   assert.equal(plan.includes(HEAD), false)

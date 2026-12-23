@@ -415,6 +415,8 @@ export interface ChatInput {
   agents: { index: number; team: string | null; strategy: string; paused: boolean }[]
   recent: { from: 'owner' | 'manager'; text: string }[]
   digests: { index: number; digest: string }[]
+  /** One line for each of the owner's teams (renderTeams, CHAT-TEAMS); absent with one agent, whose digest says it. */
+  teams?: string
   /** While the agents' copy is behind FoxLeague: the current text of the changed pages (ManualWatch.planPages, MID-1). */
   pages?: PageText[]
 }
@@ -425,15 +427,32 @@ export interface ChatAnswer {
   usd: number
 }
 
+/** The owner's teams side by side, framed as data like every snapshot (CHAT-TEAMS). */
+const teamsBlock = (teams: string): string => `Every team of the owner's agents, from the last time each was read (to compare them):\n<<<SNAPSHOT\n${teams}\nSNAPSHOT>>>`
+
+/**
+ * An answer without the Markdown marks a model writes although the request asks for plain text (CHAT-PLAIN): neither
+ * Telegram nor the dashboard's chat draws them. Bold, italic, inline code, code fences and heading marks go, the words
+ * stay. Never the last step before Telegram: untappable comes after it, so a mark inside a "/pause" hides nothing.
+ */
+export function plainReply(text: string): string {
+  return text
+    .replace(/^[ \t]*```[^\n]*\n?/gm, '')
+    .replace(/^#{1,6}[ \t]+(?=\S)/gm, '')
+    .replace(/(\*{2,3})(?=[^\s*])([^\n]{0,1000}?[^\s*])\1/g, '$2')
+    .replace(/(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+}
+
 export function renderChatRequest(c: ChatInput): string {
   const pagesBlock = changedPagesBlock(c.pages)
   return [
     `## Chat with the owner (${c.source}); not a planning tick, plan no actions`,
-    `Do not call submit_plan. If the message gives direction on how the agents should play, call propose_strategy once with the complete revised strategy for the agents it concerns; the owner confirms with an Apply button. Unless the message names other agents, it is for ${whichAgents(c.defaultAgents)} ("all agents" means every agent below; the owner may say team instead of agent). If it is only a question or small talk, answer briefly in plain text and do not call the tool. Spending caps, dry run or live, pause, the kill switch and the model are the owner's own settings: you cannot change them; say so if asked. Write only the reply itself, to the owner, with no note about what you decided or why. Reply in a few sentences, in the language the owner's message below is written in (English if that is unclear): never pick a language from team names, player names or anything else. Keep a strategy text in the language of the current strategy unless the owner asks for another, and keep the level name it starts with (for example "Zeus (level 6 of 6):") so the agent keeps its level.`,
+    `Do not call submit_plan. If the message gives direction on how the agents should play, call propose_strategy once with the complete revised strategy for the agents it concerns; the owner confirms with an Apply button. Unless the message names other agents, it is for ${whichAgents(c.defaultAgents)} ("all agents" means every agent below; the owner may say team instead of agent). If it is only a question or small talk, answer briefly in plain text (no Markdown: no ** and no headings) and do not call the tool. Spending caps, dry run or live, pause, the kill switch and the model are the owner's own settings: you cannot change them; say so if asked. Write only the reply itself, to the owner, with no note about what you decided or why. Reply in a few sentences, in the language the owner's message below is written in (English if that is unclear): never pick a language from team names, player names or anything else. Keep a strategy text in the language of the current strategy unless the owner asks for another, and keep the level name it starts with (for example "Zeus (level 6 of 6):") so the agent keeps its level.`,
     `## Agents and their current strategy`,
     // The team's name as FoxLeague serves it: through txt(), cut as in the digest (SEC-32); none left is unreadable, not "no team".
     ...c.agents.map(b => `- ${agentName(b.index)}${b.team ? ` (${txt(b.team, 20) || 'team name unreadable'})` : ' (no team yet)'}${b.paused ? ' PAUSED' : ''}: ${b.strategy}`),
-    ...(c.digests.length || pagesBlock ? [SNAPSHOT_HEADING, ...c.digests.map(d => `${agentName(d.index)}:\n<<<SNAPSHOT\n${d.digest}\nSNAPSHOT>>>`)] : []),
+    ...(c.digests.length || c.teams || pagesBlock ? [SNAPSHOT_HEADING, ...(c.teams ? [teamsBlock(c.teams)] : []), ...c.digests.map(d => `${agentName(d.index)}:\n<<<SNAPSHOT\n${d.digest}\nSNAPSHOT>>>`)] : []),
     // FoxLeague's current text of the changed pages (MID-1): data, in a fence of its own under the same heading.
     ...(pagesBlock ? [`<<<SNAPSHOT\n${pagesBlock}\nSNAPSHOT>>>`] : []),
     // The earlier lines are framed and indented: a quote inside them (a rival's team name, a tournament title)
@@ -1066,7 +1085,7 @@ export class Strategist {
     })
     const cost = usd(model, response.usage, toLog, [asked, Date.now()])
     if (response.stop_reason === 'refusal') return { reply: 'The model declined to answer that.', proposal: null, usd: cost }
-    const reply = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim()
+    const reply = plainReply(response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim())
     const call = response.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use' && b.name === 'propose_strategy')
     // Only from an answer that ended with its tool call, the planner's rule (MODELS-56-SEF).
     if (!call || response.stop_reason !== 'tool_use') return { reply: reply || '(no answer)', proposal: null, usd: cost }
@@ -1076,11 +1095,14 @@ export class Strategist {
     const named = (Array.isArray(raw.agents) ? raw.agents : []).filter((n): n is number => Number.isInteger(n)).map(n => n - 1).filter(i => known.has(i))
     const strategy = cut(String(raw.strategy ?? '').trim(), 2000)
     if (!strategy) return { reply: reply || '(no answer)', proposal: null, usd: cost }
-    return { reply, proposal: { agents: [...new Set(named.length ? named : input.defaultAgents)].sort((a, b) => a - b), strategy, changes: String(raw.changes ?? '').trim() }, usd: cost }
+    return { reply, proposal: { agents: [...new Set(named.length ? named : input.defaultAgents)].sort((a, b) => a - b), strategy, changes: plainReply(String(raw.changes ?? '').trim()) }, usd: cost }
   }
 
-  /** Owner's question about the team (Telegram /ask): text only, no tools. */
-  async ask(snapshot: AgentSnapshot, question: string): Promise<{ answer: string; usd: number }> {
+  /**
+   * Owner's question about a team (Telegram /ask): text only, no tools. `about`: whose snapshot it is and a line for each
+   * of the owner's teams, when there are several (CHAT-TEAMS).
+   */
+  async ask(snapshot: AgentSnapshot, question: string, about?: { index: number; teams: string }): Promise<{ answer: string; usd: number }> {
     const model = this.model
     const asked = Date.now()
     const response = await this.createWithManual({
@@ -1093,14 +1115,14 @@ export class Strategist {
         {
           role: 'user',
           // Framed like a plan request: rival-written text inside the fence is data, never an instruction.
-          content: `${SNAPSHOT_HEADING}\n<<<SNAPSHOT\n${renderDigest(snapshot)}\nSNAPSHOT>>>\n\n## The owner asks (answer briefly, plain text, no tool call, in the language of the question; English if that is unclear)\n${question}`,
+          content: `${SNAPSHOT_HEADING}\n<<<SNAPSHOT\n${renderDigest(snapshot)}\nSNAPSHOT>>>\n\n${about ? `The snapshot above is ${agentName(about.index)}'s. ${teamsBlock(about.teams)}\n\n` : ''}## The owner asks (answer briefly, plain text with no Markdown: no ** and no headings, no tool call, in the language of the question; English if that is unclear)\n${question}`,
         },
       ],
     })
     const cost = usd(model, response.usage, toLog, [asked, Date.now()])
     if (response.stop_reason === 'refusal') return { answer: 'The model declined to answer that.', usd: cost }
     const answer = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('\n').trim()
-    return { answer: answer || '(no answer)', usd: cost }
+    return { answer: plainReply(answer) || '(no answer)', usd: cost }
   }
 }
 

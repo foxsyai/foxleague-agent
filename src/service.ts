@@ -9,7 +9,7 @@ import { FoxLeague } from './foxleague/api.ts'
 import { takeSnapshot, type AgentSnapshot } from './snapshot/snapshot.ts'
 import type { MatchFormations, Tournament } from './foxleague/types.ts'
 import type { MarketSale } from './snapshot/market.ts'
-import { renderDigest } from './snapshot/digest.ts'
+import { renderDigest, renderTeams } from './snapshot/digest.ts'
 import { Store, type AgentRow } from './store/db.ts'
 import { MIN_TICK_MINUTES, STRATEGY_PRESETS, insideActiveHours, validateSettingsPatch } from './store/settings.ts'
 import { extensions, loadExtensions } from './extensions.ts'
@@ -408,7 +408,7 @@ const TELEGRAM_MENU = [
   { command: 'resume', description: 'Resume one agent or all: /resume 2' },
   { command: 'mode', description: 'Dry run or live, one mode for all agents' },
   { command: 'budget', description: 'Spend against the limits' },
-  { command: 'ask', description: 'A question about a team: /ask 1 question' },
+  { command: 'ask', description: 'A question about one team or all: /ask 1 question' },
   { command: 'do', description: 'One action now: /do 1 request' },
   { command: 'strategy', description: 'Show or replace a strategy' },
   { command: 'clear', description: 'Start a new conversation with the manager' },
@@ -882,6 +882,18 @@ export class Service {
   }
 
   /**
+   * A line for each team the install runs (retired ones apart), from the last snapshot of each, for the manager's chat
+   * and /ask (CHAT-TEAMS). `fresh`: a snapshot read just now for one of them; one whose profile failed to load does not
+   * take the place of an earlier one that has it.
+   */
+  private teamsText(fresh?: { index: number; snapshot: AgentSnapshot }): string {
+    return renderTeams(this.store.agents().map(({ index }) => {
+      const last = this.snapshots.get(index)
+      return { index, snapshot: fresh?.index === index && (fresh.snapshot.profile || !last) ? fresh.snapshot : last }
+    }))
+  }
+
+  /**
    * The owner's advice or question, from Telegram or an agent's page in the web UI. Advice comes back
    * as a strategy proposal that changes nothing until the owner applies it; caps, mode and model
    * are out of the chat's reach.
@@ -928,6 +940,7 @@ export class Service {
             const s = this.snapshots.get(i)
             return s ? [{ index: i, digest: renderDigest(s) }] : []
           }),
+          ...(agents.length > 1 ? { teams: this.teamsText() } : {}),
           // While the agents' copy is behind FoxLeague: the changed pages' current text, framed as data (MID-1).
           pages: this.manualWatch.planPages(),
         })
@@ -2537,7 +2550,7 @@ export class Service {
           '/pause [N|all]  /resume [N|all]',
           '/mode [dry|live confirm]  one mode for all agents',
           '/budget [N]',
-          '/ask [N] question',
+          '/ask [N] question  about one team in full; it can compare all your teams',
           '/do N request  one-off action (same executor and caps)',
           '/strategy [N|all]  show the strategy; /strategy N|all steady|climber|hunter|predator|beast|zeus|<text>  replace it directly',
           '(any plain message)  talk to the manager: advice becomes a strategy proposal with Apply',
@@ -2614,7 +2627,8 @@ export class Service {
         const question = first !== undefined ? raw.slice(args[0]!.length).trim() : raw
         if (!question) return 'usage: /ask [N] question'
         const snap = await takeSnapshot({ chain: this.chain, fox: this.fox }, { wallet: this.wallet(index) })
-        const { answer, usd } = await strategist.ask(snap, question).catch((err: unknown) => {
+        const about = active.length > 1 ? { index, teams: this.teamsText({ index, snapshot: snap }) } : undefined
+        const { answer, usd } = await strategist.ask(snap, question, about).catch((err: unknown) => {
           throw new Error(describeModelError(err, provider))
         })
         this.addModelUsd(usd)
