@@ -101,6 +101,22 @@ the header):
 For a new proof (after the agent told you that another program held its port, for example) delete the file and do steps
 2 and 4 again. Until both have read the new one, visitors share one count.
 
+An install that `deploy/bootstrap.sh` did not set up (one made by `install.sh`, which runs the agent as your own login
+user) behind nginx of your own with `WEB_UI_TRUST_PROXY=1` needs a proof file of its own. Do not run `bootstrap.sh` for
+it: the file it makes is `root:foxleague-agent` 640, which your user cannot read. It also adds a system user, a copy of
+Node.js and a service that install never uses. Instead, as root:
+
+1. Write the file with a random value, owned by the user the agent runs as and readable by it alone (nginx reads it as
+   root): `install -o YOUR_USER -m 600 /dev/null /etc/nginx/foxleague-proof.conf`, then
+   `printf 'proxy_set_header X-Foxagent-Proxy "%s";\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" > /etc/nginx/foxleague-proof.conf`.
+   Any path the agent's user can reach works: the mode 600 keeps every other user but root out.
+2. In the agent's `.env` write `WEB_UI_PROXY_FILE=/etc/nginx/foxleague-proof.conf`.
+3. In your nginx file write `include /etc/nginx/foxleague-proof.conf;` below the `X-Real-IP` line of each location that
+   has `proxy_pass`, then `nginx -t && systemctl reload nginx` and restart the agent.
+
+The agent says at its start which of three things is wrong when it has no proof: the file does not exist, the user it
+runs as cannot read it or it holds no value of 32 letters or digits or more. In each case `X-Real-IP` is not believed.
+
 The 443 block also sends `Strict-Transport-Security` for a year, so a browser that opened the dashboard once asks it
 over https only; on a server set up from an older template add
 `add_header Strict-Transport-Security "max-age=31536000" always;` beside the other `add_header` lines of that block

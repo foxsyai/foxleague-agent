@@ -80,13 +80,21 @@ export function cookies(req: IncomingMessage): Record<string, string> {
  */
 const proxyFile = (): string => process.env.WEB_UI_PROXY_FILE?.trim() || '/etc/foxleague-agent/nginx-proxy.conf'
 
-/** The value in that file; null when it cannot be read or holds none long enough. */
-function proxyProof(file: string): string | null {
+/**
+ * The value in that file or why there is none (R134C-1): the file is missing, the agent's user cannot read it or it
+ * holds no value long enough. Each fails closed alike; only the owner's message tells them apart.
+ */
+function proxyProof(file: string): { proof: string } | { why: string; unreadable?: true } {
+  let text: string
   try {
-    return /^\s*proxy_set_header\s+X-Foxagent-Proxy\s+"?([\w-]{32,})"?\s*;/im.exec(readFileSync(file, 'utf8'))?.[1] ?? null
-  } catch {
-    return null
+    text = readFileSync(file, 'utf8')
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { why: `${file} does not exist` }
+    return { why: `${file} cannot be read by the user this agent runs as (${code ?? 'read error'})`, unreadable: true }
   }
+  const proof = /^\s*proxy_set_header\s+X-Foxagent-Proxy\s+"?([\w-]{32,})"?\s*;/im.exec(text)?.[1]
+  return proof ? { proof } : { why: `${file} holds no proof that a request came through nginx` }
 }
 
 /** The host an Origin header names; null for "null" or something unreadable; undefined without the header. */
@@ -341,19 +349,27 @@ export function startWeb(service: Service, creds: Credentials, port: number, hos
   const throttle = new LoginThrottle()
   const loginWork = new BoundedQueue()
   const proofFile = proxyFile()
-  const proof = process.env.WEB_UI_TRUST_PROXY === '1' ? proxyProof(proofFile) : null
+  const read = process.env.WEB_UI_TRUST_PROXY === '1' ? proxyProof(proofFile) : null
+  const proof = read && 'proof' in read ? read.proof : null
   let proofTold = false
   /** Once for each start, and never with the proof in it. */
-  const tellProof = (what: string): void => {
+  const tellProof = (what: string, unreadable = false): void => {
     if (proofTold) return
     proofTold = true
-    // To the log and to the owner's Telegram: the log alone reaches no owner (review of SEC-44).
+    // To the log and to the owner's Telegram: the log alone reaches no owner (review of SEC-44). bootstrap.sh makes a file
+    // only its service user reads: an install it did not set up (install.sh runs the agent as the owner's own user) needs
+    // a file of its own (R134C-1).
     service.notify(
       `web UI: ${what} every visitor counts as one address. A stranger's wrong passwords then hold back each browser that has not signed in here before. ` +
-        `To set the proof up, as root: run deploy/bootstrap.sh if ${proofFile} is missing, write "include ${proofFile};" in each location of your nginx file that has proxy_pass, reload nginx and restart this service (docs/SERVER.md, Dashboard behind nginx).`,
+        (unreadable
+          ? `deploy/bootstrap.sh makes ${proofFile} for the system user it adds, which an install it did not set up does not run as. `
+          : `To set the proof up: on a server deploy/bootstrap.sh set up, run it again as root if ${proofFile} is missing or empty. `) +
+        `An install it did not set up (install.sh runs the agent as your own user) needs a file of its own instead: one line proxy_set_header X-Foxagent-Proxy "<a random value of 32 letters or digits or more>"; ` +
+        `owned by the user the agent runs as with mode 600 (nginx reads it as root), its path as WEB_UI_PROXY_FILE in the agent's .env. ` +
+        `Then include the file in each location of your nginx file that has proxy_pass ("include ${proofFile};" for this one), reload nginx and restart this service (docs/SERVER.md, Dashboard behind nginx).`,
     )
   }
-  if (process.env.WEB_UI_TRUST_PROXY === '1' && !proof) tellProof(`WEB_UI_TRUST_PROXY=1, but ${proofFile} holds no proof that a request came through nginx, so X-Real-IP is not believed:`)
+  if (read && 'why' in read) tellProof(`WEB_UI_TRUST_PROXY=1, but ${read.why}, so X-Real-IP is not believed:`, 'unreadable' in read)
   /**
    * The peer's address. X-Real-IP is honoured only behind our own proxy: WEB_UI_TRUST_PROXY=1, the request coming from
    * this machine and the proof only nginx can send with it (nginx on a server sets the address from $remote_addr).

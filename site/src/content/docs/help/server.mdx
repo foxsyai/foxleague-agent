@@ -23,6 +23,12 @@ In short:
    `include /etc/foxleague-agent/nginx-proxy.conf;` to its locations too, by which the dashboard knows a request came
    through nginx; the full guide has the steps.
 
+An install made by `install.sh` behind nginx of your own (with `WEB_UI_TRUST_PROXY=1`) takes a proof file of its own
+instead of the one `bootstrap.sh` makes, which its user cannot read: one line
+`proxy_set_header X-Foxagent-Proxy "<a random value>";` in a file owned by the user the agent runs as, mode 600, named
+in `WEB_UI_PROXY_FILE` in `.env` and included in each nginx location that has `proxy_pass`. The full guide has the
+commands.
+
 A server set up this way does not update itself. The dashboard and Telegram still tell you when a new version is
 out; ship it from your computer with `./deploy/deploy.sh`, as in step 2 ([Update](/help/update/)).
 

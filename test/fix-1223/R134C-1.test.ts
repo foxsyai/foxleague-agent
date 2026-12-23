@@ -1,9 +1,9 @@
 // R134C-1 (review of PR #134, 2026-12-23): the dashboard read every failure to read nginx's proof file as "holds no proof"
 // and told the owner to run deploy/bootstrap.sh "if <file> is missing". For an install made by install.sh (the agent runs
 // as the owner's own login user) behind the owner's nginx with WEB_UI_TRUST_PROXY=1, as the troubleshooting page tells
-// such owners to set, bootstrap.sh makes the file root:foxleague-agent 640, which that user cannot read, and adds a
+// such owners to set, bootstrap.sh makes the file root:foxleague-agent 640, which that user cannot read. It also adds a
 // system user, a copy of Node and a unit the install never uses. The message now tells a missing file, one the agent's
-// user cannot read and one with no value apart, and names the path for an install bootstrap.sh did not set up: a file of
+// user cannot read and one with no value apart. It names the path for an install bootstrap.sh did not set up: a file of
 // its own, readable by the agent's user, named in WEB_UI_PROXY_FILE. X-Real-IP is still never believed without the proof.
 
 import assert from 'node:assert/strict'
@@ -53,7 +53,7 @@ async function told(content: string | null, o: { mode?: number; visits?: number 
 
 const asRoot = process.getuid?.() === 0
 
-test('R134C-1: a proof file the agent cannot read is said to be unreadable, not missing, and still believes no address', { skip: asRoot && 'root reads a file of mode 000' }, async () => {
+test('R134C-1: a proof file the agent cannot read is said to be unreadable and not missing; no address is believed', { skip: asRoot && 'root reads a file of mode 000' }, async () => {
   const r = await told(LINE, { mode: 0o000, visits: 7 })
   assert.deepEqual(r.statuses, [401, 401, 401, 401, 401, 429, 429], 'seven visitors through nginx count as one address while the proof cannot be read')
   assert.match(r.text, /cannot be read by the user this agent runs as/)
