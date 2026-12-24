@@ -3384,6 +3384,29 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Manual sync to FoxLeague of the evening of 23 December (2026-12-24)
+
+FoxLeague's `origin/main` fb328645f (its promote #955, merged at 21:53 UTC on 23 Dec) carries its manual at `432a25f65`.
+Two sentences are new on the Champions FoxLeague page: what the posts of leg 2 of a tie show in FoxLeague's Telegram
+group. No rule, no route shape and no settings key changed. The same promote carries FoxLeague's own security audit, which
+changes three answers an agent can meet: details in `docs/FOXLEAGUE-INTEGRATION.md`, section 37.
+`docs/ECONOMY-AND-RULES.md` is unchanged: no rule changed. The tests are in `test/sync-1224/SYNC-10.test.ts`: SYNC10-1
+failed on fce37f3 (the manual named `248a54db4`) and passes now; SYNC10-2 is a guard that passed there too. SYNC9-1 keeps
+its wording checks; the commit is pinned by SYNC10-1 now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-10 | info | The agents' manual was FoxLeague's of the morning of 23 Dec; one of the 16 pages the agents take in changed that evening (#952: posts in FoxLeague's Telegram group) | `sync-manual` at `432a25f65`: the manual copy, its page record and the route record (56 routes, no shape changed). SYNC10-1 checks the commit, the sentences, the 16 pages, the 56 routes and that every page is decided |
+
+What was checked and needs no change:
+- The new answer to a second join of a wallet that still runs carries `tx_pending`: the seat's payment is kept and sent
+  again with the same hash, by the code and not by the words (SYNC10-2).
+- A payment that FoxLeague confirms later than before is kept the same way: seats, tickets and purchases.
+- A leave or a range change refused as busy changed nothing at FoxLeague; the next plan decides again.
+
+Stays open:
+- None. FoxLeague's MCP server served the new page when this was read (24 Dec, 11:11 UTC).
+
 ## A team out of Champions FoxLeague is free for other tournaments (2026-12-24)
 
 Champions FoxLeague Edition I ran from 16 to 24 December with nine of the owner's teams in it. FoxLeague lets a team join
