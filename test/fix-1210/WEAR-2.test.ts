@@ -7,6 +7,7 @@
 // agents would repeat refused creates. Now the plan is told, in the
 // create rule's own terms, that no new tournament is created until it is over; no start is offered, the gaps line says
 // the same and a planning snapshot reads no calendar meanwhile. The same function decides both (exported, unchanged).
+// Since CHAMP-OUT (24 Dec 2026) the words say until the team is out of it or it is over: a team out is free again.
 // WEAR2-1, WEAR2-2 and WEAR2-5 failed on 9928207; WEAR2-3 and WEAR2-4 guard WEAR-1's starts and its unknown case.
 
 import { test } from 'node:test'
@@ -64,7 +65,7 @@ test('WEAR2-1 an agent whose League + Knockout has started is offered no start f
   assert.deepEqual(starts(startLines(d).join('\n')), [])
   const closed = lines(d).find(l => /League \+ Knockout that has started/.test(l) && /starts? for a new tournament/.test(l)) ?? ''
   assert.match(closed, /T4122/, d)
-  assert.match(closed, /no new tournament until it is over \(1v1s and ranked stay open\)/, closed)
+  assert.match(closed, /no new tournament until your team is out of it or it is over \(1v1s and ranked stay open\)/, closed)
   assert.doesNotMatch(closed, /—|\bbots?\b|, and |, or /i)
 })
 
@@ -75,7 +76,7 @@ test('WEAR2-2 the free gaps line invites no create while the League + Knockout r
   s.market.slots = [{ id: 870, title: 'Later', start: day8, end: day8 + 3 * H }]
   const gaps = lines(renderDigest(s)).find(l => l.startsWith("Free for a new tournament's whole window")) ?? ''
   assert.ok(gaps, 'the gaps line is missing')
-  assert.match(gaps, /T4122, a League \+ Knockout that has started: no new tournament until it is over/, gaps)
+  assert.match(gaps, /T4122, a League \+ Knockout that has started: no new tournament until your team is out of it or it is over/, gaps)
   assert.doesNotMatch(gaps, /starts_at from/, gaps)
 })
 
@@ -115,5 +116,5 @@ test('WEAR2-5 a planning snapshot reads no calendar of free starts while creates
   const chain = { account: async () => ({ balance: 0n, nonce: 1 }), esdts: async () => [], egldUsd: async () => 25, query: async () => { throw new Error('no pool in this test') } }
   const s = await takeSnapshot({ chain, fox } as never, { wallet: { ...dryWallet, address: ADDR } }, new Date(), { matchFacts: { get: () => undefined, put: () => undefined } })
   assert.equal(asked.length, 0, `FoxLeague's calendar was read ${asked.length} times while no create can pass`)
-  assert.match(renderDigest(s), /T4122, a League \+ Knockout that has started: no new tournament until it is over/)
+  assert.match(renderDigest(s), /T4122, a League \+ Knockout that has started: no new tournament until your team is out of it or it is over/)
 })

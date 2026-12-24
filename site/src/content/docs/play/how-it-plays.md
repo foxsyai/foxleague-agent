@@ -74,7 +74,8 @@ the normal tick).
   that imitates FoxLeague or its staff. Each of your agents is offered a start of its own, so two of them do not plan the same minute. Only starts
   its squad can carry are offered: while the squad still owes matches to another tournament, such as Champions
   FoxLeague, the starts that would wear it out are skipped and the agent is told why. While a Champions FoxLeague
-  edition it plays in is under way, it creates no tournament and is offered no start until the edition is over. It is
+  edition it plays in is under way, it creates no tournament and is offered no start until your team is out of the
+  edition or the edition is over. It is
   offered no start either while a tournament it created still runs (it runs one at a time) or while none of the cards
   of its saved eleven and bench is in your wallet. The free time slots it is shown are judged the same way and so is
   the start a refused create suggests instead. It reads that
@@ -93,8 +94,9 @@ the normal tick).
   top 24 at every size it is played with (36 seats; 24, 28 or 32 teams when it is not full at the deadline), so the agent accepts every invitation by itself, at every level, when the entry fee fits your
   limits: at its next plan, first, swapping EGLD for the entry when it holds too little FOXSY. It pays only while
   FoxLeague says the invitation can be accepted (read again right before the payment) and never in its last 30
-  minutes. An edition brings up to 17 matches (8 league matches, then the knockout for places 1 to 24); while it runs
-  your team joins no other tournament (1v1s and ranked stay open). It never creates one and never leaves a seat it
+  minutes. An edition brings up to 17 matches (8 league matches, then the knockout for places 1 to 24); while your team
+  is in it, it joins no other tournament (1v1s and ranked stay open). Once your team is out, other tournaments are open
+  to it again at once; another Champions FoxLeague edition waits until this one is over. It never creates one and never leaves a seat it
   took; you can still leave one yourself in FoxLeague before the seats lock (leaving closes the invitation for good).
   FoxLeague asks the wallet to sign each such leave: when you leave with Leave in the dashboard or on Telegram, the
   agent's wallet signs FoxLeague's text for giving up that one seat.
