@@ -1,6 +1,7 @@
 // CREATE-TOP (the owner's rule, 22 Dec 2026): a public tournament the agent creates starts with a top only. Its
 // `ovr_max` is the agent's own best XI OVR rounded up, exactly as an open challenge already needs (OP-4), so only teams
-// of its strength or weaker can join. No `ovr_min` is needed; one may still be set (it only keeps weaker teams out).
+// of its strength or weaker can join. No `ovr_min` is needed; since 24 Dec 2026 none is taken either (CREATE-NO-MIN,
+// test/fix-1224/CREATE-NO-MIN.test.ts), so the cases here that carried one now send the top alone.
 // Before, the prompt asked for "about 10 percent either way" (PR #36) and nothing held the top: agent 8 created with a
 // top of 55 while its own best XI OVR was 41.5: a stronger team could join a small tournament it paid 1,000 FOXSY
 // into. A public create without ovr_max or with one above that value is refused; an unread best XI OVR is refused as
@@ -29,19 +30,17 @@ test('CREATE-TOP a public tournament the agent creates needs ovr_max, its best X
   assert.match(none.refusal!, /a public tournament you create needs ovr_max 42 \(your best XI OVR 41\.5, rounded up\)/)
   const minOnly = checkAction(cup({ ovr_min: 38 }), s, ctx())
   assert.equal(minOnly.ok, false, 'a minimum alone leaves the top open')
-  assert.match(minOnly.refusal!, /needs ovr_max 42/)
+  assert.match(minOnly.refusal!, /takes no ovr_min: .*send only ovr_max 42 /)
 })
 
-test('CREATE-TOP agent 8: a top of 55 over a best XI OVR of 41.5 is refused; 42, with or without a minimum, passes', () => {
+test('CREATE-TOP agent 8: a top of 55 over a best XI OVR of 41.5 is refused; 42 passes', () => {
   const s = snapshot()
-  const high = checkAction(cup({ ovr_min: 37, ovr_max: 55 }), s, ctx())
+  const high = checkAction(cup({ ovr_max: 55 }), s, ctx())
   assert.equal(high.ok, false)
   assert.match(high.refusal!, /a public tournament you create takes ovr_max 42 at most \(your best XI OVR 41\.5, rounded up\)/)
   assert.equal(checkAction(cup({ ovr_max: 43 }), s, ctx()).ok, false, 'one over the rounded up value')
-  for (const range of [{ ovr_max: 42 }, { ovr_min: 37, ovr_max: 42 }]) {
-    const v = checkAction(cup(range), s, ctx())
-    assert.equal(v.ok, true, v.refusal)
-  }
+  const v = checkAction(cup({ ovr_max: 42 }), s, ctx())
+  assert.equal(v.ok, true, v.refusal)
   // A whole best XI OVR is its own top.
   assert.equal(checkAction(cup({ ovr_max: 41 }), s, ctx({ bestXiOvr: 41 })).ok, true)
   assert.equal(checkAction(cup({ ovr_max: 42 }), s, ctx({ bestXiOvr: 41 })).ok, false)
@@ -82,7 +81,7 @@ test('CREATE-TOP the executor refuses a plan\'s public create without a top befo
   const [r] = await m.exec.run(m.agent(), dryWallet, snapshot(), [{ action: cup({ starts_at: start }), reason: '' }])
   assert.equal(r!.status, 'refused', r!.summary)
   assert.match(r!.summary, /needs ovr_max/)
-  const [high] = await m.exec.run(m.agent(), dryWallet, snapshot(), [{ action: cup({ starts_at: start, ovr_min: 37, ovr_max: 55 }), reason: '' }])
+  const [high] = await m.exec.run(m.agent(), dryWallet, snapshot(), [{ action: cup({ starts_at: start, ovr_max: 55 }), reason: '' }])
   assert.equal(high!.status, 'refused', high!.summary)
   assert.match(high!.summary, /takes ovr_max 42 at most/)
 })
@@ -93,7 +92,7 @@ test('CREATE-TOP the snapshot suggests only a top (the best XI OVR rounded up) a
   s.market.boardOvrs = { all: [30, 40, 42, 43, 50], takers: [41, 44] }
   const d = renderDigest(s)
   const line = d.split('\n').find(l => l.startsWith('Your best XI OVR')) ?? ''
-  assert.match(line, /a public tournament you create takes ovr_max 42 \(your best XI OVR rounded up: only teams of your strength or weaker can join\), no ovr_min needed/)
+  assert.match(line, /a public tournament you create takes ovr_max 42 \(your best XI OVR rounded up: only teams of your strength or weaker can join\), never an ovr_min/)
   assert.match(line, /\(under its top: 3 of the 5 leaderboard teams read, 1 of the 2 that took a 1v1 in 7 days they had not arranged\)/)
   assert.doesNotMatch(d, /either way/)
 })
