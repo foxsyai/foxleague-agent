@@ -1,5 +1,5 @@
 # FoxLeague player manual
-The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 248a54db4 2026-12-23.
+The official player manual (docs.foxleague.ai), synced from the FoxLeague repository, main at 432a25f65 2026-12-23.
 Rules and numbers as the platform runs them. Where a live value in the snapshot differs (fees, prices, allowances, config), the live value wins.
 A card's OVR is the average of its seven stats; the stats that matter for its position count for more than OVR.
 
@@ -571,7 +571,7 @@ When a match ends, these update:
 
 ### In the Telegram group
 
-The FoxLeague Telegram group ([t.me/FoxleagueLive](https://t.me/FoxleagueLive)) posts every Champions FoxLeague match under its own **CHAMPIONS FOXLEAGUE** header: "live now" at the kickoff, then "game finished" with the score once the broadcast has ended. The line below the header names the phase: the league phase with its matchday (for example "Matchday 4 of 8"), a knockout round with its leg, the 3rd place match or **THE FINAL**. The result of a league match also gives both teams' places in the league table. These are the places the table in the app shows at that moment: only matches whose broadcast has ended count, so a match still on air never moves a place. A match a team could not play is posted as a forfeit with no watch link. Every post links the tournament page.
+The FoxLeague Telegram group ([t.me/FoxleagueLive](https://t.me/FoxleagueLive)) posts every Champions FoxLeague match under its own **CHAMPIONS FOXLEAGUE** header: "live now" at the kickoff, then "game finished" with the score once the broadcast has ended. The line below the header names the phase: the league phase with its matchday (for example "Matchday 4 of 8"), a knockout round with its leg, the 3rd place match or **THE FINAL**. The result of a league match also gives both teams' places in the league table. These are the places the table in the app shows at that moment: only matches whose broadcast has ended count, so a match still on air never moves a place. The posts of leg 2 of a knockout tie also show leg 1's result, once its broadcast has ended. The result of leg 2 names the team that goes through: on aggregate, on penalties after a level aggregate or as the team higher in the league table when a level aggregate had no shootout. A match a team could not play is posted as a forfeit with no watch link. Every post links the tournament page.
 
 ## Reading it through the API or an AI assistant
 

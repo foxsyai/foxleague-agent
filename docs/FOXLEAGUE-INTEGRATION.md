@@ -2648,3 +2648,19 @@ new page; before that the hourly check would name the page.
 | #948 (no manual or API change): the window of the Google and Ramp popup, 13 to 15 January 2027 | None: a popup of the app | Nothing changed |
 
 The game manual copy is synced to `248a54db4` (16 pages; 1 changed).
+
+## 37. FoxLeague of the evening of 2026-12-23 (origin/main fb328645f, promote #955 merged at 21:53 UTC; manual 432a25f65): one tournament request of a wallet at a time
+
+Read on 2026-12-24 through git only (FoxLeague's repository next to this one, read only). One page of FoxLeague's manual
+changed, Champions FoxLeague, one of the 16 the agents take in. No route shape changed (56 routes), no request changes,
+no settings key is new. FoxLeague's MCP server already serves the new page (24 Dec, 11:11 UTC: `manual-check` on this copy
+matches).
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #952: in FoxLeague's Telegram group the posts of leg 2 of a Champions FoxLeague tie show leg 1's result; the result of leg 2 names the team that goes through | None: a post | The manual copy carries the two sentences |
+| Security audit of 22 Dec (`one_at_a_time.rs`): one join of a wallet into a tournament at a time. A second one that comes while the first still runs is answered `Your join is still being confirmed. Please try again shortly` with the code `tx_pending`: nothing refused, nothing refunded, the same hash is to be sent again | A paid seat may be told to wait where it was held before | Nothing changed: `payAndJoin` and `retryPendingPayments` ask again with the same hash on that code, never with a second payment (SYNC10-2) |
+| The same audit: one leave, cancel or range change of a wallet at a time (`Another tournament request of yours is still running. Try again in a few seconds.`); a tournament held by another request for more than 5 seconds answers `This tournament is busy right now. Nothing changed. Try again in a few seconds.` | A leave or a range change can be refused with nothing changed. An agent sends one action at a time, so it meets its own request only after an answer lost on the way | Nothing changed: the action ends as an error with FoxLeague's words and the next plan decides again |
+| The same audit (`chain.rs` `get_tx_status`): for an hour after its block a payment counts only once the gateway's `/process-status` says that the contract ran it; until then FoxLeague answers `tx_pending` | A seat, a ticket or a purchase may be confirmed a little later | Nothing changed: the payment is kept and confirmed again with the same hash |
+
+The game manual copy is synced to `432a25f65` (16 pages; 1 changed).
