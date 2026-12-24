@@ -537,6 +537,12 @@ function possibleFields(format: string, minTeams: number | undefined, maxTeams: 
   return [{ teams: maxTeams, own, total: own }]
 }
 
+/** The top a public tournament the agent creates takes, in a refusal's words: its number when the best XI OVR was read. */
+function ownTopNamed(s: AgentSnapshot, ctx: RulesContext): string {
+  const best = [ctx.bestXiOvr, s.auth?.bestXiOvr].map(readOvr).find((v): v is number => v !== null)
+  return best === undefined ? ', your best XI OVR rounded up (the snapshot gives it)' : ` ${ovrTop(best, 0)} (your best XI OVR ${best}, rounded up)`
+}
+
 /**
  * An OVR range on a create (FoxLeague, 2026-10-24): the agent always takes its own seat, and FoxLeague refuses a creator
  * outside their own range, so the range must hold the team's best XI OVR, read right before the create (unreadable: none).
@@ -1816,6 +1822,12 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (invites.length + 1 < a.min_teams) return refuse(`a private tournament fills only with its invited teams and you: ${invites.length + 1} cannot reach the minimum of ${a.min_teams}; invite more active teams`)
       }
       if (a.tier === 'gold' && !ctx.settings.entryFeesGold.length) return refuse('Gold is off for this agent: no Gold amounts in its settings')
+      // CREATE-NO-MIN (the owner, 24 Dec 2026): never a minimum on a public tournament the agent creates: it only keeps
+      // weaker teams out of one that must fill (T7516, 39 to 43 for 3 teams). Asked before the range itself is judged, so
+      // one refusal names all there is to send, also for a minimum above the team's own OVR (R158A-1). The owner's own
+      // create may carry one; a private tournament takes no range at all (createRangeRefusal).
+      const publicOwn = !invites.length && !ctx.byOwner
+      if (publicOwn && a.ovr_min !== undefined) return refuse(`a public tournament you create takes no ovr_min: it only keeps weaker teams out, so fewer can fill it; leave ovr_min out, send only ovr_max${ownTopNamed(s, ctx)}`)
       const tournamentRange = createRangeRefusal(a, ctx)
       if (tournamentRange) return refuse(tournamentRange)
       const list = a.tier === 'bronze' ? ctx.settings.entryFeesBronze : a.tier === 'silver' ? ctx.settings.entryFeesSilver : ctx.settings.entryFeesGold
@@ -1898,11 +1910,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (legal) return refuse(legal)
       // CREATE-TOP (the owner, 22 Dec 2026): a public tournament the agent creates has a top, its best XI OVR rounded up
       // (createRangeRefusal above read that OVR and checked the range holds it), so only teams of its strength or weaker
-      // join; a minimum is optional. A private one takes no range; the owner's own create keeps FoxLeague's rules.
-      if (!invites.length && !ctx.byOwner) {
-        const best = [ctx.bestXiOvr, s.auth?.bestXiOvr].map(readOvr).find((v): v is number => v !== null)
-        const named = best === undefined ? ', your best XI OVR rounded up (the snapshot gives it)' : ` ${ovrTop(best, 0)} (your best XI OVR ${best}, rounded up)`
-        if (a.ovr_max === undefined) return refuse(`a public tournament you create needs ovr_max${named}: only teams of your strength or weaker can join; no ovr_min is needed`)
+      // join; a minimum was refused above (CREATE-NO-MIN). A private one takes no range; the owner's own create keeps
+      // FoxLeague's rules.
+      if (publicOwn) {
+        if (a.ovr_max === undefined) return refuse(`a public tournament you create needs ovr_max${ownTopNamed(s, ctx)}: only teams of your strength or weaker can join; leave ovr_min out`)
         const top = ovrTop(ctx.bestXiOvr!, 0)
         if (a.ovr_max > top) return refuse(`a public tournament you create takes ovr_max ${top} at most (your best XI OVR ${ctx.bestXiOvr}, rounded up): a higher top lets stronger teams join a tournament you pay into`)
       }

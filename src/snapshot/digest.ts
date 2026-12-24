@@ -320,6 +320,14 @@ function ownTopWords(s: AgentSnapshot, t: Tournament, listedSeats: unknown): str
   return `; its top (each step only while fewer than ${known(t.min_teams)} teams are seated): ${parts.join('; ')}; to keep the top, leave ovr_max out (a side left out keeps its bound)`
 }
 
+/**
+ * A minimum still on the agent's own open tournament (CREATE-NO-MIN, the owner, 24 Dec 2026): none is set any more, so one
+ * from before may go. widen_range takes that at any time, with the top left out (WIDEN-1). A 1v1 keeps both its ends.
+ */
+function ownMinWords(t: Tournament): string {
+  return typeof t.ovr_min === 'number' ? `; its minimum of ${t.ovr_min} only keeps weaker teams out: remove it now ("ovr_min":null with ovr_max left out)` : ''
+}
+
 /** A tournament's or a 1v1's OVR range, as FoxLeague checks it at the join (numbers only). */
 function ovrRange(t: { ovr_min?: number | null; ovr_max?: number | null }): string {
   const lo = typeof t.ovr_min === 'number' ? t.ovr_min : null
@@ -524,7 +532,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
       // FoxLeague's /tournaments/my carries no seat count; the public list does.
       const listed = [...s.market.openStandard, ...s.market.openChallenges].find(x => x.id === t.id)
       const seated = typeof t.participant_count === 'number' ? t.participant_count : listed?.participant_count
-      out.push(`Your open T${known(t.id)} (${t.max_teams === 2 ? 'a 1v1' : `a ${word(t.format)} of ${known(t.max_teams)}, min ${known(t.min_teams)}`}):${ovrRange(t).slice(1)}, ${known(seated, '?')} of ${known(t.max_teams)} seated, deadline ${when(t.deadline)}: widen_range lets more teams in (only wider)${t.max_teams > 2 ? ownTopWords(s, t, seated) : ''}`)
+      out.push(`Your open T${known(t.id)} (${t.max_teams === 2 ? 'a 1v1' : `a ${word(t.format)} of ${known(t.max_teams)}, min ${known(t.min_teams)}`}):${ovrRange(t).slice(1)}, ${known(seated, '?')} of ${known(t.max_teams)} seated, deadline ${when(t.deadline)}: widen_range lets more teams in (only wider)${t.max_teams > 2 ? ownMinWords(t) + ownTopWords(s, t, seated) : ''}`)
     }
     // A targeted 1v1 of ours that waits holds the eleven to the bar of its create (SEC-14): the plan is told before it
     // proposes what the rules then refuse (R1220A-1). The bar itself is code (rules.ts, waitingTargetRefusal).
@@ -608,7 +616,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   const m = s.market
   if (typeof s.auth?.bestXiOvr === 'number') {
     // The top of a public tournament the agent creates (CREATE-TOP, the owner, 22 Dec 2026): its best XI OVR rounded up, no
-    // minimum needed (until then about 10 percent either way, PR #36). The create rule asks the same function.
+    // minimum (CREATE-NO-MIN, 24 Dec 2026; until 22 Dec about 10 percent either way, PR #36). The create rule asks the same function.
     const ovr = s.auth.bestXiOvr
     const hi = ovrTop(ovr, 0)
     // How many teams it lets in, from the leaderboard's best XI OVRs (FoxLeague, 2026-10-26).
@@ -619,7 +627,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     // waits while that top is more than 10 percent above our eleven at today's condition (R54A-1).
     const today = elevenOvrToday(s)
     const eleven = today === null ? '; your eleven today could not be read, so no open challenge' : `; your eleven today: OVR ${today.toFixed(1)} at today's condition, ${today * MAX_1V1_STRENGTH_RATIO < Math.ceil(ovr) ? 'so an open challenge waits until it is within 10 percent of the top' : 'within 10 percent of the top'}`
-    out.push(`Your best XI OVR (what OVR ranges are checked against): ${ovr}; a public tournament you create takes ovr_max ${hi} (your best XI OVR rounded up: only teams of your strength or weaker can join), no ovr_min needed${count}; its top may rise only in the last 72 hours before registration closes, while it is below its minimum (your open tournament's line says when); a targeted challenge or a private tournament takes none; for an open challenge: ovr_max ${Math.ceil(ovr)} (no stronger team can take it), no other value (a lower top and FoxLeague refuses you as its creator), and any ovr_min up to ${Math.floor(ovr)}${eleven}`)
+    out.push(`Your best XI OVR (what OVR ranges are checked against): ${ovr}; a public tournament you create takes ovr_max ${hi} (your best XI OVR rounded up: only teams of your strength or weaker can join), never an ovr_min${count}; its top may rise only in the last 72 hours before registration closes, while it is below its minimum (your open tournament's line says when); a targeted challenge or a private tournament takes none; for an open challenge: ovr_max ${Math.ceil(ovr)} (no stronger team can take it), no other value (a lower top and FoxLeague refuses you as its creator), and any ovr_min up to ${Math.floor(ovr)}${eleven}`)
   }
   out.push(`Open tournaments: ${m.openStandard.length ? '' : 'none'}`)
   // A planning snapshot reads the field of FIELD_TOURNAMENTS of them (readFields): every other one the field rule judges

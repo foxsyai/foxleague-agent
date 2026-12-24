@@ -29,7 +29,7 @@ test('the plan sees each rival\'s best XI OVR, and how many teams the suggested 
   const text = renderDigest(s)
   assert.match(text, /Near \(user 50\) 1190, took 2 1v1 in 7 days it had not arranged, best XI OVR 30\.2/)
   // Since 2026-12-22 (CREATE-TOP) a public tournament the agent creates takes only a top, its best XI OVR rounded up.
-  assert.match(text, /a public tournament you create takes ovr_max 32 \(your best XI OVR rounded up: only teams of your strength or weaker can join\), no ovr_min needed \(under its top: 2 of the 5 leaderboard teams read, 1 of the 2 that took a 1v1 in 7 days they had not arranged\)/)
+  assert.match(text, /a public tournament you create takes ovr_max 32 \(your best XI OVR rounded up: only teams of your strength or weaker can join\), never an ovr_min \(under its top: 2 of the 5 leaderboard teams read, 1 of the 2 that took a 1v1 in 7 days they had not arranged\)/)
 })
 
 test('the snapshot keeps each leaderboard team\'s best XI OVR', async () => {

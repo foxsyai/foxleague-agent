@@ -22,7 +22,7 @@ test('PROMPT-TOP the prompt no longer offers a range about 10 percent either way
 test('PROMPT-TOP the own open tournament takes only a top, the best XI OVR rounded up with no minimum', () => {
   const line = rangeLine()
   assert.ok(line, 'the OVR range line is in the prompt')
-  assert.match(line, /On your own open tournament set only a top, exactly your best XI OVR rounded up \(the snapshot suggests it\), so only teams of your strength or weaker can enter; no minimum is needed; the top rises only as the snapshot's line for that tournament allows\./)
+  assert.match(line, /On your own open tournament set only a top, exactly your best XI OVR rounded up \(the snapshot suggests it\), so only teams of your strength or weaker can enter; never an ovr_min there \(refused: it only keeps weaker teams out\); the top rises only as the snapshot's line for that tournament allows\./)
   // The rest of the line as it was.
   assert.match(line, /^ {2}An open tournament or an open challenge takes an OVR range \(whole numbers 1 to 100\): only teams whose best XI OVR is inside may join; it must hold your own best XI OVR \(shown in the snapshot\)\. Never on a targeted challenge or a private tournament \(it could only lock out the teams you chose\)\. An open challenge must have one, topped at your best XI OVR\. /)
   assert.match(line, / The top of a 1v1's range is never raised\.$/)

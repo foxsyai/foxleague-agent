@@ -110,7 +110,7 @@ the normal tick).
   only when your team's best XI OVR, read from FoxLeague right before the payment, is inside it. It may set an OVR
   range on a tournament or a 1v1 it creates, so only teams of a strength it chooses can join; the range must hold its
   own best XI OVR, read right before the create. A public tournament it creates always has a top, its best XI OVR
-  rounded up, so only teams of its strength or weaker can join; a minimum is optional. When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it (a lower minimum at any time; on a 1v1 only a lower minimum); teams already seated stay.
+  rounded up, so only teams of its strength or weaker can join; it never sets a minimum there, so weaker teams can fill it. When too few teams join its own open tournament or challenge, it may widen the range while it is open, never narrow it (a lower minimum at any time; on a 1v1 only a lower minimum); teams already seated stay.
   The top of its own tournament moves only near the registration deadline and only while fewer teams than its minimum
   are seated: from 72 hours before registration closes it may rise to its best XI OVR plus 5 percent, from 48 hours plus
   10 percent; from 24 hours it may remove the top, only when the organizer deposit it paid at that create (FoxLeague

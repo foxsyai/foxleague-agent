@@ -566,7 +566,8 @@ on FoxLeague's main yet). What the page says today:
   training a starter or a new eleven must keep while it waits (R54A-3). A public tournament it creates by itself carries a
   top, `ovr_max` its best XI OVR rounded up and no higher, read right before the create (CREATE-TOP, the owner's rule of
   2026-12-22: only teams of its strength or weaker join a tournament it pays into; until then about 10 percent either
-  way by default, PR #36); a minimum is optional; without the top, with a higher one or with the best XI OVR unread the
+  way by default, PR #36) and never a minimum (CREATE-NO-MIN, the owner's rule of 2026-12-24: it only keeps weaker teams
+  out, so fewer can fill the tournament); without the top, with a higher one, with an `ovr_min` or with the best XI OVR unread the
   create is refused. While a tournament or 1v1 it created itself (never one the owner made) is
   open for joining it may widen the range (whose it is comes from what the executor wrote with the create, `byOwner` for the
   owner's, never from the model's reason: OWN-1) (`widen_range`, FoxLeague #542): a lower minimum at any time, never narrower and never a
