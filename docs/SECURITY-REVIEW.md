@@ -790,7 +790,7 @@ format's rules were read from FoxLeague's code (next-foxleague 75289fbbf, read o
 
 A League + Knockout leaves the open tournaments list (invitation only). The paid invitation endpoints are on FoxLeague's
 testnet only until its mainnet tournaments contract is upgraded (it was, on 2026-10-24); Bronze editions need no contract. Open: a team knocked
-out early stays barred from other tournaments until the whole tournament ends (the stricter side); FoxLeague's
+out early stays barred from other tournaments until the whole tournament ends (the stricter side; closed by CHAMP-OUT, 2026-12-24); FoxLeague's
 refusal after a paid join can quote a title others wrote and reaches the next plan sanitised through recent activity
 (as every FoxLeague error today); the first play-off
 locks may come late (seats fill from aired results); FoxLeague's manual page for the format is synced when published.
@@ -850,7 +850,7 @@ mainnet yet; the agent is ready for it. Test first: `test/ovr-range.test.ts`, ea
 
 FoxLeague compares the best XI OVR rounded to one decimal (held in tenths, `ovr_range.rs`), the value its route answers,
 so the agent's comparison is the same. Open: a team out of a Champions FoxLeague is free again at once in FoxLeague, while the agent waits until the edition
-ends (the stricter side; the AI reads FoxLeague's rule in the manual, so it may propose a join the rule refuses).
+ends (the stricter side; the AI reads FoxLeague's rule in the manual, so it may propose a join the rule refuses). Closed by CHAMP-OUT (2026-12-24).
 
 ## Creating with an OVR range, 2026-10-24
 
@@ -3383,6 +3383,40 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
+
+## A team out of Champions FoxLeague is free for other tournaments (2026-12-24)
+
+Champions FoxLeague Edition I ran from 16 to 24 December with nine of the owner's teams in it. FoxLeague lets a team join
+and create other tournaments as soon as it is out. The agent's own rule waited until the whole edition was over, which was
+known since October as the stricter side. Now the agent follows FoxLeague. The rule is in the executor, not in the prompt,
+and it opens only on proof. The tests are in `test/fix-1224/CHAMP-OUT.test.ts`.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| CHAMP-OUT | low (matches not played; no money lost) | `runningLeagueKnockout` held from the start of an edition to its end. A team that lost its tie or ended the league past place 24 could join nothing, create nothing, was offered no start and played no casual test for the rest of the edition | `outOfLeagueKnockout` (`src/snapshot/league-out.ts`) reads FoxLeague's public answer for the edition and says out only when it is proven (integration notes, section 22). Every snapshot, so also the one before each action, reads it while none of the team's own matches is listed as still to play. The join rule, the create rule, the starts offered, the schedule rule and the casual rule ask one function. Unread or unclear: the team counts as in, as before (rule 4) |
+| OUT-9 | design (a second check before the money) | A join is paid on chain before FoxLeague judges it. Had the agent read "out" where FoxLeague says "in", the entry would come back and the gas would not | While the team's edition still runs, another entry is paid only when FoxLeague's own check of that join (`viewer_join_refusal`, read with the wallet right before the rules) is null. A refusal or a missing answer refuses. Its words can quote a title a player wrote, so they are not repeated |
+| OUT-11 | design (one seat) | FoxLeague keeps the seat of a team that is out until the edition is over and takes no second League + Knockout seat meanwhile | The join of another League + Knockout still waits until the first one is over, out of it or not. FoxLeague's `can_accept` is asked too, as before |
+| OUT-13 | low (found on Edition I's real answer, before the pull request) | FoxLeague gives a forfeited match the status `forfeit`, not `finished`. A team with one forfeit in its league, its own or its rival's, would have stayed barred | Both statuses count as played, with the 3-0 FoxLeague writes |
+
+Run with a function that says "not out" for every team, 11 of the first 12 tests failed (OUT-2 is a guard; OUT-5, OUT-7
+and OUT-11 are guards too, which failed on a control or on the new words). OUT-13 failed on the first version of the
+function. All pass now. The refusal's words changed from "until it is over" to "until your team is out of it or it is
+over". Older assertions in `WEAR-2.test.ts`, `WEAR-7.test.ts` and `champions-foxleague.test.ts` follow the words.
+
+What was checked and needs no change:
+- The function was run on the public answer for Edition I (T4122, 24 December, 10:20 UTC): four teams still in, the two of
+  the final and the two of the third place match; 32 out, the owner's nine among them. With the later rounds taken back
+  it finds 24, 16, 8 and 4 teams still in before the play-off, the round of 16, the quarter-finals and the semi-finals.
+- 1v1s and ranked matches were open all along: a League + Knockout keeps a team busy only through its own matches.
+- FoxLeague's rule and its public answer both show only what has aired, so the agent cannot be ahead of FoxLeague.
+
+Stays open:
+- A create has no such check of FoxLeague's own before it. If FoxLeague refused one, no seat would be paid. An organizer
+  deposit paid just before it would wait for the next create, as after any refused create.
+- A tie level on goals and with no penalties told (two forfeits) keeps the team barred until the edition is over.
+- The read is about 270 KB for each snapshot of a team that is out, until the edition is over.
+- `viewer_join_refusal` is still not asked before other entries (integration notes, section 33).
+- Nothing was deployed; only FoxLeague's public answer for the edition was read. Edition II is the first one it can matter for.
 
 ## The manager compares every team, its answers without Markdown marks (2026-12-23)
 

@@ -119,7 +119,7 @@ const CASES: { name: string; mine: () => Tournament[]; refusal: RegExp | null }[
   { name: 'nothing', mine: () => [], refusal: null },
 ]
 
-test('WEAR7-4 guard: the create rule answers each case as it did on 8e8f056, status and words', async () => {
+test('WEAR7-4 guard: the create rule answers each case as it did on 8e8f056, status and words (the League + Knockout\'s words since CHAMP-OUT)', async () => {
   for (const c of CASES) {
     const r = await createOn(agentSees(c.mine()))
     if (c.refusal) {
@@ -130,7 +130,7 @@ test('WEAR7-4 guard: the create rule answers each case as it did on 8e8f056, sta
   // A League + Knockout under way alone keeps WEAR-2's refusal.
   const lk = await createOn(agentSees([championsStarted()]))
   assert.equal(lk.status, 'refused', lk.summary)
-  assert.match(lk.summary, /: your team is in T4122, a League \+ Knockout that has started: no other tournament until it is over \(1v1s and ranked stay open\)$/)
+  assert.match(lk.summary, /: your team is in T4122, a League \+ Knockout that has started: no other tournament until your team is out of it or it is over \(1v1s and ranked stay open\)$/)
 })
 
 test('WEAR7-5 the snapshot and the rule agree: no start offered exactly when a closure refuses, naming the same tournament', async () => {

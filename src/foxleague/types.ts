@@ -327,6 +327,11 @@ export interface TournamentDetail {
   viewer_blocked_tournament_window?: boolean | null
   /** A 1v1 read with the caller's wallet: the seconds until that same gate turns on for the team (null: none ahead, or unread). */
   viewer_tournament_window_opens_in_secs?: number | null
+  /**
+   * Read with the caller's wallet: the sentence a join of this tournament would be refused with now, before any payment;
+   * null when it would go on to the payment or FoxLeague could not judge it. It can quote a title a player wrote.
+   */
+  viewer_join_refusal?: string | null
   [key: string]: unknown
 }
 

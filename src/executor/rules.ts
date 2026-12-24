@@ -7,7 +7,7 @@ import { percent, winChance } from '../snapshot/winchance.ts'
 import type { Action } from './actions.ts'
 import { CREATE_START_MAX_MS, CREATE_START_MIN_MS, FORMATION_SLOTS, ORGANIZER_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS, createStartMs, rangeWords } from './actions.ts'
 import type { AgentSnapshot, PlayerView } from '../snapshot/snapshot.ts'
-import type { CanFuse, CanList, FoxConfig, FusionPrepared, MatchWaiverQuote, MedicineQuote, OrganizerFeeQuote, PendingLeagueInvitation, RankedTicketView, Tournament, TournamentDetail, UpcomingMatch } from '../foxleague/types.ts'
+import type { CanFuse, CanList, FoxConfig, FusionPrepared, MatchWaiverQuote, MedicineQuote, MyTournaments, OrganizerFeeQuote, PendingLeagueInvitation, RankedTicketView, Tournament, TournamentDetail, UpcomingMatch } from '../foxleague/types.ts'
 import { aRarity, matchGate } from '../foxleague/gate.ts'
 import { RARITY_LEVEL, type Auction } from '../chain/players.ts'
 import type { AgentSettings } from '../store/settings.ts'
@@ -640,10 +640,27 @@ export function topRemovalRefusal(t: Pick<Tournament, 'deadline' | 'min_teams' |
   return topDepositRefusal(t, deposit)
 }
 
-/** Our League + Knockout that has started and is not over: no other standard tournament meanwhile (FoxLeague's option C). */
-export function runningLeagueKnockout(s: AgentSnapshot): Tournament | undefined {
-  return s.auth?.myTournaments?.active.find(t => t.format === 'league_knockout' && t.started_at && t.status !== 'completed' && t.status !== 'cancelled')
+/** Our League + Knockouts that have started and are not over, the team out of them or not. */
+export function startedLeagueKnockouts(mine: MyTournaments | null | undefined): Tournament[] {
+  return (mine?.active ?? []).filter(t => t.format === 'league_knockout' && t.started_at && t.status !== 'completed' && t.status !== 'cancelled')
 }
+
+/** The team is proven out of this League + Knockout, which still runs (src/snapshot/league-out.ts; CHAMP-OUT). */
+export function outOfEdition(s: AgentSnapshot, id: number): boolean {
+  return s.auth?.outOfLeagueKnockouts?.includes(id) === true
+}
+
+/**
+ * Our League + Knockout that has started and that the team is still in: no other standard tournament meanwhile
+ * (FoxLeague's option C). FoxLeague frees a team at once when it is out, so does the agent since CHAMP-OUT (24 Dec 2026);
+ * whether it is out unread or unclear, the team counts as in until the edition is over.
+ */
+export function runningLeagueKnockout(s: AgentSnapshot): Tournament | undefined {
+  return startedLeagueKnockouts(s.auth?.myTournaments).find(t => !outOfEdition(s, t.id))
+}
+
+/** Until when a League + Knockout under way closes other tournaments: the words of the rules and of the snapshot. */
+export const UNTIL_OUT = 'until your team is out of it or it is over (1v1s and ranked stay open)'
 
 /**
  * The tournament of more than 2 teams this team created that is still among its active ones: one created tournament at
@@ -730,7 +747,8 @@ export function casualCostRefusal(s: AgentSnapshot, squad: number[], now: Date):
     locks.push({ at: lock, what: `your T${m.tournament_id} match locks at ${m.strategy_locks_at}` })
   }
   for (const t of mine.active) {
-    if (t.max_teams === 2) continue
+    // An edition the team is out of plays no match of it any more (CHAMP-OUT).
+    if (t.max_teams === 2 || outOfEdition(s, t.id)) continue
     if (NOT_STARTED_STATUSES.has(t.status)) {
       const startsAt = Date.parse(t.starts_at)
       if (!Number.isFinite(startsAt)) return `the start of your T${t.id} could not be read`
@@ -832,13 +850,15 @@ function otherMatches(s: AgentSnapshot, cfg: FoxConfig, id: number | undefined, 
       owe(total, xEnd)
       continue
     }
-    // Out of a knockout (MNT-1c): only the fixtures still listed, and a third place match that may follow.
-    if (knockedOut(x, listed)) {
+    // Out of a knockout (MNT-1c): only the fixtures still listed, and a third place match that may follow. Out of a
+    // League + Knockout (CHAMP-OUT) its third place match is played or not the team's: only the fixtures still listed.
+    const outOfLk = outOfEdition(s, x.id)
+    if (outOfLk || knockedOut(x, listed)) {
       for (const m of pending) {
         const at = Date.parse(m.scheduled_at)
         if (!(Number.isFinite(at) && Number.isFinite(end) && at > end)) owe(1, at)
       }
-      owe(x.has_third_place_match === true && !listed.some(m => m.group_name === '3rd Place') ? 1 : 0, xEnd)
+      owe(!outOfLk && x.has_third_place_match === true && !listed.some(m => m.group_name === '3rd Place') ? 1 : 0, xEnd)
       continue
     }
     // Each listed fixture by its kickoff: before the start, during this tournament, or after its last match (none here).
@@ -1653,7 +1673,18 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (hi !== null && ovr > hi) return refuse(`T${t.id} takes teams with a best XI OVR up to ${hi}; yours is ${ovr}`)
       }
       const running = runningLeagueKnockout(s)
-      if (t.max_teams > 2 && running && running.id !== t.id) return refuse(`your team is in T${running.id}, a League + Knockout that has started: no other tournament until it is over (1v1s and ranked stay open)`)
+      if (t.max_teams > 2 && running && running.id !== t.id) return refuse(`your team is in T${running.id}, a League + Knockout that has started: no other tournament ${UNTIL_OUT}`)
+      const left = startedLeagueKnockouts(s.auth?.myTournaments).find(x => x.id !== t.id)
+      if (t.max_teams > 2 && left) {
+        // Out of `left`, which still runs (CHAMP-OUT): FoxLeague keeps that seat until the edition is over, so another
+        // League + Knockout waits (its one-seat rule, other_league_knockout).
+        if (lk) return refuse(`your team holds a seat in T${left.id}, a League + Knockout that still runs: one at a time, even out of it`)
+        // Any other tournament is open again. FoxLeague answers the join before it is paid (viewer_join_refusal, read
+        // with our wallet a moment ago): a payment it would refund loses its gas. Its words can quote a title a player
+        // wrote: not repeated here. Missing is unread, never a yes (rule 4).
+        const answer: unknown = d.viewer_join_refusal
+        if (answer !== null) return refuse(`your team is out of T${left.id} (a League + Knockout that still runs) but ${typeof answer === 'string' ? 'FoxLeague says that it would refuse this join now' : "FoxLeague's own check of this join could not be read"}: not paying`)
+      }
       const myId = s.profile.id
       if (d.participants.some(p => p.user_id === myId)) return refuse(`already in T${t.id}`)
       if (ctx.pendingJoin) return refuse(`a seat in T${t.id} is already paid and waiting for FoxLeague's confirmation: not paying twice`)
@@ -1813,7 +1844,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       const mine = runningOwnCreation(s)
       if (mine) return refuse(`already running T${mine.id}: one created tournament at a time`)
       const runningLk = runningLeagueKnockout(s)
-      if (runningLk) return refuse(`your team is in T${runningLk.id}, a League + Knockout that has started: no other tournament until it is over (1v1s and ranked stay open)`)
+      if (runningLk) return refuse(`your team is in T${runningLk.id}, a League + Knockout that has started: no other tournament ${UNTIL_OUT}`)
       // FoxLeague refuses a create whose blocking window overlaps any live tournament's: check it first. The first free
       // start is named as the minute itself: whole hours from now would be stale by the next plan and miss a narrow gap.
       // The next plan reads it, so it is searched from 2 hours after the latest moment that plan's create can run

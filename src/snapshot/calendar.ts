@@ -31,7 +31,7 @@
 import type { FoxLeague } from '../foxleague/api.ts'
 import { CREATE_START_MAX_MS, OFFERED_REGISTRATION_CLOSE_MINUTES, OFFERED_START_MIN_MS, ORGANIZER_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } from '../executor/actions.ts'
 import { blockingWindow, ceilMinute, clash, estimateMinutes, planLeadMs, type SlotWindow } from '../executor/slots.ts'
-import { matchSquad, rosterUnread, runningLeagueKnockout, runningOwnCreation, scheduleRefusal } from '../executor/rules.ts'
+import { UNTIL_OUT, matchSquad, outOfEdition, rosterUnread, runningLeagueKnockout, runningOwnCreation, scheduleRefusal } from '../executor/rules.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
 import type { AgentSnapshot } from './snapshot.ts'
 
@@ -398,9 +398,10 @@ export function ownStartIndex(k: number, agentIndex: number | null | undefined):
 /**
  * Why no tournament can be created now, at any start, in the create rule's own terms and its order: a tournament this
  * team created still runs (WEAR-7, rules.ts runningOwnCreation: one created tournament at a time) or a League +
- * Knockout of this team has started (WEAR-2, rules.ts runningLeagueKnockout), each the same function the create rule
- * asks, so every create is refused until it is over. Or the squad the rules count (rules.ts matchSquad) holds no card
- * of the wallet while the agent's own registered team, its lineup, the settings and the roster were read (WEAR-6,
+ * Knockout has started and this team is still in it (WEAR-2, rules.ts runningLeagueKnockout), each the same function the
+ * create rule asks, so every create is refused until it is over or, for the League + Knockout, the team is out of it
+ * (CHAMP-OUT). Or the squad the rules count (rules.ts matchSquad) holds no card of the wallet while the agent's own
+ * registered team, its lineup, the settings and the roster were read (WEAR-6,
  * ownSquadRead): the schedule rule finds no condition to spend and squadLegal the squad's cards missing. The words name
  * the cause (R125B-1): a team with no eleven and no bench saved is told so and what saves one; numbers saved (all of
  * them or some) none of which is a card in the wallet are told the cards are gone (sold, sent away or in an auction).
@@ -412,7 +413,7 @@ export function createsClosed(s: AgentSnapshot): string | null {
   const created = runningOwnCreation(s)
   if (created) return `you already run T${created.id}, a tournament you created: one created tournament at a time, so no new one until it is over or cancelled (joins, 1v1s and ranked stay open)`
   const running = runningLeagueKnockout(s)
-  if (running) return `your team is in T${running.id}, a League + Knockout that has started: no new tournament until it is over (1v1s and ranked stay open)`
+  if (running) return `your team is in T${running.id}, a League + Knockout that has started: no new tournament ${UNTIL_OUT}`
   if (ownSquadRead(s) && !matchSquad(s).length) {
     // R125B-1: nothing saved is no card gone; saved numbers (all 18 or some), none of them in the wallet, are.
     if (!s.team?.lineup.length && !s.team?.substitutes.length) return 'your team has no saved eleven and bench (set_lineup or set_formation with lineup and substitutes saves an 18; the squad check and the schedule rule need them)'
@@ -495,8 +496,8 @@ export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: numb
     }
   }
   if (skips.length) {
-    // Its own tournaments only (agents play alone); 1v1s owe the schedule rule nothing.
-    const ids = (s.auth?.myTournaments?.active ?? []).filter(t => t.max_teams > 2 && t.status !== 'completed' && t.status !== 'cancelled').map(t => `T${t.id}`).slice(0, 4)
+    // Its own tournaments only (agents play alone); 1v1s and an edition the team is out of owe the schedule rule nothing.
+    const ids = (s.auth?.myTournaments?.active ?? []).filter(t => t.max_teams > 2 && !outOfEdition(s, t.id) && t.status !== 'completed' && t.status !== 'cancelled').map(t => `T${t.id}`).slice(0, 4)
     const why = ids.length ? `the squad still owes matches to your other tournaments (${ids.join(', ')}) then` : `the schedule rule refuses them (${refusal})`
     out.push(`  (starts skipped for wear, ${why}: ${skips.join('; ')}; any other start is judged the same way at the create)`)
   }

@@ -2,7 +2,8 @@
 // Public routes and the agent's own authed routes only (README guardrail "public information only").
 
 import { slotWindows, type SlotWindow } from '../executor/slots.ts'
-import { supportedFormat, type FieldSeat } from '../executor/rules.ts'
+import { startedLeagueKnockouts, supportedFormat, type FieldSeat } from '../executor/rules.ts'
+import { outOfLeagueKnockout } from './league-out.ts'
 import { MAINNET } from '../config.ts'
 import type { Chain } from '../chain/gateway.ts'
 import { PAIR_PAUSED, poolState } from '../chain/xexchange.ts'
@@ -178,6 +179,11 @@ export interface AgentSnapshot {
     bestXiOvr?: number | null
     /** The team's League + Knockout seats not started yet: when their seats lock (leaving refunds the entry until then). */
     leagueSeats?: { tournamentId: number; seatsLockAt: string | null; accepted: number | null }[]
+    /**
+     * League + Knockouts under way that this team is proven out of (league-out.ts, CHAMP-OUT): other tournaments are
+     * open to it again. One whose state could not be read or is unclear is not here: the team counts as still in.
+     */
+    outOfLeagueKnockouts?: number[]
     /** Open tournaments this team created and holds no seat in (read from their seats; OPEN-8). */
     unseatedCreated?: number[]
     /** Open tournaments this team created, read by id: the teams seated, which each step of their top waits on (WIDEN-TOP). */
@@ -818,6 +824,19 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
       return { tournamentId: t.id, seatsLockAt: lock, accepted: view && Array.isArray(view.invitations) ? view.invitations.filter(i => i.state === 'accepted').length : null }
     }))
   }
+  // Our League + Knockout under way with no match of ours listed as still to play: whether the team is out of it, from
+  // FoxLeague's public answer (CHAMP-OUT). Our matches unread, that answer unread or unclear: still in (rule 4).
+  if (auth?.upcoming && profile) {
+    const pending = new Set(auth.upcoming.matches.filter(m => m.phase !== 'finished').map(m => m.tournament_id))
+    const gone: number[] = []
+    for (const t of startedLeagueKnockouts(auth.myTournaments).filter(x => !pending.has(x.id))) {
+      if (await attempt(warnings, `League + Knockout T${t.id}`, async () => {
+        const d = await fox.tournament(t.id)
+        return d.tournament.id === t.id && outOfLeagueKnockout(d, profile.id)
+      })) gone.push(t.id)
+    }
+    if (gone.length) auth.outOfLeagueKnockouts = gone
+  }
   // A tournament this team created and holds no seat in, as a create whose answer was lost can leave (audit 2026-11-04,
   // OPEN-8): the plan takes its seat, or an unfilled one keeps the organizer's deposit. A seat list that cannot be read
   // flags nothing. A 1v1 (no deposit, refunded in full at its deadline) and a tournament with no seat left are not
@@ -1024,9 +1043,9 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
   // Up to three reads a shape over 30 days, the next only while fewer than 10 starts were found (P-O1b), counting only
   // the starts the create's schedule rule accepts for this squad and its tournaments (WEAR-1): read from the snapshot
   // itself, so the count and the plan's lines judge alike. Not while creates are closed (createsClosed: a League +
-  // Knockout of this team has started, WEAR-2; a tournament it created still runs, WEAR-7; no card of its eleven and
-  // bench is in the wallet, WEAR-6): the create rule refuses every start until then and the plan is told so, so the
-  // reads would buy nothing.
+  // Knockout has started and this team is still in it, WEAR-2; a tournament it created still runs, WEAR-7; no card of
+  // its eleven and bench is in the wallet, WEAR-6): the create rule refuses every start until then and the plan is told
+  // so, so the reads would buy nothing.
   if (facts && wallet && registered && !createsClosed(snap)) snap.market.calendar = await readCalendar(fox, warnings, now.getTime(), snap.market.slots, wearJudge(snap, now.getTime()))
   return snap
 }
