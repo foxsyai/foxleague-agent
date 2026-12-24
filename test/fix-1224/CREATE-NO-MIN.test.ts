@@ -51,6 +51,23 @@ test('CREATE-NO-MIN one refusal says it all: a minimum with no top or with one t
   assert.match(bare, /a public tournament you create needs ovr_max 43 \(your best XI OVR 42\.6, rounded up\): only teams of your strength or weaker can join; leave ovr_min out/)
 })
 
+// R158A-1 (the agent review of PR #158, low): a minimum above the team's own best XI OVR met the older refusal first
+// ("outside the OVR range you set"), which reads as "take a lower minimum": the next plan was then refused a second time.
+test('R158A-1 a minimum above its own best XI OVR or with that OVR unread is told the same at once: no ovr_min', () => {
+  const s = snapshot()
+  const above = checkAction(cup({ ovr_min: 43, ovr_max: 43 }), s, ctx())
+  assert.equal(above.ok, false)
+  assert.match(above.refusal!, /takes no ovr_min: .*send only ovr_max 43 \(your best XI OVR 42\.6, rounded up\)/)
+  assert.doesNotMatch(above.refusal!, /outside the OVR range/)
+  s.auth!.bestXiOvr = null
+  const unread = checkAction(cup({ ovr_min: 39, ovr_max: 43 }), s, ctx({ bestXiOvr: null }))
+  assert.equal(unread.ok, false, 'unread is refused too')
+  assert.match(unread.refusal!, /takes no ovr_min: .*send only ovr_max, your best XI OVR rounded up \(the snapshot gives it\)/)
+  // The top alone with the OVR unread keeps its own refusal; so does the owner's range that misses the team.
+  assert.match(checkAction(cup({ ovr_max: 43 }), s, ctx({ bestXiOvr: null })).refusal!, /your best XI OVR could not be read/)
+  assert.match(checkAction(cup({ ovr_min: 43, ovr_max: 50 }), s, ctx({ byOwner: true })).refusal!, /outside the OVR range you set \(43 to 50\)/)
+})
+
 test('CREATE-NO-MIN the executor refuses it before anything is paid', async () => {
   let created = 0
   const m = setup({ fox: { bestXiOvr: async () => ({ best_xi_ovr: 42.6 }), createTournament: async () => { created++; return { id: 1 } } } })

@@ -3392,11 +3392,13 @@ the minimum only turns weaker teams away, which are the ones the agent would lik
 minimum number of teams does not start: the entry comes back but FoxLeague keeps the organizer deposit. The owner's
 rule of 24 December: the agents set no minimum on their own tournaments. The tests are in
 `test/fix-1224/CREATE-NO-MIN.test.ts`: seven failed on a9d909d and pass now; the eighth is a guard for what must not
-change. Tests of 22 December that created with a minimum now create with the top alone or as the owner.
+change. Earlier tests that created with a minimum now create with the top alone or as the owner. R158A-1 failed on
+c8b47f2 and passes now.
 
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
 | CREATE-NO-MIN | the owner's rule (2026-12-24) | A public tournament the agent created could carry a minimum OVR beside its top, so fewer teams could fill it: an unfilled one loses the organizer deposit (150 FOXSY on T7516). The prompt's own form for the create listed `ovr_min`. The test saw the shape of T7516 allowed | A public create by the agent with an `ovr_min` is refused, whatever its value; the refusal names the one thing to send, `ovr_max` with its number, also when the top was missing or too high. The prompt's form lists `ovr_max` alone and says a minimum is refused, the snapshot says the same. The plan reads, for its own open tournament that still has a minimum, that it can remove it now. Private tournaments (no range), open challenges (both ends, OPEN-1V1), the owner's own create (Telegram `/do` with an action, `byOwner`) and the rule of `widen_range` are unchanged |
+| R158A-1 | low (the agent review of PR #158) | A minimum above the team's own best XI OVR (43 to 43 at 42.6) met the older refusal first, "outside the OVR range you set", which reads as "take a lower minimum": the next plan was refused a second time. Nothing was paid either way | The minimum is refused before the range is judged, so the one refusal says to leave it out and names the top; with the best XI OVR unread too |
 
 What was checked and needs no change:
 - `widen_range` already takes a lower or removed minimum at any time, with the best XI OVR unread too; the top keeps its

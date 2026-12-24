@@ -395,7 +395,7 @@ test('R74A-4 a title of 60 characters: the next plan still reads the whole first
   const eight = { type: 'create_tournament', title: LONG_TITLE, format: 'groups_knockout', tier: 'silver', max_teams: 8, min_teams: 6, entry_fee_foxsy: 1000, registration_closes_minutes_before: 60, round_interval_minutes: 30 }
   const cases = [
     // The busy calendar: a 3-team round robin fits from 19:48 to 19:51; 19:47 clashes with T901.
-    { name: 'public round robin of 3 with an OVR range', action: trio({ title: LONG_TITLE, starts_at: `${DAY}T19:47Z`, ovr_min: 60, ovr_max: 80 }), s: busyCalendar() },
+    { name: 'public round robin of 3 with an OVR range', action: trio({ title: LONG_TITLE, starts_at: `${DAY}T19:47Z`, ovr_max: 70 }), s: busyCalendar() },
     // Taken until 18:48 and free after it: 8 teams in groups fit from 19:48; 19:47 clashes with T901.
     { name: 'private groups_knockout of 8', action: { ...eight, starts_at: `${DAY}T19:47Z`, invite_user_ids: [901, 902, 903, 904, 905, 906, 907] }, s: (() => { const s = snapshot(); s.market.slots = [{ id: 901, title: 'Before', start: Date.now() - H, end: at('18:48') }]; return s })() },
   ]
