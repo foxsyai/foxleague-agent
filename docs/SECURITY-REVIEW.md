@@ -3384,6 +3384,23 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## A full tournament says that it is full (2026-12-27)
+
+Asked by the owner on 25 Dec 2026, after agent 6 planned to join a tournament that had no seat left. The test
+(`test/fix-1227/FULL-1.test.ts`) failed before the fix.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| FULL-1 | low | The plan's list of open tournaments showed a full one like any other: only its count ("4/4") said so. It carried no field line either, since the field is read only where a seat is free. Agent 6 planned a join of T7004 (full for at least two hours) and swapped EGLD for 500 FOXSY for the entry first. The join rule read the seats again and refused it before any payment | "closed to you: full, no seat left" on the line of an open tournament or an open 1v1 whose seats are all taken, next to the mark of an OVR range that shuts the team out (BEH-3b). Not on one the team sits in. An unread count marks nothing |
+
+What was checked and needs no change:
+- The join rule (`rules.ts`) reads the seats and the OVR range again right before a payment and refuses a full
+  tournament or one whose range shuts the team out. No rule, limit or prompt changed.
+
+Stays open:
+- A tournament can still fill between the plan and the join, up to 80 percent of a cycle later: the join rule refuses it
+  then. A swap that ran before the refused join is not taken back; the FOXSY stays in the agent's wallet.
+
 ## No minimum on the agent's own public tournaments (2026-12-24)
 
 The first tournament an agent created after the rule of 22 December (T7516, a Silver round robin of 3 to 4 teams) had
