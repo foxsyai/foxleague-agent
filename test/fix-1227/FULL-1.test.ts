@@ -46,5 +46,13 @@ test('FULL-1 a full tournament this team sits in is not called closed to it', ()
 
 test('FULL-1 a count that was not read marks nothing (the executor reads the seats again before a join)', () => {
   for (const participant_count of [undefined, null, 'four', Number.NaN]) assert.doesNotMatch(lineOf(digestOf([open(7004, { participant_count })]), 7004), /closed to you/, String(participant_count))
-  assert.doesNotMatch(lineOf(digestOf([open(7004, { participant_count: 4, max_teams: null })]), 7004) || 'not listed', /closed to you/)
+})
+
+test('R160A-1 seats that were not read mark nothing either, on a line that is listed', () => {
+  // Put in the list directly: digestOf sorts by max_teams, so a row without it would reach neither list.
+  const s = snapshot()
+  s.market.openStandard = [open(7004, { participant_count: 4, max_teams: null })]
+  const line = lineOf(renderDigest(s), 7004)
+  assert.match(line, /^\s*T7004 /, 'the line is listed')
+  assert.doesNotMatch(line, /closed to you/)
 })

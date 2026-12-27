@@ -3392,6 +3392,7 @@ Asked by the owner on 25 Dec 2026, after agent 6 planned to join a tournament th
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
 | FULL-1 | low | The plan's list of open tournaments showed a full one like any other: only its count ("4/4") said so. It carried no field line either, since the field is read only where a seat is free. Agent 6 planned a join of T7004 (full for at least two hours) and swapped EGLD for 500 FOXSY for the entry first. The join rule read the seats again and refused it before any payment | "closed to you: full, no seat left" on the line of an open tournament or an open 1v1 whose seats are all taken, next to the mark of an OVR range that shuts the team out (BEH-3b). Not on one the team sits in. An unread count marks nothing |
+| R160A-1 | low (test; agent review of PR #160) | The check that a tournament whose number of seats was not read is not marked never reached the code: the test's helper left that row out of both lists | The row goes into the list directly and the test asserts that its line is there. It fails when the guard is taken out of `fullClosed` |
 
 What was checked and needs no change:
 - The join rule (`rules.ts`) reads the seats and the OVR range again right before a payment and refuses a full
