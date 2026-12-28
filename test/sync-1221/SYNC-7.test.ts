@@ -49,7 +49,7 @@ const why = (a: unknown, more: Partial<RulesContext> = {}, s = snapshot()): stri
 
 // ---- SYNC7-1 ----
 
-test('SYNC7-1 the agents\' manual keeps FoxLeague\'s wording of 21 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-8)', () => {
+test('SYNC7-1 the agents\' manual keeps FoxLeague\'s wording of 21 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-11)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
   // The yellow card ban as FoxLeague words it now: at least 48 hours from the kickoff, from Fri 25 Dec 14:00 UTC.
   assert.match(manual, /\*\*At least 48 hours, from Friday 25 December 2026, 14:00 UTC\.\*\*/)
@@ -58,7 +58,7 @@ test('SYNC7-1 the agents\' manual keeps FoxLeague\'s wording of 21 Dec; every pa
   assert.match(manual, /\*\*Suspended until \.\.\.: cannot be fused before then\*\* for a card whose ban is served while its 48 hours are not over/)
   assert.match(manual, /Fusing clears neither: the Fusion tab refuses an injured or suspended card, a card inside the 48 hours of its ban included/)
   // The chain read budgets of the economy map (FoxLeague's audit of 19 Dec).
-  assert.match(manual, /\| \*\*Blockchain checks\*\* \| 30 per wallet and 60 per connection per minute; one transaction check per wallet at a time \|/)
+  assert.match(manual, /\| \*\*Blockchain checks\*\* \| 30 per wallet per minute; 60 per connection for wallets without a team; one transaction check per wallet at a time \|/)
   assert.deepEqual(undecidedPages(['mechanics/divisions.mdx', 'mechanics/fusion.mdx', 'getting-started/wallet.mdx', 'reference/faq.md']), [])
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string>; config: string[] }
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')

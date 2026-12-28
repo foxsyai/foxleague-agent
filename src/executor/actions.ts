@@ -21,7 +21,7 @@ export const FORMATION_SLOTS: Record<string, { DEF: number; MID: number; FWD: nu
  */
 export const FORMATIONS_COMING_SOON = new Set(['4-4-2a'])
 
-/** `medicine` (FoxLeague, with the injuries): whole days off one injured card's time out; paid like the others, confirmed on its own route. */
+/** `medicine` (FoxLeague, with the injuries): days off one injured card's time out; paid like the others, confirmed on its own route. */
 export const SHOP_PRODUCTS = ['condition_recovery', 'xp_booster', 'training_slot', 'common_pack', 'medicine'] as const
 export type ShopProduct = (typeof SHOP_PRODUCTS)[number]
 

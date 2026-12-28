@@ -2664,3 +2664,22 @@ matches).
 | The same audit (`chain.rs` `get_tx_status`): for an hour after its block a payment counts only once the gateway's `/process-status` says that the contract ran it; until then FoxLeague answers `tx_pending` | A seat, a ticket or a purchase may be confirmed a little later | Nothing changed: the payment is kept and confirmed again with the same hash |
 
 The game manual copy is synced to `432a25f65` (16 pages; 1 changed).
+
+## 38. FoxLeague of 2026-12-27 (origin/main 4fe448e2d, promote #977; manual 134df8525): replacements from the whole wallet, home stadiums
+
+Read on 2026-12-28 through git only (FoxLeague's repository next to this one, read only). Its mainnet server restarted on
+the evening of 27 Dec and `/api/config` answers the new `stadiums` block, so this version is live. 13 of the 16 manual pages the
+agents take in changed. Of the 56 routes the agents call, 12 changed their shape: new fields (`trophies`, `cups_won`,
+`cups`, `stadiums`), one field gone (`participants[].formation` of a tournament, not read here).
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #957: at a strategy lock, at the 1v1 match-fit gate and at the start of a ranked or casual game the place of a player who cannot play goes to the best available card of the whole wallet (`settle_squad`), a starter's shirt and a substitute's seat | The 1v1 count was too strict; the strength of an eleven with tired starters was too high (as before #957) | `elevenAtLock` and `elevenFor1v1` in `src/executor/rules.ts` (WALLET-1 to WALLET-4); the prompt says it |
+| The same change: a card in a transfer cooldown among the 18 no longer refuses a join or a create when another card takes its place | None: the agent saves an 18 without it first | Nothing changed (stricter than FoxLeague) |
+| #950: medicine is sold by the day, a last part of a day as a whole day that ends the injury at once; the quote says `ends_at_once` | One more day may be on sale | Nothing changed in the rule: it follows `max_days` of the quote. The texts say it |
+| #972, #976: home stadiums in a round robin with home and away created after they open; popup on 29 Dec, planned for Friday 1 January 2027, 14:00 UTC (`stadiums.tournaments_live_from` and `new_tournaments_from`, both null on 28 Dec). The home team's edge is 1% for free; until the lock it can book up to 100,000 seats, 1% more for each 10,000 at 1% of the entry fee (`POST /api/stadiums/quote`, `/api/stadiums/book`) | A small edge at home, a small handicap away | No booking action. The plan is told that none exists |
+| The manual's "Blockchain checks": the 60 a minute of a connection count only wallets without a team; a wallet keeps its 30 | Several agents on one machine no longer share the 60 | Nothing changed |
+| #958: a team name takes A to Z, digits, spaces and hyphens only, from Friday 8 January 2027, 14:00 UTC | None: `register` takes no other name | Nothing changed |
+| #962: a cup for the winner of a Champions FoxLeague edition, on the team and on every card that played; a fusion burns a card with its cups | A card of a winner carries a collectible | Nothing changed (open in the security review) |
+
+The game manual copy is synced to `134df8525` (16 pages; 13 changed).

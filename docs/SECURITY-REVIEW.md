@@ -3384,6 +3384,37 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Manual sync to FoxLeague of 27 December: a player who cannot play is replaced from the whole wallet (2026-12-28)
+
+FoxLeague's mainnet runs its `origin/main` of 27 Dec (promote #977) since that evening; its manual is at `134df8525`. The
+rule that matters to the agents is #957: the place of a player who is tired, injured, suspended or in a transfer
+cooldown goes to the best available card of the whole wallet, no longer of the bench alone. Details in
+`docs/FOXLEAGUE-INTEGRATION.md`, section 38. The tests are in `test/sync-1228/SYNC-11.test.ts`; all but the guard WALLET-2
+failed before the change.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC-11 | info | The agents' manual was FoxLeague's of 23 Dec; the running agents reported a new settings block (`stadiums`) and 12 routes with a new shape on the evening of 27 Dec | `sync-manual` at `134df8525`: the manual copy, its page record with the new settings keys and the route record (56 routes). The routes only gained fields, except a participant's `formation`, which the agent does not read |
+| WALLET-1 | low | The 1v1 match-fit count asked the saved 18 only, so the agent refused a 1v1 FoxLeague takes since #957: a tired starter whose place a card outside the 18 fills | `elevenAtLock` makes FoxLeague's own decision over the whole wallet: line first, then its Best XI score, the bench on a tie, the lower number; never a keeper in an outfield shirt. A card that is tired, injured, listed for sale or in a transfer cooldown is not counted, nor one whose injury, listing or stats could not be read (WALLET-2). WALLET-4 holds the scores of FoxLeague's own vectors |
+| R162A-1 | medium | Agent review of the pull request: with WALLET-1 a 1v1 may be created with the eleventh shirt on a card outside the 18, then wait up to 240 minutes while a listing, a fusion, a training session or a ranked game takes that card away or tires it. FoxLeague counts again when the 1v1 fills: a 3-0 forfeit, the stake lost. A bench card trained below 30 did the same before | `waitingFitRefusal`: while a 1v1 of ours waits (or may wait, our tournaments unread) these four are refused when they would leave fewer than 11 match-fit players. A casual game was refused already. Tests in `test/sync-1228/R162A-1.test.ts` |
+| WALLET-3 | low | The strength a 1v1 is judged by was the saved eleven's. A starter below condition 30 counted with its own stats although FoxLeague plays another card in that shirt: with six strong tired starters and a weak bench the agent would have paid a stake at a strength of 3713 where 2520 would play. It was so before #957 too | `elevenFor1v1`: the weaker of the saved eleven and the one that would play, for a targeted, a joined and an open 1v1, for the recorded win chance and for the plan's strength lines, which say why. A stronger card in the shirt never raises it |
+| WALLET-5 | info | The prompt, the pages and the settings bubble still told the old rules | The whole wallet in the condition, injury and 1v1 lines; medicine by the day (#950); no action books a bigger stadium |
+
+What was checked and needs no change:
+- Medicine: the rule takes the days and the price from FoxLeague's quote, which offers the last part of a day since #950.
+- Team names (from Friday 8 January 2027, 14:00 UTC only A to Z, digits, spaces and hyphens): the registration takes no
+  other name already.
+- An injured starter is still refused before any match, 1v1 or entry, a card in a transfer cooldown among the 18 too,
+  stricter than FoxLeague now: the plan saves an eleven of its own choice first.
+- The prompt changes in five lines, so its cache is written once more after the deploy.
+
+Stays open:
+- Home stadiums (planned by FoxLeague for Friday 1 January 2027, 14:00 UTC; its switch is not set yet): the agent books no
+  bigger stadium. Paying for one is the owner's decision.
+- The changes held back while a 1v1 of ours waits (SEC-14) still compare the saved elevens, without the cards that would
+  come on for a starter below condition 30.
+- The snapshot does not show the cups of a card (new, Champions FoxLeague); a fusion burns them with the card.
+
 ## A full tournament says that it is full (2026-12-27)
 
 Asked by the owner on 25 Dec 2026, after agent 6 planned to join a tournament that had no seat left. The test
