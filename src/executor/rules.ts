@@ -1200,8 +1200,8 @@ function oneVOneOpponentRefusal(s: AgentSnapshot, ctx: RulesContext): string | n
   if (opp.elo - mine >= MAX_1V1_ELO_GAP) return `the opponent is far stronger (ELO ${opp.elo} vs ${mine})`
   // ELO alone is the one number a rival controls (new teams start at 1200): compare the squads too.
   if (opp.strength === null || opp.strength === undefined) return "the opponent's squad could not be read"
-  const ours = lineupStrength(s)
-  if (opp.strength > ours * MAX_1V1_STRENGTH_RATIO) return `the opponent's squad is stronger (lineup strength ${Math.round(opp.strength)} vs ours ${Math.round(ours)} at today's condition)`
+  const { strength: ours, note } = elevenFor1v1(s, ctx.now)
+  if (opp.strength > ours * MAX_1V1_STRENGTH_RATIO) return `the opponent's squad is stronger (lineup strength ${Math.round(opp.strength)} vs ours ${Math.round(ours)} at today's condition${note && `; ${note}`})`
   if ((ctx.oneVOneWithOpponentThisWeek ?? 0) >= MAX_1V1_PER_OPPONENT_WEEK) return `already ${MAX_1V1_PER_OPPONENT_WEEK} 1v1s against user ${opp.userId} in the last 7 days`
   const unread = ctx.openTakersUnread ?? 0
   if ((ctx.oneVOneWithOpponentThisWeek ?? 0) + unread >= MAX_1V1_PER_OPPONENT_WEEK) return `who took ${unread} of your open 1v1s this week could not be read, so user ${opp.userId} may already be at ${MAX_1V1_PER_OPPONENT_WEEK} in the last 7 days: no 1v1 blind`
@@ -1344,38 +1344,88 @@ export function outInjured(p: PlayerView, at: Date): boolean {
   return p.disciplineUnread === true || (p.injuredUntil !== null && Date.parse(p.injuredUntil) > at.getTime())
 }
 
-/**
- * How many of the eleven shirts FoxLeague's 1v1 gate fills with a match-fit card (squad_would_forfeit, which runs the
- * lock's own auto_substitute; fewer than 11 is a forfeit, refused after the stake is paid). Fit: condition, no transfer
- * cooldown, not injured. It is no count of fit cards among the 18: a shirt whose starter is not fit is filled from the
- * bench by FoxLeague's line rule (tournament_simulator.rs line_distance, find_best_sub, last_resort_keeper): an
- * outfield shirt only by a fit outfield bench card, never the bench keeper; the keeper's shirt by a fit bench keeper,
- * else by a fit outfield bench card as the last resort. An injured bench card is off the bench (held out). The saved
- * eleven fits its formation (squadLegal), so a starter's position is his shirt's line (audit 2026-11-11, INTEG-1).
- */
-function matchFit(s: AgentSnapshot, minCondition: number, at: Date): number {
-  const fit = (p: PlayerView | undefined): boolean => Boolean(p && p.condition >= minCondition && !p.transferLockedUntil && !outInjured(p, at))
-  const bench = s.team!.substitutes.map(n => card(s, n)).filter(fit)
-  let keepers = bench.filter(p => p?.position === 'GK').length
-  let outfield = bench.length - keepers
-  let filled = 0
-  for (const n of s.team!.lineup) {
-    const p = card(s, n)
-    if (fit(p)) filled++
-    else if (p?.position === 'GK' && keepers > 0) { keepers--; filled++ }
-    else if (outfield > 0) { outfield--; filled++ }
-  }
-  return filled
+/** The line of a position as FoxLeague numbers it: keeper, defender, midfielder, forward. */
+const LINE: Record<PlayerView['position'], number> = { GK: 0, DEF: 1, MID: 2, FWD: 3 }
+/** What each stat adds to a card's score for a shirt of each line, in hundredths, in the order of STATS (FoxLeague, out_cards.rs WEIGHTS). */
+const SHIRT_WEIGHTS = [
+  [15, 0, 40, 30, 0, 15, 0],
+  [20, 0, 35, 25, 0, 0, 20],
+  [15, 20, 0, 0, 25, 25, 15],
+  [25, 30, 0, 15, 20, 10, 0],
+]
+const syncedSum = (p: Pick<PlayerView, 'synced'>): number => STATS.reduce((sum, k) => sum + (p.synced[k] ?? 0), 0)
+
+/** How well a card fits a shirt of `line`, in thousandths of a point: FoxLeague's Best XI order (out_cards.rs fit_score). */
+export function shirtScore(p: Pick<PlayerView, 'position' | 'synced'>, line: number): number {
+  const tenths = Math.floor((20 * syncedSum(p) + 7) / 14)
+  const weighted = STATS.reduce((sum, k, i) => sum + SHIRT_WEIGHTS[line]![i]! * (p.synced[k] ?? 0), 0)
+  return (LINE[p.position] === line ? 40_000 : 0) + tenths * 100 + weighted * 3
 }
 
-/** The words of the 1v1 gate's refusal: what counts as match-fit, and who may take a tired starter's shirt. */
+/**
+ * The eleven FoxLeague would play from the saved one now and how many of its shirts a match-fit card wears: the
+ * decision its 1v1 gate and its strategy lock share (tournament_simulator.rs settle_squad, FoxLeague #957 of 24 Dec
+ * 2026; fewer than 11 is a forfeit, refused after the stake is paid). Fit: condition, no transfer cooldown, not
+ * injured. A starter that is not gives its shirt to the best fit card of the bench and of the rest of the wallet (none
+ * that is listed for sale, none whose listing or stats are unread): the shirt's own line first, then the nearest one, never a
+ * keeper in an outfield shirt; then the higher score, the bench before the wallet, the lower number. A keeper's shirt
+ * no keeper can take goes to the best outfielder as the last resort. With no card for it the starter keeps the
+ * shirt and counts as unfit. The saved eleven fits its formation and has no injured starter (squadLegal), so a starter's
+ * position is its shirt's line and the shirts are taken in order (audit 2026-11-11, INTEG-1).
+ */
+export function elevenAtLock(s: AgentSnapshot, at: Date): { eleven: number[]; fit: number } {
+  const lineup = s.team?.lineup ?? []
+  const bench = s.team?.substitutes ?? []
+  const min = s.config?.min_field_condition ?? Number.NaN
+  const fit = (p: PlayerView): boolean => p.condition >= min && !p.transferLockedUntil && !outInjured(p, at)
+  const pool = [
+    ...bench.map(n => ({ p: card(s, n), wallet: 0 })),
+    ...s.players.filter(p => !lineup.includes(p.nonce) && !bench.includes(p.nonce)).map(p => ({ p, wallet: 1 })),
+  ].filter((c): c is { p: PlayerView; wallet: number } => Boolean(c.p && fit(c.p) && c.p.listed === false && Number.isFinite(c.p.syncedTotal)))
+  let filled = 0
+  const eleven = lineup.map(n => {
+    const starter = card(s, n)
+    if (!starter) return n
+    if (fit(starter)) {
+      filled++
+      return n
+    }
+    const shirt = LINE[starter.position]
+    const best = pool
+      .filter(c => (LINE[c.p.position] === 0) === (shirt === 0))
+      .map(c => ({ c, distance: Math.abs(LINE[c.p.position] - shirt), score: shirtScore(c.p, shirt) }))
+      .sort((a, b) => a.distance - b.distance || b.score - a.score || a.c.wallet - b.c.wallet || a.c.p.nonce - b.c.p.nonce)[0]?.c
+      // Only a goal without a keeper gets here with cards left: by whole OVR, the first on a tie (last_resort_keeper).
+      ?? (shirt === 0 ? pool.reduce<(typeof pool)[number] | undefined>((top, c) => !top || Math.floor(syncedSum(c.p) / 7) > Math.floor(syncedSum(top.p) / 7) ? c : top, undefined) : undefined)
+    if (!best) return n
+    pool.splice(pool.indexOf(best), 1)
+    filled++
+    return best.p.nonce
+  })
+  return { eleven, fit: filled }
+}
+
+/**
+ * Our eleven as a 1v1 is judged by: the weaker of the saved one and the one FoxLeague would play (elevenAtLock), so a
+ * tired starter counts as the card that takes its shirt and never as more than itself (WALLET-3). `note` says so.
+ */
+export function elevenFor1v1(s: AgentSnapshot, at: Date): { lineup: number[] | undefined; strength: number; note: string } {
+  const saved = lineupStrength(s)
+  const { eleven } = elevenAtLock(s, at)
+  const played = lineupStrength(s, undefined, eleven)
+  if (!(played < saved)) return { lineup: s.team?.lineup, strength: saved, note: '' }
+  const out = (s.team?.lineup ?? []).filter(n => !eleven.includes(n)).length
+  return { lineup: eleven, strength: played, note: `${out} starter${out === 1 ? ' who is' : 's who are'} not match-fit would give the shirt to a weaker card: save a fit eleven first` }
+}
+
+/** The words of the 1v1 gate's refusal: what counts as match-fit and who may take a tired starter's shirt. */
 const matchFitRefusal = (fit: number, minCondition: number): string =>
-  `only ${fit} match-fit players for the eleven shirts (condition >= ${minCondition}, no transfer cooldown, not injured; a tired outfield starter is relieved only by a fit outfield bench card, never the bench keeper)`
+  `only ${fit} match-fit players for the eleven shirts (condition >= ${minCondition}, no transfer cooldown, not injured, not listed; the whole wallet was counted, a tired outfield starter is relieved only by a fit outfield card, never by a keeper)`
 
 /**
  * `at`: when the match is played (now for a game, a 1v1 or a casual test; a tournament's start for an entry). A
- * starter injured then is refused: every strength the rules compare is the saved eleven's, and FoxLeague would put a
- * bench card of its own choice in the shirt. `what` names the moment in the reason.
+ * starter injured then is refused: every strength the rules compare is the saved eleven's; FoxLeague would put a card
+ * of its own choice in the shirt. `what` names the moment in the reason.
  */
 function squadLegal(s: AgentSnapshot, at: Date, what = ''): string | null {
   if (!s.team) return 'no team'
@@ -1591,7 +1641,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (a.test) {
           const fit = lineupVerdict(s, a.test.formation, a.test.lineup, a.test.substitutes, cfg.min_field_condition, ctx.now)
           if (!fit.ok) return fit
-          // FoxLeague would start the game with a bench card in an injured starter's shirt: not the eleven under test.
+          // FoxLeague would start the game with another card in an injured starter's shirt: not the eleven under test.
           const hurt = a.test.lineup.map(n => card(s, n)!).find(p => outInjured(p, ctx.now))
           if (hurt) return refuse(hurt.injuredUntil ? `#${hurt.nonce} is injured until ${hurt.injuredUntil}: a test eleven plays without it` : `#${hurt.nonce}'s injury could not be read: not testing blind`)
         }
@@ -1713,7 +1763,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (typeof opens === 'number' && opens <= BUSY_OPENS_MARGIN_S) return refuse(`FoxLeague says this team is busy with a tournament in ${Math.max(0, Math.round(opens))} s (viewer_tournament_window_opens_in_secs): it would refuse the join after the stake is paid`)
         const blind = oneVOneStateRefusal(s, ctx.now)
         if (blind) return refuse(blind)
-        const fit = matchFit(s, cfg.min_field_condition, ctx.now)
+        const { fit } = elevenAtLock(s, ctx.now)
         if (fit < 11) return refuse(matchFitRefusal(fit, cfg.min_field_condition))
       }
       // LK-ALL (the owner, 2026-12-02): FoxLeague pays a Champions FoxLeague's prize to the top 24 at every size it is
@@ -1970,9 +2020,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (a.ovr_max > top) return refuse(`an open challenge takes ovr_max ${top}, no other value (your best XI OVR ${ctx.bestXiOvr}, rounded up): a higher top lets a stronger team take it, a lower one and FoxLeague refuses you as its creator`)
         // The best XI OVR ignores condition: the strongest team that may take it plays at the range's top at full
         // condition, ours at today's, held to A2's ratio (agent review of PR #54, R54A-1).
-        const today = elevenOvrToday(s)
+        const { lineup: plays, note } = elevenFor1v1(s, ctx.now)
+        const today = elevenOvrToday(s, plays)
         if (today === null) return refuse('your eleven could not be read: no open challenge blind')
-        if (a.ovr_max > today * MAX_1V1_STRENGTH_RATIO) return refuse(`a team at the top of the range (OVR ${a.ovr_max}) at full condition would be more than 10 percent stronger than your eleven today (OVR ${today.toFixed(1)} at today's condition): let the starters recover first`)
+        if (a.ovr_max > today * MAX_1V1_STRENGTH_RATIO) return refuse(`a team at the top of the range (OVR ${a.ovr_max}) at full condition would be more than 10 percent stronger than your eleven today (OVR ${today.toFixed(1)} at today's condition${note && `; ${note}`}): let the starters recover first`)
       } else {
         if (a.target_user_id === s.profile.id) return refuse('cannot challenge yourself')
         const opp = oneVOneOpponentRefusal(s, ctx)
@@ -1989,7 +2040,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (legal) return refuse(legal)
       // The creator's own seat goes through FoxLeague's join gate after the stake is paid (tournaments.rs: the create
       // leaves the match-fit gate to the creator's later join): the same count as a join.
-      const fit = matchFit(s, cfg.min_field_condition, ctx.now)
+      const { fit } = elevenAtLock(s, ctx.now)
       if (fit < 11) return refuse(matchFitRefusal(fit, cfg.min_field_condition))
       return needFoxsy(a.stake_foxsy, allow(a.stake_foxsy, { fee: a.stake_foxsy }))
     }

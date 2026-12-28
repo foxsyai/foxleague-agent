@@ -56,9 +56,10 @@ the normal tick).
   full condition, up to 3 percent at condition 30). FoxLeague sets these numbers and may change them: the agent reads
   the ones in force before every plan. The agent sees each card's yellow cards, ban with the time it lasts
   and injury, also on the cards at auction. It starts no match, 1v1 or tournament entry while an injured player is in
-  your starting eleven: it saves an eleven without him first. Before a 1v1 it counts 11 match-fit players among your
-  18 the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield
-  player from the bench (never by the bench keeper), so no stake is paid for a seat FoxLeague would refuse. It never fuses an injured
+  your starting eleven: it saves an eleven without him first. Before a 1v1 it counts 11 match-fit players in your
+  whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield
+  player (never by a keeper), so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
+  that would really play: a tired starter counts as the player FoxLeague would put in that place. It never fuses an injured
   or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It
   never bids on one whose injury it cannot read. A forfeit costs your
   team rating, so it keeps the 11 + 7 complete and fit before each lock, as before.
@@ -148,7 +149,7 @@ the normal tick).
   share of it (for example three quarters). It buys one only once a competitive match of its own is drawn within the
   booster's 24 hours and only within the boosters a week its level allows.
 - **Paid training slots**: mainly while a booster is active.
-- **Medicine**: shortens an injury by whole days (FoxLeague always keeps a third of it). The agent buys it only for a
+- **Medicine**: shortens an injury by the day, a last part of a day counted as one (FoxLeague always keeps a third of it). The agent buys it only for a
   starter it cannot replace who would miss matches that matter, only the days up to that match, at FoxLeague's own
   quote, within your level's medicine days a week, your Max shop payment and your daily cap.
 - **Common packs**: 5 Common cards, the spare cards the first fusion needs. FoxLeague sells 2 a wallet a week, the week

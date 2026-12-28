@@ -6,7 +6,7 @@ import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } fro
 import { OFFERED_STARTS_WHY, calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
-import { auctionMinRaisePercent, cardOvrShown, casualCostRefusal, conditionAtStart, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, outOfEdition, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
+import { auctionMinRaisePercent, cardOvrShown, casualCostRefusal, conditionAtStart, elevenFor1v1, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, outOfEdition, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
 import { agentName } from '../names.ts'
@@ -624,6 +624,8 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   }
 
   const m = s.market
+  // The eleven the 1v1 rules judge: what a tired starter's shirt would hold at the lock (WALLET-3).
+  const for1v1 = elevenFor1v1(s, new Date(s.takenAt))
   if (typeof s.auth?.bestXiOvr === 'number') {
     // The top of a public tournament the agent creates (CREATE-TOP, the owner, 22 Dec 2026): its best XI OVR rounded up, no
     // minimum (CREATE-NO-MIN, 24 Dec 2026; until 22 Dec about 10 percent either way, PR #36). The create rule asks the same function.
@@ -635,8 +637,8 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     const count = b?.all.length ? ` (under its top: ${inside(b.all)} of the ${b.all.length} leaderboard teams read, ${inside(b.takers)} of the ${b.takers.length} that took a 1v1 in 7 days they had not arranged)` : ''
     // An open challenge tops out at the team's own best XI OVR, rounded up so the creator fits its own range (OP-4), and
     // waits while that top is more than 10 percent above our eleven at today's condition (R54A-1).
-    const today = elevenOvrToday(s)
-    const eleven = today === null ? '; your eleven today could not be read, so no open challenge' : `; your eleven today: OVR ${today.toFixed(1)} at today's condition, ${today * MAX_1V1_STRENGTH_RATIO < Math.ceil(ovr) ? 'so an open challenge waits until it is within 10 percent of the top' : 'within 10 percent of the top'}`
+    const today = elevenOvrToday(s, for1v1.lineup)
+    const eleven = today === null ? '; your eleven today could not be read, so no open challenge' : `; your eleven today: OVR ${today.toFixed(1)} at today's condition${for1v1.note && ` (${for1v1.note})`}, ${today * MAX_1V1_STRENGTH_RATIO < Math.ceil(ovr) ? 'so an open challenge waits until it is within 10 percent of the top' : 'within 10 percent of the top'}`
     out.push(`Your best XI OVR (what OVR ranges are checked against): ${ovr}; a public tournament you create takes ovr_max ${hi} (your best XI OVR rounded up: only teams of your strength or weaker can join), never an ovr_min${count}; its top may rise only in the last 72 hours before registration closes, while it is below its minimum (your open tournament's line says when); a targeted challenge or a private tournament takes none; for an open challenge: ovr_max ${Math.ceil(ovr)} (no stronger team can take it), no other value (a lower top and FoxLeague refuses you as its creator), and any ovr_min up to ${Math.floor(ovr)}${eleven}`)
   }
   out.push(`Open tournaments: ${m.openStandard.length ? '' : 'none'}`)
@@ -680,7 +682,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     const lock = `${seat.seatsLockAt ? `seats lock ${seat.seatsLockAt.slice(0, 16).replace('T', ' ')} UTC` : 'when its seats lock could not be read'}; the owner keeps every seat: no leaving (places 1 to 24 play the knockout and share the prize)`
     out.push(`Your League + Knockout T${Number(seat.tournamentId)}: ${known(seat.accepted, '?')} of 36 seats taken; ${lock}`)
   }
-  if (m.scouted?.length || s.leaderboardNeighbours.some(u => typeof u.strength === 'number')) out.push(s.players.length && Number.isFinite(lineupStrength(s)) ? `Your lineup strength today (synced stats x condition): ${Math.round(lineupStrength(s))}; a targeted or joined 1v1 is refused when the rival's lineup (the stronger of its synced and live stats, at full condition) is more than 10 percent above it (an open challenge is held to its OVR range instead).` : 'Your lineup strength today: unknown (your roster or a starter\'s stats could not be read); a 1v1 and a tournament entry are refused until it is known.')
+  if (m.scouted?.length || s.leaderboardNeighbours.some(u => typeof u.strength === 'number')) out.push(s.players.length && Number.isFinite(for1v1.strength) ? `Your lineup strength today (synced stats x condition): ${Math.round(for1v1.strength)}${for1v1.note && ` (${for1v1.note})`}; a targeted or joined 1v1 is refused when the rival's lineup (the stronger of its synced and live stats, at full condition) is more than 10 percent above it (an open challenge is held to its OVR range instead).` : 'Your lineup strength today: unknown (your roster or a starter\'s stats could not be read); a 1v1 and a tournament entry are refused until it is known.')
   out.push(`Open 1v1 challenges: ${m.openChallenges.length ? '' : 'none'}`)
   for (const t of m.openChallenges.slice(0, 20)) {
     out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} stake ${known(t.entry_fee_foxsy)} creator user ${known(t.creator_user_id)}${t.target_user_id ? ` targets user ${known(t.target_user_id)}` : t.targeted ? ' targets another team' : ' open'} deadline ${when(t.deadline)} seated ${known(t.participant_count, '?')}${ovrRange(t)}${fullClosed(t, seatedIn)}${rangeClosed(s, t)}${scout(t.id)}${rivalNote(s, t.creator_user_id)}`)
