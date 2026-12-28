@@ -15,7 +15,7 @@ import { disciplineOf, fieldJudged, transferLockEnd, type AgentSnapshot, type Pl
 import { CASUAL_DAYS, ELO_BAND, EVEN_BAND, formationsToTest, LEAGUE_DAYS, LEAGUE_MIN_PLAYED, LEAGUE_TEAMS, type FormationRecordRow } from './formations.ts'
 import { gateLine, matchGate, type MatchGate } from '../foxleague/gate.ts'
 import { unknownSwitchLines } from '../foxleague/config-watch.ts'
-import { MATCH_ID, hasStadiums, seatsText, stadiumEdge, stadiumPrice, stadiumsFrom } from '../foxleague/stadiums.ts'
+import { MATCH_ID, hasStadiums, seatsText, stadiumChance, stadiumEdge, stadiumPrice, stadiumsFrom } from '../foxleague/stadiums.ts'
 import type { FoxConfig, PrizeSplit, ShopStatus, Tournament } from '../foxleague/types.ts'
 
 /**
@@ -218,8 +218,8 @@ function scheduleText(t: { format: string; max_teams: number; home_and_away?: bo
 
 /**
  * This team's running round robins with home stadiums: what a bigger one costs, where the team stands and, for each of
- * its next home matches, the win chance with the free stadium and with the largest. The visitors' seven stats fall by
- * the stadium's percent after their condition, so their strength falls by the same (docs/FOXLEAGUE-INTEGRATION.md 39).
+ * its next home matches, the win chance with the free stadium and with the largest: the estimate on neutral ground plus
+ * what FoxLeague measured for the seats (stadiumChance, docs/FOXLEAGUE-INTEGRATION.md 39).
  */
 function stadiumLines(s: AgentSnapshot): string[] {
   const out: string[] = []
@@ -236,9 +236,10 @@ function stadiumLines(s: AgentSnapshot): string[] {
     const table = t.table ? `. You are ${nth(t.table.place)} of ${t.table.teams} there with ${t.table.points} points from ${t.table.played} matches${others.length ? `; ${others.join(', ')}` : ''}` : ''
     out.push(`Home stadiums in ${T}: your home matches there have the free ${seatsText(free)} seats (the visitors play ${stadiumEdge(free)} percent weaker); ${open ? `each ${seatsText(step)} seats more cost ${price} FOXSY for that match, up to ${seatsText(max)} seats for ${stadiumPrice(t.terms, max) ?? 'unknown'} FOXSY (${stadiumEdge(max)} percent weaker)` : "FoxLeague's stadium booking is not open now"}${table}`)
     for (const m of t.home) {
-      const at = (seats: number) => winChance({ myElo: s.profile?.elo_rating ?? null, oppElo: m.elo, myStrength: mine, oppStrength: m.strength === null ? null : m.strength * (1 - stadiumEdge(seats) / 100) })
-      // Without the rival's eleven the seats change nothing the estimate can show.
-      const chance = m.strength === null || mine === null ? 'win chance unknown (their eleven could not be read)' : `win chance about ${chanceText(at(free))} with the free stadium, ${chanceText(at(max))} with ${seatsText(max)} seats`
+      const neutral = winChance({ myElo: s.profile?.elo_rating ?? null, oppElo: m.elo, myStrength: mine, oppStrength: m.strength })
+      const at = (seats: number) => stadiumChance(neutral, seats)
+      // Without the rival's eleven there is no estimate to pay on: a rating alone can be lowered on purpose.
+      const chance = m.strength === null || mine === null ? 'win chance unknown (their eleven could not be read)' : `win chance about ${chanceText(at(free))} with the free stadium, ${chanceText(at(max))} with ${seatsText(max)} seats (of the matches not drawn)`
       const state = m.seats === null ? 'its stadium could not be read' : m.seats !== free ? `${seatsText(m.seats)} seats booked already` : !m.open || !open ? 'no booking is open for it now' : chance
       out.push(`Home match ${MATCH_ID.test(m.id) ? m.id : word(m.id, 64)} of ${T} vs ${m.opponent ? `"${txt(m.opponent, 20)}"` : 'TBD'} at ${when(m.kickoff)}, locks ${when(m.locksAt)}: ${state}`)
     }
