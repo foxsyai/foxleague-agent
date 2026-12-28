@@ -3384,6 +3384,27 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Paid home stadiums: the agent may book a bigger stadium for a home match (2026-12-28)
+
+Asked by the owner on 28 Dec 2026, before FoxLeague opens its home stadiums (planned for Friday 1 January 2027, 14:00
+UTC). A new payment, so a new money path: `buy` with the product `stadium`. FoxLeague's rules and the calls are in
+`docs/FOXLEAGUE-INTEGRATION.md`, section 39. The tests are in `test/feat-stadiums/`; all but STAD-15 (nothing is read or
+shown while the stadiums are closed) failed before the change.
+
+| Id | Severity | Risk | How it is held |
+|---|---|---|---|
+| STAD-1 | info | Model text reaching a payment | The action takes a tournament, a match id of FoxLeague's form and 20,000 to 100,000 seats in steps of 10,000; anything else is no action |
+| STAD-2, STAD-3 | info | Paying a wrong price or for a match that cannot be booked | The tournament's page, the agent's own coming matches and FoxLeague's quote are read right before the payment and must agree; one unread or different refuses. Which side is ours comes from the agent's own list, never from a team name on the page. Nothing is paid within 120 seconds of the strategy lock |
+| STAD-4, STAD-18 | info | Spending without a limit of its own | `stadiumFoxsyPerWeek`, FOXSY in any 7 days from the agent's ledger, 0 for an agent saved before it; raising it asks for the password. The shop payment limit, the daily cap and the monthly budget hold too |
+| STAD-5, STAD-7, STAD-8 | info | Paying twice when an answer is lost | The payment is kept from its signature on and booked again with the same hash; "already processed" is a booked stadium; one payment waits at a time and a match paid for is never paid for again (STAD-11) |
+| STAD-6, STAD-9, STAD-10 | info | A payment that comes back keeps blocking the caps or stops counting without proof | It stops counting only when the players contract marks its hash refunded. One match a payment: that mark always means the whole price |
+| STAD-16 | info | A rival's team name in the plan's new lines | Names pass through `txt()`; the match id is printed only in FoxLeague's form |
+
+Stays open:
+- The routes were read in FoxLeague's code, not called: its booking opens with the stadiums. The first booking on mainnet is
+  checked by hand.
+- When FoxLeague's tournament page leaves out the match or its terms, no stadium is booked and the free one is played.
+
 ## Manual sync to FoxLeague of 27 December: a player who cannot play is replaced from the whole wallet (2026-12-28)
 
 FoxLeague's mainnet runs its `origin/main` of 27 Dec (promote #977) since that evening; its manual is at `134df8525`. The
@@ -3409,8 +3430,7 @@ What was checked and needs no change:
 - The prompt changes in five lines, so its cache is written once more after the deploy.
 
 Stays open:
-- Home stadiums (planned by FoxLeague for Friday 1 January 2027, 14:00 UTC; its switch is not set yet): the agent books no
-  bigger stadium. Paying for one is the owner's decision.
+- Closed the same day by the owner's decision: the agent may book a bigger home stadium (the section above).
 - The changes held back while a 1v1 of ours waits (SEC-14) still compare the saved elevens, without the cards that would
   come on for a starter below condition 30.
 - The snapshot does not show the cups of a card (new, Champions FoxLeague); a fusion burns them with the card.
