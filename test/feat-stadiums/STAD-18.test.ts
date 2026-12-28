@@ -20,7 +20,7 @@ const LEVELS = ['steady', 'climber', 'hunter', 'predator', 'beast', 'zeus']
 const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
 
 test('STAD-18 every level has its FOXSY a week for home stadiums; raising it asks for the password', () => {
-  assert.deepEqual(LEVELS.map(l => LEVEL_SETTINGS[l]!.stadiumFoxsyPerWeek), [0, 1700, 2800, 4000, 5000, 6000])
+  assert.deepEqual(LEVELS.map(l => LEVEL_SETTINGS[l]!.stadiumFoxsyPerWeek), [0, 2000, 3000, 4000, 5000, 6000])
   assert.equal(DEFAULT_SETTINGS.stadiumFoxsyPerWeek, 0)
   assert.throws(() => validateSettingsPatch({ stadiumFoxsyPerWeek: 100_001 }), /stadiumFoxsyPerWeek/)
   assert.throws(() => validateSettingsPatch({ stadiumFoxsyPerWeek: 10.5 }), /stadiumFoxsyPerWeek/)

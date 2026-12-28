@@ -2729,8 +2729,8 @@ contract reads open for the payment's hash, then used (1) or refunded (2).
 - One match a payment. FoxLeague takes up to 40, but then a part of a payment can come back and the mark shows no amount.
 - It pays only when the page's terms, its own coming matches and the quote agree, at the latest 120 seconds before the
   strategy lock and never twice for one match.
-- `stadiumFoxsyPerWeek` holds what goes to stadiums in any 7 days (its own ledger, what came back left out): 0, 1,700,
-  2,800, 4,000, 5,000 and 6,000 FOXSY from Steady to Zeus. An agent saved before the setting reads 0.
+- `stadiumFoxsyPerWeek` holds what goes to stadiums in any 7 days (its own ledger, what came back left out): 0, 2,000,
+  3,000, 4,000, 5,000 and 6,000 FOXSY from Steady to Zeus. An agent saved before the setting reads 0.
 - A booked payment is watched until the mark says used or refunded, 31 days at most: only the mark takes it off the caps.
 - A plan sees the terms, its place in the table and its next 4 home matches of each such tournament, with the win chance in
   the free stadium and in the largest: the agent's estimate on neutral ground moved by the measured table above.
