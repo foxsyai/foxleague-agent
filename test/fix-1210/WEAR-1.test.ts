@@ -126,7 +126,9 @@ test('WEAR1-4 tournaments that could not be read are unknown, never free of wear
   }
 })
 
-test('WEAR1-5 the pick by agent number works on the accepted starts: ten agents in Champions FoxLeague get ten different starts, each accepted', () => {
+test('WEAR1-5 the pick by agent number works on the accepted starts: ten agents in Champions FoxLeague get ten different starts, each accepted', t => {
+  // One moment for all ten plans: a minute that passed between two of them moved a start by a minute (seen once, 28 Dec 2026).
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const d0 = renderDigest(agentSees(0, [champions()]))
   const line0 = shapeLine(d0, 'round_robin of 3')
   // Agent 0 takes the first accepted start; its next free ones are the second to the fourth, which agents 1 to 3 take.
