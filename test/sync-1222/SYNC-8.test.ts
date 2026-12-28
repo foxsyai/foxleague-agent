@@ -54,7 +54,7 @@ test('SYNC8-1 the agents\' manual keeps FoxLeague\'s wording of 22 Dec; every pa
   const record = JSON.parse(readFileSync(RECORD_FILE, 'utf8')) as { synced: string; pages: Record<string, string>; config: string[] }
   assert.equal(Object.keys(record.pages).length, 16, 'the same 16 pages are taken in')
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(Object.keys(shapes.routes).length, 56, 'no route the agent calls came or went')
+  assert.equal(Object.keys(shapes.routes).length, 58, 'no route the agent calls came or went, with the two stadium routes (STAD-23)')
 })
 
 // ---- SYNC8-2 ----

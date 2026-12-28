@@ -43,6 +43,8 @@
     "POST /api/shop/confirm": "5c102c122f146a1e3d10b628b836e277e1f7bc38344578da26cce84c1a89c784",
     "GET /api/shop/medicine/quote": "32028c361cc00244db2a792c906bec6968783dcb772e20606ca3b86fff478005",
     "POST /api/shop/medicine": "ad36dcc6b97eb5be1221474338eb4b9d760d2b0a9f1ebdbd6f27a17645c981af",
+    "POST /api/stadiums/quote": "49b5e610f775d52f162f6d4b1150d3e6b84df21f999ab5f51e8daf2db2337be8",
+    "POST /api/stadiums/book": "90777be3de9937d2bebb19a69f6883fffd1f771e679ae853f37fcd4ef030fbc8",
     "GET /api/sync/prepare": "32878613f430f3cd3c827f8d82e0828792514cdb5c018baca8aaa32b2f19a908",
     "POST /api/sync/confirm": "12aef741eb3b17dac29155d175caacc3f195344c728bda3f48ffba163f066123",
     "POST /api/onboarding/relay": "03d5e56853fa1bac5f53379a5c9f151cfdd3c1ddd3cd871cd2eb9d169229ee9e",

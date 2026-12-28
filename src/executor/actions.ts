@@ -3,6 +3,7 @@
 // executor looks at it (README guardrail "the model never holds keys").
 
 import { STATS, type Stat } from '../foxleague/types.ts'
+import { MATCH_ID, seatsText } from '../foxleague/stadiums.ts'
 
 export const FORMATION_SLOTS: Record<string, { DEF: number; MID: number; FWD: number }> = {
   '4-4-2': { DEF: 4, MID: 4, FWD: 2 },
@@ -21,8 +22,13 @@ export const FORMATION_SLOTS: Record<string, { DEF: number; MID: number; FWD: nu
  */
 export const FORMATIONS_COMING_SOON = new Set(['4-4-2a'])
 
-/** `medicine` (FoxLeague, with the injuries): days off one injured card's time out; paid like the others, confirmed on its own route. */
-export const SHOP_PRODUCTS = ['condition_recovery', 'xp_booster', 'training_slot', 'common_pack', 'medicine'] as const
+/**
+ * `medicine` (FoxLeague, with the injuries): days off one injured card's time out; paid like the others, confirmed on its
+ * own route. `stadium` (its home stadiums): a bigger stadium for one home match of a round robin with home and away. One
+ * match a payment: FoxLeague takes up to 40, but a match that is not played would then give back a part of the payment
+ * that the chain's mark does not show (refundedWhole in pending.ts).
+ */
+export const SHOP_PRODUCTS = ['condition_recovery', 'xp_booster', 'training_slot', 'common_pack', 'medicine', 'stadium'] as const
 export type ShopProduct = (typeof SHOP_PRODUCTS)[number]
 
 export type Action =
@@ -66,7 +72,8 @@ export type Action =
       ovr_max?: number
     }
   | { type: 'create_challenge'; tier: 'silver' | 'gold'; stake_foxsy: number; target_user_id: number | null; deadline_minutes: 30 | 60 | 120 | 240; ovr_min?: number; ovr_max?: number }
-  | { type: 'buy'; product: ShopProduct; player_nonces?: number[]; quantity?: number }
+  /** `tournament_id`, `tournament_match_id` (the match's public id) and `seats` only for the stadium of one home match. */
+  | { type: 'buy'; product: ShopProduct; player_nonces?: number[]; quantity?: number; tournament_id?: number; tournament_match_id?: string; seats?: number }
   | { type: 'claim_refund'; tournament_id: number }
   /** Three cards of one rarity into one of the next; the output takes the position of player_nonces[position_of]. */
   | { type: 'fuse'; player_nonces: number[]; position_of: 0 | 1 | 2 }
@@ -275,6 +282,14 @@ export function parseAction(raw: unknown): Action {
       if (product === 'training_slot') return { type: o.type, product, quantity: int(o, 'quantity', 1, 25) }
       // One card, 1 to 18 days: two thirds of the longest injury (27 days) is the most FoxLeague sells.
       if (product === 'medicine') return { type: o.type, product, player_nonces: nonces(o, 'player_nonces', 1, 1), quantity: int(o, 'quantity', 1, 18) }
+      if (product === 'stadium') {
+        // FoxLeague's stadiums: 20,000 to 100,000 seats in steps of 10,000 (the free one has 10,000).
+        const seats = int(o, 'seats', 20_000, 100_000)
+        if (seats % 10_000 !== 0) throw new ParseError('seats must be a multiple of 10,000')
+        const id = o.tournament_match_id
+        if (typeof id !== 'string' || !MATCH_ID.test(id)) throw new ParseError('tournament_match_id must be the id of one of your home matches, as the snapshot shows it')
+        return { type: o.type, product, tournament_id: int(o, 'tournament_id', 1, 2 ** 40), tournament_match_id: id, seats }
+      }
       return { type: o.type, product }
     }
     case 'fuse':
@@ -398,7 +413,9 @@ export function describeAction(a: Action): string {
     case 'widen_range': return `widen the OVR range of T${a.tournament_id}${a.ovr_min !== undefined ? `, minimum ${a.ovr_min ?? 'none'}` : ''}${a.ovr_max !== undefined ? `, maximum ${a.ovr_max ?? 'none'}` : ''}`
     case 'create_tournament': return `create ${a.invite_user_ids?.length ? `private (${a.invite_user_ids.length} invited) ` : ''}${a.tier} ${a.format} "${a.title}" ${a.min_teams}-${a.max_teams} teams, fee ${a.entry_fee_foxsy}, ${a.starts_at !== undefined ? `starts ${String(a.starts_at).slice(0, 16).replace('T', ' ')} UTC` : `starts in ${a.starts_in_hours} h`}${a.ovr_min !== undefined || a.ovr_max !== undefined ? `, OVR ${rangeWords(a.ovr_min, a.ovr_max)}` : ''}`
     case 'create_challenge': return `create ${a.tier} 1v1, stake ${a.stake_foxsy}${a.target_user_id ? ` vs user ${a.target_user_id}` : ' (open)'}${a.ovr_min !== undefined || a.ovr_max !== undefined ? `, OVR ${rangeWords(a.ovr_min, a.ovr_max)}` : ''}`
-    case 'buy': return `buy ${a.product}${a.quantity ? ` x${a.quantity}` : ''}${a.player_nonces ? ` for ${a.player_nonces.map(n => `#${n}`).join(',')}` : ''}`
+    case 'buy':
+      if (a.product === 'stadium') return `buy a home stadium of ${seatsText(a.seats ?? 0)} seats for match ${a.tournament_match_id} of T${a.tournament_id}`
+      return `buy ${a.product}${a.quantity ? ` x${a.quantity}` : ''}${a.player_nonces ? ` for ${a.player_nonces.map(n => `#${n}`).join(',')}` : ''}`
     case 'claim_refund': return `claim refund T${a.tournament_id}`
     case 'fuse': return `fuse ${a.player_nonces.map(n => `#${n}`).join(',')} (position of #${a.player_nonces[a.position_of]})`
     case 'bid': return `bid ${a.foxsy} FOXSY${a.max_foxsy !== undefined ? ` (up to ${a.max_foxsy})` : ''} on #${a.nonce}`

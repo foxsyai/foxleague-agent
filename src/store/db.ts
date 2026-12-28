@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { agentName } from '../names.ts'
+import { atomicToFloat } from '../util/encoding.ts'
 import { DEFAULT_SETTINGS, FOXLEAGUE_MAX_COUNTS, type AgentSettings } from './settings.ts'
 import type { MatchFormations } from '../foxleague/types.ts'
 import { CASUAL_AI_FULL_FROM, CASUAL_DAYS, LEAGUE_DAYS, leagueTable, summariseFormations, type FormationMatch, type FormationRecord, type LeagueCache, type LeagueMatch, type LeagueTable } from '../snapshot/formations.ts'
@@ -657,6 +658,20 @@ export class Store {
       usd: Number(r.usd),
       txHash: (r.tx_hash as string | null) ?? null,
     }))
+  }
+
+  /**
+   * The whole FOXSY booked under one tag since a moment, in one ledger: a payment that came back left the tag
+   * (creditSpend) and one that never left the wallet has no row. Null when an amount cannot be read (rule 4).
+   */
+  foxsySpentSince(agentIndex: number, tag: string, since: Date, dryRun: boolean): number | null {
+    const rows = this.db.prepare('SELECT foxsy_atomic FROM spend WHERE agent_idx = ? AND dry_run = ? AND action = ? AND at >= ?').all(agentIndex, dryRun ? 1 : 0, tag, since.toISOString()) as { foxsy_atomic: unknown }[]
+    let sum = 0n
+    for (const r of rows) {
+      if (typeof r.foxsy_atomic !== 'string' || !/^\d+$/.test(r.foxsy_atomic)) return null
+      sum += BigInt(r.foxsy_atomic)
+    }
+    return atomicToFloat(sum)
   }
 
   /** Renames the tag of some booked rows (a created tournament's seat, once its id is known). */

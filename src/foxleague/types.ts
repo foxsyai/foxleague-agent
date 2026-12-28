@@ -138,6 +138,11 @@ export interface FoxConfig {
    */
   metastaking_discount?: { live: boolean; live_from: string | null; foxsy_per_step?: number; bp_per_step?: number; max_bp?: number; quote_valid_seconds?: number }
   /**
+   * Home stadiums (routes/config.rs): from `new_tournaments_from` a round robin with home and away gets them for good at
+   * its create; `tournaments_live_from` is the same time and null while their booking is off too.
+   */
+  stadiums?: { tournaments_live_from: string | null; new_tournaments_from?: string | null } | null
+  /**
    * The ELO pair cap (FoxLeague #746, #751, routes/config.rs): from `live_from` the same two teams move ELO in at most
    * `per_day` meetings a game day (from `reset_hour_utc`), ranked, 1v1s and tournaments together; a later meeting that day
    * moves no ELO for either team and earns everything else.
@@ -312,9 +317,41 @@ export interface Tournament {
   developer_mode: boolean
 }
 
+/**
+ * The stadium terms of a tournament (routes/divisions_stadiums.rs): null on neutral ground. Each `step_seats` above the
+ * free ones cost `step_price_foxsy` for one match.
+ */
+export interface TournamentStadiums {
+  booking_open: boolean
+  step_price_foxsy: number
+  free_seats: number
+  max_seats: number
+  step_seats: number
+}
+
+/** A match on the tournament's page: `stadium_seats` null on neutral ground, `stadium_booking_open` as FoxLeague judges it for its home team now. */
+export interface TournamentMatchRow {
+  id: string
+  home_team_name?: string | null
+  away_team_name?: string | null
+  scheduled_at?: string | null
+  stadium_seats?: number | null
+  stadium_booking_open?: boolean
+}
+
+/** POST /api/stadiums/quote and /book: the price of each named home match and the total. */
+export interface StadiumQuote {
+  bookings: { tournament_match_id: string; seats: number; price_foxsy: number }[]
+  total_foxsy: number
+}
+
 export interface TournamentDetail {
   tournament: Tournament
-  participants: { user_id: number; team_name?: string; wallet_address?: string }[]
+  participants: { id?: number; user_id: number; team_name?: string; wallet_address?: string; elo_rating?: number }[]
+  /** The table of a format that has one, from revealed matches only, the first team first. */
+  standings?: { participant_id: number; played: number; points: number }[] | null
+  matches?: TournamentMatchRow[]
+  stadiums?: TournamentStadiums | null
   user_is_participant?: boolean
   /** Only filled for the caller's own session: true when that team is invited to this private tournament. */
   user_can_join_private?: boolean | null

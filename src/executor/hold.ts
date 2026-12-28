@@ -11,7 +11,7 @@ export const HOLD_PAGES = {
   'mechanics/shop': ['buy'],
   'mechanics/marketplace': ['bid', 'list_card'],
   'mechanics/one-v-one': ['create_challenge', 'join_tournament (a 1v1)'],
-  'mechanics/tournaments': ['create_tournament', 'join_tournament (a tournament)'],
+  'mechanics/tournaments': ['create_tournament', 'join_tournament (a tournament)', 'buy (a bigger home stadium)'],
   'mechanics/fusion': ['fuse', 'fusion_cooldown_waiver', 'fusion_match_waiver'],
 } as const satisfies Record<string, readonly string[]>
 
@@ -24,7 +24,8 @@ export type HoldPage = keyof typeof HOLD_PAGES
 export function pagesOf(a: Action, oneVOne?: boolean): HoldPage[] {
   switch (a.type) {
     case 'buy':
-      return ['mechanics/shop']
+      // A home stadium's rules are on the Tournaments page; the Shop page only says it gives no discount.
+      return a.product === 'stadium' ? ['mechanics/tournaments'] : ['mechanics/shop']
     case 'bid':
     case 'list_card':
       return ['mechanics/marketplace']

@@ -57,6 +57,11 @@ export interface AgentSettings {
    */
   medicineDaysPerWeek: number
   /**
+   * FOXSY for bigger home stadiums in any 7 days, counted from the agent's own payments (what came back left out). 0
+   * books none. An agent saved before it existed reads 0, as for the medicine: a value above 0 is the owner's to set.
+   */
+  stadiumFoxsyPerWeek: number
+  /**
    * The AI this agent plays with (the owner, 2026-11-13): its own model id and its own effort, each empty for "the
    * same as all agents" (the Strategist box), which is the default and what an agent saved before them reads. The
    * strategist reads them through agentChoice (src/strategist/strategist.ts): a value it does not know is never used.
@@ -80,6 +85,9 @@ export const DEFAULT_AI = { model: 'claude-haiku-5-5', effort: 'high' } as const
 
 /** The most medicine days a week a setting takes (three of the longest injuries' 18 days and some). */
 export const MAX_MEDICINE_DAYS_PER_WEEK = 60
+
+/** The most FOXSY a week for home stadiums a setting takes. */
+export const MAX_STADIUM_FOXSY_PER_WEEK = 100_000
 
 /**
  * The counts an agent saved before they existed (2026-11-06) reads: FoxLeague's own maximum, so nothing changes for an
@@ -122,7 +130,7 @@ export const MIN_TICK_MINUTES = 10
 export const MAX_TICK_MINUTES = 240
 
 /** What a strategy level sets when the owner picks it (the manual's Strategy levels page lists them). */
-export type LevelSettings = Pick<AgentSettings, 'dailyCapUsd' | 'monthlyBudgetUsd' | 'topUpWarningUsd' | 'maxEntryFeeFoxsy' | 'maxShopPaymentFoxsy' | 'maxSwapFoxsy' | 'maxBidFoxsy' | 'entryFeesSilver' | 'entryFeesGold' | 'tickMinutes' | 'paidTrainingPerDay' | 'boostersPerWeek' | 'packsPerWeek' | 'medicineDaysPerWeek'>
+export type LevelSettings = Pick<AgentSettings, 'dailyCapUsd' | 'monthlyBudgetUsd' | 'topUpWarningUsd' | 'maxEntryFeeFoxsy' | 'maxShopPaymentFoxsy' | 'maxSwapFoxsy' | 'maxBidFoxsy' | 'entryFeesSilver' | 'entryFeesGold' | 'tickMinutes' | 'paidTrainingPerDay' | 'boostersPerWeek' | 'packsPerWeek' | 'medicineDaysPerWeek' | 'stadiumFoxsyPerWeek'>
 
 /**
  * Default limits per level, from what the owner's agents spent per game day at each level in October 2026 (FOXSY
@@ -134,17 +142,20 @@ export type LevelSettings = Pick<AgentSettings, 'dailyCapUsd' | 'monthlyBudgetUs
  * hunter, an Epic's at predator and beast, a Legendary's at Zeus), and the counts grow with the level: paid training
  * sessions a day, XP boosters and Common packs a week, and the days of injury medicine a week (none at steady, then
  * 2, 4 and 6, the whole of a light and of a medium injury, 12 at beast and 18 at Zeus, the whole of a serious one).
+ * Bigger home stadiums have a FOXSY limit a week: none at steady, then 500, 1,000, 2,000 and 4,000, 6,000 at Zeus. The
+ * largest stadium costs 9 percent of the entry fee for one match, so in a round robin of 8 teams with home and away the
+ * 7 home matches cost at most 63 percent of the entry: 630 FOXSY for a 1,000 entry, 3,150 for a 5,000 one.
  * The largest single shop payment opens the booster (1,000) at
  * climber, a pack (2,500) at hunter, a Rare's match waivers (3,000) at predator and an Epic's (9,000) at beast; each
  * level's busy day (entries, tickets, syncs, recovery, its slots, booster and pack) fits its daily cap.
  */
 export const LEVEL_SETTINGS: Record<string, LevelSettings> = {
-  steady: { dailyCapUsd: 5, monthlyBudgetUsd: 150, topUpWarningUsd: 10, maxEntryFeeFoxsy: 1500, maxShopPaymentFoxsy: 500, maxSwapFoxsy: 10_000, maxBidFoxsy: 500, entryFeesSilver: [1000, 1500], entryFeesGold: [], tickMinutes: 120, paidTrainingPerDay: 2, boostersPerWeek: 0, packsPerWeek: 0, medicineDaysPerWeek: 0 },
-  climber: { dailyCapUsd: 15, monthlyBudgetUsd: 250, topUpWarningUsd: 30, maxEntryFeeFoxsy: 5000, maxShopPaymentFoxsy: 2000, maxSwapFoxsy: 10_000, maxBidFoxsy: 1650, entryFeesSilver: [1000, 1500, 2000, 2500], entryFeesGold: [5000], tickMinutes: 120, paidTrainingPerDay: 4, boostersPerWeek: 1, packsPerWeek: 0, medicineDaysPerWeek: 2 },
-  hunter: { dailyCapUsd: 25, monthlyBudgetUsd: 400, topUpWarningUsd: 50, maxEntryFeeFoxsy: 7500, maxShopPaymentFoxsy: 2500, maxSwapFoxsy: 10_000, maxBidFoxsy: 5200, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500], entryFeesGold: [5000, 7500], tickMinutes: 90, paidTrainingPerDay: 6, boostersPerWeek: 2, packsPerWeek: 1, medicineDaysPerWeek: 4 },
-  predator: { dailyCapUsd: 50, monthlyBudgetUsd: 750, topUpWarningUsd: 100, maxEntryFeeFoxsy: 10_000, maxShopPaymentFoxsy: 3000, maxSwapFoxsy: 20_000, maxBidFoxsy: 16_400, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500], entryFeesGold: [5000, 7500, 10_000], tickMinutes: 90, paidTrainingPerDay: 8, boostersPerWeek: 3, packsPerWeek: 2, medicineDaysPerWeek: 6 },
-  beast: { dailyCapUsd: 100, monthlyBudgetUsd: 2_000, topUpWarningUsd: 200, maxEntryFeeFoxsy: 20_000, maxShopPaymentFoxsy: 9000, maxSwapFoxsy: 40_000, maxBidFoxsy: 16_400, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 4999], entryFeesGold: [5000, 7500, 10_000, 15_000, 20_000], tickMinutes: 75, paidTrainingPerDay: 10, boostersPerWeek: 7, packsPerWeek: 2, medicineDaysPerWeek: 12 },
-  zeus: { dailyCapUsd: 150, monthlyBudgetUsd: 3_000, topUpWarningUsd: 300, maxEntryFeeFoxsy: 25_000, maxShopPaymentFoxsy: 9000, maxSwapFoxsy: 50_000, maxBidFoxsy: 51_700, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 4999], entryFeesGold: [5000, 7500, 10_000, 15_000, 20_000, 25_000], tickMinutes: 60, paidTrainingPerDay: 10, boostersPerWeek: 7, packsPerWeek: 2, medicineDaysPerWeek: 18 },
+  steady: { dailyCapUsd: 5, monthlyBudgetUsd: 150, topUpWarningUsd: 10, maxEntryFeeFoxsy: 1500, maxShopPaymentFoxsy: 500, maxSwapFoxsy: 10_000, maxBidFoxsy: 500, entryFeesSilver: [1000, 1500], entryFeesGold: [], tickMinutes: 120, paidTrainingPerDay: 2, boostersPerWeek: 0, packsPerWeek: 0, medicineDaysPerWeek: 0, stadiumFoxsyPerWeek: 0 },
+  climber: { dailyCapUsd: 15, monthlyBudgetUsd: 250, topUpWarningUsd: 30, maxEntryFeeFoxsy: 5000, maxShopPaymentFoxsy: 2000, maxSwapFoxsy: 10_000, maxBidFoxsy: 1650, entryFeesSilver: [1000, 1500, 2000, 2500], entryFeesGold: [5000], tickMinutes: 120, paidTrainingPerDay: 4, boostersPerWeek: 1, packsPerWeek: 0, medicineDaysPerWeek: 2, stadiumFoxsyPerWeek: 500 },
+  hunter: { dailyCapUsd: 25, monthlyBudgetUsd: 400, topUpWarningUsd: 50, maxEntryFeeFoxsy: 7500, maxShopPaymentFoxsy: 2500, maxSwapFoxsy: 10_000, maxBidFoxsy: 5200, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500], entryFeesGold: [5000, 7500], tickMinutes: 90, paidTrainingPerDay: 6, boostersPerWeek: 2, packsPerWeek: 1, medicineDaysPerWeek: 4, stadiumFoxsyPerWeek: 1000 },
+  predator: { dailyCapUsd: 50, monthlyBudgetUsd: 750, topUpWarningUsd: 100, maxEntryFeeFoxsy: 10_000, maxShopPaymentFoxsy: 3000, maxSwapFoxsy: 20_000, maxBidFoxsy: 16_400, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500], entryFeesGold: [5000, 7500, 10_000], tickMinutes: 90, paidTrainingPerDay: 8, boostersPerWeek: 3, packsPerWeek: 2, medicineDaysPerWeek: 6, stadiumFoxsyPerWeek: 2000 },
+  beast: { dailyCapUsd: 100, monthlyBudgetUsd: 2_000, topUpWarningUsd: 200, maxEntryFeeFoxsy: 20_000, maxShopPaymentFoxsy: 9000, maxSwapFoxsy: 40_000, maxBidFoxsy: 16_400, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 4999], entryFeesGold: [5000, 7500, 10_000, 15_000, 20_000], tickMinutes: 75, paidTrainingPerDay: 10, boostersPerWeek: 7, packsPerWeek: 2, medicineDaysPerWeek: 12, stadiumFoxsyPerWeek: 4000 },
+  zeus: { dailyCapUsd: 150, monthlyBudgetUsd: 3_000, topUpWarningUsd: 300, maxEntryFeeFoxsy: 25_000, maxShopPaymentFoxsy: 9000, maxSwapFoxsy: 50_000, maxBidFoxsy: 51_700, entryFeesSilver: [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 4999], entryFeesGold: [5000, 7500, 10_000, 15_000, 20_000, 25_000], tickMinutes: 60, paidTrainingPerDay: 10, boostersPerWeek: 7, packsPerWeek: 2, medicineDaysPerWeek: 18, stadiumFoxsyPerWeek: 6000 },
 }
 
 /**
@@ -244,6 +255,7 @@ export function validateSettingsPatch(raw: Record<string, unknown>): Partial<Age
   num('boostersPerWeek', 0, FOXLEAGUE_MAX_COUNTS.boostersPerWeek, true)
   num('packsPerWeek', 0, FOXLEAGUE_MAX_COUNTS.packsPerWeek, true)
   num('medicineDaysPerWeek', 0, MAX_MEDICINE_DAYS_PER_WEEK, true)
+  num('stadiumFoxsyPerWeek', 0, MAX_STADIUM_FOXSY_PER_WEEK, true)
   // Empty is "the same as all agents". The shape of a model id only: whether the list has it is the web route's check.
   if ('aiModel' in raw) {
     const v = raw.aiModel

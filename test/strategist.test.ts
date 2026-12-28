@@ -412,7 +412,7 @@ test('each level brings its own default limits, rising with the level; every age
   const levels = Object.values(LEVEL_SETTINGS)
   for (const l of levels) assert.deepEqual(validateSettingsPatch({ ...l }), l, 'every level passes the settings check')
   for (let i = 1; i < levels.length; i++) {
-    for (const k of ['dailyCapUsd', 'monthlyBudgetUsd', 'topUpWarningUsd', 'maxEntryFeeFoxsy', 'maxShopPaymentFoxsy', 'maxSwapFoxsy', 'maxBidFoxsy', 'paidTrainingPerDay', 'boostersPerWeek', 'packsPerWeek'] as const) assert.ok(levels[i]![k] >= levels[i - 1]![k], `${k} never falls with the level`)
+    for (const k of ['dailyCapUsd', 'monthlyBudgetUsd', 'topUpWarningUsd', 'maxEntryFeeFoxsy', 'maxShopPaymentFoxsy', 'maxSwapFoxsy', 'maxBidFoxsy', 'paidTrainingPerDay', 'boostersPerWeek', 'packsPerWeek', 'medicineDaysPerWeek', 'stadiumFoxsyPerWeek'] as const) assert.ok(levels[i]![k] >= levels[i - 1]![k], `${k} never falls with the level`)
     assert.ok(levels[i - 1]!.entryFeesSilver.every(f => levels[i]!.entryFeesSilver.includes(f)), 'Silver amounts only add up')
   }
   assert.deepEqual(LEVEL_SETTINGS.steady!.entryFeesSilver, [1000, 1500])

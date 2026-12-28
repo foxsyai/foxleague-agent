@@ -52,7 +52,7 @@ test('SYNC11-1 the agents\' manual, the settings keys and the route record are F
   assert.match(readFileSync(RECORD_FILE, 'utf8'), /"stadiums\.tournaments_live_from"/)
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
   assert.equal(shapes.synced, '134df8525 2026-12-27')
-  assert.equal(Object.keys(shapes.routes).length, 56, 'no route the agent calls came or went')
+  assert.equal(Object.keys(shapes.routes).length, 58, 'no route the agent calls came or went, with the two stadium routes (STAD-23)')
 })
 
 test('WALLET-1 a fit card outside the 18 takes a tired starter\'s shirt: the 1v1 is joined and created', () => {
@@ -142,10 +142,9 @@ test('WALLET-4 the shirt goes to the card FoxLeague would pick: line, then its s
   assert.deepEqual([goal([card(31, 'FWD', 'reserve', flat(25))]).eleven[0], goal([]).fit], [31, 11])
 })
 
-test('WALLET-5 the plan is told the same: the whole wallet, medicine by the day, no booking of a stadium', () => {
+test('WALLET-5 the plan is told the same: the whole wallet, medicine by the day', () => {
   const prompt = SYSTEM_PROMPT.replace(/\s+/g, ' ')
   assert.doesNotMatch(prompt, /bench plays one short|by a fit bench card|11 available of your 18|11 fit of the 18|shortens an injury by whole days/)
   assert.match(prompt, /from your whole wallet/)
   assert.match(prompt, /a last part of a day counts as a whole day/)
-  assert.match(prompt, /no action books a bigger stadium/)
 })

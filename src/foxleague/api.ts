@@ -33,6 +33,7 @@ import type {
   FloorPrice,
   MarketListing,
   MedicineQuote,
+  StadiumQuote,
   MatchFormations,
   MatchHistoryRow,
 } from './types.ts'
@@ -641,6 +642,19 @@ export class FoxLeague {
    */
   buyMedicine(w: AgentWallet, body: { player_nonce: number; days: number; tx_hash: string }): Promise<{ player_nonce: number; cost_foxsy: number; days_paid: number; injured_until: string }> {
     return this.call('/shop/medicine', { method: 'POST', wallet: w, body: { wallet_address: w.address, ...body }, timeoutMs: 60_000 })
+  }
+
+  /** What a bigger stadium costs for each named home match of the wallet's team; its refusal names why one cannot be booked. */
+  stadiumQuote(w: AgentWallet, bookings: { tournament_match_id: string; seats: number }[]): Promise<StadiumQuote> {
+    return this.call<StadiumQuote>('/stadiums/quote', { method: 'POST', wallet: w, body: { bookings } })
+  }
+
+  /**
+   * Books the stadiums a settled shopPay of exactly the quote's total paid for (FoxLeague prices them again; a match
+   * locked meanwhile or any other amount comes back whole). tx_pending: send the same hash again, never pay twice.
+   */
+  bookStadium(w: AgentWallet, body: { tx_hash: string; bookings: { tournament_match_id: string; seats: number }[] }): Promise<StadiumQuote> {
+    return this.call<StadiumQuote>('/stadiums/book', { method: 'POST', wallet: w, body, timeoutMs: 60_000 })
   }
 
   /** The sync of every dirty card, or of one card (`nonce`), as FoxLeague's player profile offers it. */

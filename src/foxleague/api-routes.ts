@@ -60,6 +60,8 @@ export const API_ROUTES = [
   'POST /api/shop/confirm',
   'GET /api/shop/medicine/quote',
   'POST /api/shop/medicine',
+  'POST /api/stadiums/quote',
+  'POST /api/stadiums/book',
   'GET /api/sync/prepare',
   'POST /api/sync/confirm',
   'POST /api/onboarding/relay',

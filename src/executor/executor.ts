@@ -23,7 +23,7 @@ import { agentName } from '../names.ts'
 import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
-import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, REFUND_CLOSED, SHOP_FINAL, confirmShop, refundedWhole, settleShopAnswer } from './pending.ts'
+import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, REFUND_CLOSED, SHOP_FINAL, confirmShop, refundedWhole, settleBought, settleShopAnswer } from './pending.ts'
 import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, elevenFor1v1, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
@@ -482,9 +482,12 @@ export class Executor {
   private async context(agent: AgentRow, wallet: AgentWallet, snap: AgentSnapshot, a: Action, now: Date, dry: boolean): Promise<RulesContext> {
     const { store, fox } = this.d
     let tournament: TournamentDetail | null | undefined
-    if (a.type === 'join_tournament' || a.type === 'leave_tournament' || a.type === 'claim_refund' || a.type === 'widen_range') {
+    // A home stadium: the tournament's terms and its match, as FoxLeague shows them right before the payment.
+    const stadium = a.type === 'buy' && a.product === 'stadium' && a.tournament_id !== undefined && a.tournament_match_id !== undefined && a.seats !== undefined ? { tournamentId: a.tournament_id, matchId: a.tournament_match_id, seats: a.seats } : null
+    const readId = a.type === 'join_tournament' || a.type === 'leave_tournament' || a.type === 'claim_refund' || a.type === 'widen_range' ? a.tournament_id : stadium?.tournamentId
+    if (readId !== undefined) {
       try {
-        tournament = await fox.tournament(a.tournament_id, wallet)
+        tournament = await fox.tournament(readId, wallet)
       } catch (err) {
         // FoxLeague's refusal of the read leaves the tournament unknown to the rules; a read never sent (its sign-in
         // failed) ends the action with its own words, never as "not found" (R135C-1).
@@ -503,7 +506,7 @@ export class Executor {
     const since = (ms: number) => new Date(now.getTime() - ms)
     const detailOf = (r: { detail: string | null }) => {
       try {
-        return JSON.parse(r.detail ?? '{}') as { opponentUserId?: number; sent?: boolean; untouched?: boolean; action?: { nonce?: number; target_user_id?: number | null; product?: string; quantity?: number; deadline_minutes?: number } }
+        return JSON.parse(r.detail ?? '{}') as { opponentUserId?: number; sent?: boolean; untouched?: boolean; action?: { nonce?: number; target_user_id?: number | null; product?: string; quantity?: number; deadline_minutes?: number; tournament_match_id?: string } }
       } catch {
         return {}
       }
@@ -623,6 +626,16 @@ export class Executor {
         .filter(r => !(r.txHash && refunded.has(r.txHash)) && (counted(r.status) || r.status === 'sent' || (r.status === 'error' && detailOf(r).sent === true)) && detailOf(r).action?.product === 'medicine')
         .map(r => detailOf(r).action?.quantity)
       market.medicineDaysThisWeek = days.every(d => typeof d === 'number' && Number.isFinite(d)) ? (days as number[]).reduce((sum, d) => sum + d, 0) : undefined
+    }
+    if (stadium) {
+      // One payment a match, on the same safe side: a booking cannot be changed while FoxLeague's page can still show the
+      // free stadium for a moment. One that came back (the ledger's refund) bought nothing.
+      const refunded = store.refundedHashes(agent.index, 'shop:stadium')
+      market.stadiumPaid = store
+        .activityOf(agent.index, ['buy'], since(31 * 86_400_000))
+        .some(r => !(r.txHash && refunded.has(r.txHash)) && (counted(r.status) || r.status === 'sent' || (r.status === 'error' && detailOf(r).sent === true)) && detailOf(r).action?.product === 'stadium' && detailOf(r).action?.tournament_match_id === stadium.matchId)
+      market.stadiumFoxsyThisWeek = store.foxsySpentSince(agent.index, 'shop:stadium', since(7 * 86_400_000), dry) ?? undefined
+      market.stadiumQuote = await soft(() => fox.stadiumQuote(wallet, [{ tournament_match_id: stadium.matchId, seats: stadium.seats }]))
     }
     if (a.type === 'fuse') {
       // FoxLeague's fusion switch decides what is asked: from it the fusion is prepared by FoxLeague (its can-fuse refuses
@@ -1396,7 +1409,7 @@ export class Executor {
       case 'buy': {
         // Pending from the signature on, as the ranked ticket and the organizer payment (R41-3; audit 2026-11-04,
         // MONEY-1): a broadcast that may have gone out is confirmed later with its hash, never paid again.
-        const order = { product: a.product, ...(a.player_nonces ? { player_nonces: a.player_nonces } : {}), ...(a.quantity ? { quantity: a.quantity } : {}) }
+        const order = { product: a.product, ...(a.player_nonces ? { player_nonces: a.player_nonces } : {}), ...(a.quantity ? { quantity: a.quantity } : {}), ...(a.product === 'stadium' ? { tournament_id: a.tournament_id, tournament_match_id: a.tournament_match_id, seats: a.seats } : {}) }
         const hash = await this.send(wallet, built.txs[0]!, booking, { kind: 'shop', payload: order })
         const body = { tx_hash: hash, ...order }
         const outcome = await this.outcome(hash)
@@ -1407,7 +1420,7 @@ export class Executor {
         if (outcome.kind === 'unconfirmed') return finish('unconfirmed', `${desc}: paid, outcome not read yet (${outcome.reason}); the confirm is retried`, usd, hash)
         try {
           const message = await confirmShop(fox, wallet, body)
-          store.resolvePending(hash, 'done')
+          settleBought(store, hash, order)
           applyEffect(a, v, snap, built)
           return finish('confirmed', `${desc}: ${message}; ${costText}`, usd, hash)
         } catch (err) {
@@ -1781,7 +1794,7 @@ function apiCallsFor(a: Action, facts: Verdict['facts']): string | null {
     case 'widen_range': return `POST /api/tournaments/${a.tournament_id}/ovr-range`
     case 'create_tournament':
     case 'create_challenge': return 'POST /api/tournaments/create, joinTournament, POST /join'
-    case 'buy': return a.product === 'medicine' ? 'POST /api/shop/medicine' : `POST /api/shop/confirm {product: ${a.product}}`
+    case 'buy': return a.product === 'medicine' ? 'POST /api/shop/medicine' : a.product === 'stadium' ? 'POST /api/stadiums/book' : `POST /api/shop/confirm {product: ${a.product}}`
     default: return null
   }
 }

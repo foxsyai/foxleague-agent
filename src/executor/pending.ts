@@ -13,10 +13,11 @@ import type { Store } from '../store/db.ts'
 import { agentName } from '../names.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
 import { cut } from '../util/text.ts'
+import { seatsText } from '../foxleague/stadiums.ts'
 
 export interface PendingDeps {
   store: Store
-  fox: Pick<FoxLeague, 'shopConfirm' | 'joinTournament'> & Partial<Pick<FoxLeague, 'buyRankedTicket' | 'buyMedicine'>>
+  fox: Pick<FoxLeague, 'shopConfirm' | 'joinTournament'> & Partial<Pick<FoxLeague, 'buyRankedTicket' | 'buyMedicine' | 'bookStadium'>>
   /** Where a refund FoxLeague speaks of is proven (SEC-16). Without it no refund is: the payment keeps counting. */
   chain?: Pick<Chain, 'query'>
   /** Routine news (a payment confirmed after all). */
@@ -34,6 +35,11 @@ export const ABANDON_AFTER_MIN = 60
 
 /** A final answer for a shop payment's hash: used, refunded or held by FoxLeague's support team. */
 export const SHOP_FINAL = /already processed|refunded|cannot be used/i
+/**
+ * FoxLeague's final refusal of a stadium booking (routes/divisions_stadiums.rs PAYMENT_COMES_BACK, at the end of each):
+ * nothing was booked and its unconfirmed-payment net returns the price. Its other answers are SHOP_FINAL's or tx_pending.
+ */
+const STADIUM_REFUSED = /If you paid for it, the payment comes back to your wallet automatically\.$/i
 /** Of those, the one for a payment that bought its product. Every other one means the whole payment comes back. */
 const SHOP_USED = /already processed/i
 
@@ -74,13 +80,32 @@ const JOIN_FINAL = /^(?:You are already in this tournament|You already have an a
 const JOIN_DEADLINE_PASSED = /^Registration deadline has passed/i
 
 /** A shop purchase as the executor keeps it with its payment (the pending row's payload). */
-export interface ShopOrder { product: string; player_nonces?: number[]; quantity?: number }
+export interface ShopOrder { product: string; player_nonces?: number[]; quantity?: number; tournament_id?: number; tournament_match_id?: string; seats?: number }
+
+const isStadium = (payload: unknown): boolean => (payload as Partial<ShopOrder> | null)?.product === 'stadium'
+
+/**
+ * A shop payment that bought its product is done, but a booked stadium's price still comes back, whole, when its match is
+ * not played: the players contract's mark says which (open until the match is played, then used or refunded), so it is
+ * asked about like a payment on its way back (refunds.ts).
+ */
+export function settleBought(store: Store, hash: string, payload: unknown): void {
+  store.resolvePending(hash, isStadium(payload) ? 'refund_due' : 'done')
+}
 
 /**
  * Confirms a settled shop payment with FoxLeague and answers its words. Medicine has a route of its own
- * (POST /api/shop/medicine; /shop/confirm refuses the product): one card, `quantity` days.
+ * (POST /api/shop/medicine; /shop/confirm refuses the product): one card, `quantity` days. So does a home stadium
+ * (POST /api/stadiums/book): one match, its seats.
  */
 export async function confirmShop(fox: PendingDeps['fox'], wallet: AgentWallet, order: ShopOrder & { tx_hash: string }): Promise<string> {
+  if (order.product === 'stadium') {
+    if (!fox.bookStadium) throw new Error('no stadium booking in this client')
+    if (typeof order.tournament_match_id !== 'string' || typeof order.seats !== 'number') throw new Error('a stadium payment without its match or its seats')
+    const r = await fox.bookStadium(wallet, { tx_hash: order.tx_hash, bookings: [{ tournament_match_id: order.tournament_match_id, seats: order.seats }] })
+    // Numbers only, as below: no raw server text in the activity log.
+    return `a home stadium of ${seatsText(order.seats)} seats booked${typeof r?.total_foxsy === 'number' && Number.isFinite(r.total_foxsy) ? ` for ${r.total_foxsy} FOXSY` : ''}; the price comes back if the match is not played`
+  }
   if (order.product !== 'medicine') return (await fox.shopConfirm(wallet, order)).message
   if (!fox.buyMedicine) throw new Error('no medicine confirm in this client')
   const nonce = order.player_nonces?.[0]
@@ -107,7 +132,8 @@ export function creditShopPayment(store: Store, agentIndex: number, hash: string
  * recovery FoxLeague did not apply and an organizer's deposit given back without the private fee come back under it too
  * (docs/FOXLEAGUE-INTEGRATION.md 12.1), so such a payment keeps counting whatever the mark (review of PR #134, R134A-1 and
  * R134A-1b). An organizer payment is whole only when FoxLeague's quote at the payment owed no private fee (`private_fee`
- * 0 in its row); a row without it is not. `kind` and `payload` as the pending row keeps them.
+ * 0 in its row); a row without it is not. A stadium payment is for one match, so it comes back whole or not at all. `kind`
+ * and `payload` as the pending row keeps them.
  */
 export function refundedWhole(kind: string, payload: unknown): boolean {
   if (kind === 'ranked_ticket') return true
@@ -199,7 +225,7 @@ export async function retryPendingPayments(d: PendingDeps, agentIndex: number, w
       } else if (p.kind === 'shop') {
         // The row's hash is the payment's; rows kept before 2026-11-04 carry it in the payload too.
         const message = await confirmShop(d.fox, wallet, { ...(p.payload as ShopOrder), tx_hash: p.hash })
-        d.store.resolvePending(p.hash, 'done')
+        settleBought(d.store, p.hash, p.payload)
         d.notify(`${agentName(agentIndex)}: pending shop payment confirmed: ${message}`)
       } else {
         const { tournamentId } = p.payload as { tournamentId: number }
@@ -224,7 +250,12 @@ export async function retryPendingPayments(d: PendingDeps, agentIndex: number, w
       // No answer at all (a transport error, a TypeError) is not final either, nor a confirm never sent: its sign-in
       // failed (NotSent) and the words that come with it say nothing about the payment (R135C-1).
       const final = err instanceof ApiRefusal && !err.isTxPending && !(err instanceof NotSent)
-      if (final && (p.kind === 'shop' || p.kind === 'ranked_ticket') && SHOP_FINAL.test(last)) {
+      if (final && p.kind === 'shop' && isStadium(p.payload) && SHOP_USED.test(last)) {
+        // The booking went in and its answer was lost: the stadium is booked.
+        settleBought(d.store, p.hash, p.payload)
+        continue
+      }
+      if (final && (p.kind === 'shop' || p.kind === 'ranked_ticket') && (SHOP_FINAL.test(last) || (isStadium(p.payload) && STADIUM_REFUSED.test(last)))) {
         // A refund the chain shows stops counting against the caps. The gas, booked in its own row, stays.
         const settled = await settleShopAnswer(d.store, d.chain, agentIndex, p.hash, last, refundedWhole(p.kind, p.payload))
         if (settled === 'credited') d.notify(`${agentName(agentIndex)}: shop payment ${p.hash} was refunded by FoxLeague; it no longer counts against the budget`)
