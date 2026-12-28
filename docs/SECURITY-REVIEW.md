@@ -3399,7 +3399,7 @@ shown while the stadiums are closed) failed before the change.
 | STAD-5, STAD-7, STAD-8 | info | Paying twice when an answer is lost | The payment is kept from its signature on and booked again with the same hash; "already processed" is a booked stadium; one payment waits at a time and a match paid for is never paid for again (STAD-11) |
 | STAD-6, STAD-9, STAD-10 | info | A payment that comes back keeps blocking the caps or stops counting without proof | It stops counting only when the players contract marks its hash refunded. One match a payment: that mark always means the whole price |
 | STAD-16 | info | A rival's team name in the plan's new lines | Names pass through `txt()`; the match id is printed only in FoxLeague's form |
-| R163A-1 | low | Review of PR #163: only STAD-11 covered the refusal of a second payment for a match, for a confirmed first one | No rule changed: tests for a first payment given up on, sent, unconfirmed or ended in an error after it was sent, and for a match paid for again once the first price came back. Each fails when its part of the check is taken out |
+| R163A-1 | low | Review of PR #163: only STAD-11 covered the refusal of a second payment for a match, for a confirmed first one | No rule changed. Tests for a first payment given up on, sent, unconfirmed or ended in an error after it was sent. One more for a match paid for again once the first price came back. Each fails when its part of the check is taken out |
 
 Stays open:
 - The routes were read in FoxLeague's code, not called: its booking opens with the stadiums. The first booking on mainnet is
