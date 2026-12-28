@@ -348,6 +348,16 @@ function rangeClosed(s: AgentSnapshot, t: { ovr_min?: number | null; ovr_max?: n
 }
 
 /**
+ * A tournament or an open 1v1 with every seat taken, as the join rule refuses it (FULL-1): its count alone ("4/4") did
+ * not keep a plan from joining it. Not one this team sits in. An unread count marks nothing: the executor reads the
+ * seats again right before a join.
+ */
+function fullClosed(t: Tournament, seatedIn: ReadonlySet<number>): string {
+  if (typeof t.participant_count !== 'number' || typeof t.max_teams !== 'number' || seatedIn.has(t.id)) return ''
+  return t.participant_count >= t.max_teams ? ', closed to you: full, no seat left' : ''
+}
+
+/**
  * A League + Knockout's prize from FoxLeague, in whole FOXSY per team. Tiered (FoxLeague's `prize_tiered`, its
  * TIERED_WEIGHTS): the top 24 by the round reached, 4 / 2 / 1 shares of 56, each floored as the contract pays it.
  * Otherwise the 8 quarter-finalists share it equally.
@@ -642,7 +652,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   // The join rule's schedule test (BEH-3): its own team only; an unread calendar is said once, not under every line.
   let calendarBlind = false
   for (const t of listed) {
-    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${known(t.participant_count, '?')}/${known(t.max_teams)} (min ${known(t.min_teams)}) fee ${known(t.entry_fee_foxsy)} deadline ${when(t.deadline)} starts ${when(t.starts_at)}${scheduleText(t, s.config?.tournament_defaults?.groups_knockout_group_size ?? 4)}${t.is_private ? (t.invited ? ', private, you are invited' : ', private') : ''}${otherSplit(s, t.prize_split) ? `, ${otherSplit(s, t.prize_split)}` : ''}${ovrRange(t)}${rangeClosed(s, t)}`)
+    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${known(t.participant_count, '?')}/${known(t.max_teams)} (min ${known(t.min_teams)}) fee ${known(t.entry_fee_foxsy)} deadline ${when(t.deadline)} starts ${when(t.starts_at)}${scheduleText(t, s.config?.tournament_defaults?.groups_knockout_group_size ?? 4)}${t.is_private ? (t.invited ? ', private, you are invited' : ', private') : ''}${otherSplit(s, t.prize_split) ? `, ${otherSplit(s, t.prize_split)}` : ''}${ovrRange(t)}${fullClosed(t, seatedIn)}${rangeClosed(s, t)}`)
     // What the join rule's schedule test answers now, so the plan does not propose a seat it will refuse (BEH-3).
     const worn = s.team && s.auth && !s.watchOnly ? scheduleRefusal(s, t, new Date(s.takenAt)) : null
     if (worn && /could not be read/.test(worn)) calendarBlind = true
@@ -673,7 +683,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   if (m.scouted?.length || s.leaderboardNeighbours.some(u => typeof u.strength === 'number')) out.push(s.players.length && Number.isFinite(lineupStrength(s)) ? `Your lineup strength today (synced stats x condition): ${Math.round(lineupStrength(s))}; a targeted or joined 1v1 is refused when the rival's lineup (the stronger of its synced and live stats, at full condition) is more than 10 percent above it (an open challenge is held to its OVR range instead).` : 'Your lineup strength today: unknown (your roster or a starter\'s stats could not be read); a 1v1 and a tournament entry are refused until it is known.')
   out.push(`Open 1v1 challenges: ${m.openChallenges.length ? '' : 'none'}`)
   for (const t of m.openChallenges.slice(0, 20)) {
-    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} stake ${known(t.entry_fee_foxsy)} creator user ${known(t.creator_user_id)}${t.target_user_id ? ` targets user ${known(t.target_user_id)}` : t.targeted ? ' targets another team' : ' open'} deadline ${when(t.deadline)} seated ${known(t.participant_count, '?')}${ovrRange(t)}${rangeClosed(s, t)}${scout(t.id)}${rivalNote(s, t.creator_user_id)}`)
+    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} stake ${known(t.entry_fee_foxsy)} creator user ${known(t.creator_user_id)}${t.target_user_id ? ` targets user ${known(t.target_user_id)}` : t.targeted ? ' targets another team' : ' open'} deadline ${when(t.deadline)} seated ${known(t.participant_count, '?')}${ovrRange(t)}${fullClosed(t, seatedIn)}${rangeClosed(s, t)}${scout(t.id)}${rivalNote(s, t.creator_user_id)}`)
   }
   // Time slots for creating: every window a new tournament's own window may not overlap, and the gaps.
   const now = Date.now()
