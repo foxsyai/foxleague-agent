@@ -11,6 +11,8 @@ import { TEST_SETTINGS, dryWallet, liveWallet, setup, withLive, type Mocks } fro
 import { BUY, HOME, NEXT, detail, inSeason, quote } from './helpers.ts'
 
 const HASH = 'ab'.repeat(32)
+/** Of a second payment. */
+const HASH_2 = 'cd'.repeat(32)
 const COMES_BACK = ' If you paid for it, the payment comes back to your wallet automatically.'
 /** The players contract's mark of the payment: open (nothing), 1 used, 2 refunded. */
 const marks = { open: [] as string[], used: ['AQ=='], refunded: ['Ag=='] }
@@ -21,7 +23,7 @@ function live(book: (body: unknown) => unknown, over: { mark?: keyof typeof mark
   const m = setup({
     chain: {
       query: async (_sc: string, fn: string) => (fn === 'getShopPaymentSettled' ? marks[chainMark.now] : []),
-      send: async (tx: { data?: Uint8Array }) => { seen.sent++; seen.data.push(Buffer.from(tx?.data ?? []).toString()); return HASH },
+      send: async (tx: { data?: Uint8Array }) => { seen.sent++; seen.data.push(Buffer.from(tx?.data ?? []).toString()); return seen.sent === 1 ? HASH : HASH_2 },
       ...over.chain,
     },
     fox: {
@@ -119,8 +121,16 @@ test('STAD-9 a refused booking comes back: no more asking and it counts until th
       assert.match(said.join(), /comes back; it keeps counting against the budget until the players contract shows the refund/, words)
       assert.deepEqual([m.store.pending(0).length, m.store.pending(0, 'refund_due').length, m.spent()], [0, 1, 50])
       m.chainMark.now = 'refunded'
+      // Still on its way back: the match stays paid for (R163A-1).
+      assert.match((await m.buy()).summary, /you already paid for the stadium of match/)
+      assert.equal(m.seen.sent, 1)
       assert.equal(await creditRefunds({ store: m.store, chain: deps.chain }, m.agent(), false), 1)
       assert.equal(m.spent(), 0)
+      // Back in the wallet: it bought nothing, so the match can be paid for again, once.
+      await m.buy()
+      assert.deepEqual([m.seen.sent, m.spent(), m.store.pending(0).map(p => p.hash)], [2, 50, [HASH_2]])
+      assert.match((await m.buy()).summary, /you already paid for the stadium of match|still waiting/)
+      assert.equal(m.seen.sent, 2)
     })
   }
 })
@@ -131,7 +141,31 @@ test('STAD-10 a payment never confirmed is given up on after the window and stil
     await m.buy()
     await retryPendingPayments({ store: m.store, fox: (m.exec as unknown as { d: { fox: never } }).d.fox, chain: { query: async () => marks.open } as never, notify: () => {} }, 0, liveWallet, Date.now() + (ABANDON_AFTER_MIN + 1) * 60_000)
     assert.deepEqual([m.store.pending(0).length, m.store.pending(0, 'refund_due').length], [0, 1])
+    // Nothing waits any more and FoxLeague's page still shows the free stadium: only the agent's own log refuses (R163A-1).
+    assert.match((await m.buy()).summary, /you already paid for the stadium of match/)
+    assert.deepEqual([m.seen.sent, m.spent()], [1, 50])
   })
+})
+
+test('R163A-1 a payment for the match that may have gone out refuses a second one; one that never left does not', async () => {
+  const row = (status: 'sent' | 'error' | 'unconfirmed' | 'failed', more: object = {}, match = HOME) => ({ agentIndex: 0, kind: 'buy', status, summary: 'buy a home stadium', detail: { action: { ...BUY, tournament_match_id: match }, ...more } })
+  for (const [log, sent] of [
+    [row('sent'), 0],
+    [row('unconfirmed'), 0],
+    [row('error', { sent: true }), 0],
+    [row('error'), 1],
+    [row('failed'), 1],
+    [row('unconfirmed', {}, NEXT), 1],
+  ] as const) {
+    const m = live(() => quote())
+    m.store.log(log)
+    await withLive(m.store, async () => {
+      const r = await m.buy()
+      if (sent) assert.equal(r.status, 'confirmed', r.summary)
+      else assert.match(r.summary, /you already paid for the stadium of match/)
+      assert.equal(m.seen.sent, sent, JSON.stringify(log))
+    })
+  }
 })
 
 test('STAD-11 a match paid for is never paid for again and the week counts what was paid', async () => {
