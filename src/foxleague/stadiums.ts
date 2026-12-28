@@ -12,6 +12,22 @@ export function stadiumEdge(seats: number): number {
   return Math.floor(seats / SEATS_PER_PERCENT)
 }
 
+/**
+ * What one percent of edge adds to the odds of the home team (their logarithm). FoxLeague's simulations of even matches:
+ * of the matches one team won the home team won 52 percent at 1 percent of edge, 58 at 5 and 64 at 10.
+ */
+const LOG_ODDS_PER_PERCENT = 0.055
+
+/**
+ * The home team's win chance in a stadium of `seats` from its chance on neutral ground. By the odds, so an even match gains
+ * the most and one that is as good as decided next to nothing. The curve of winChance is not used for the seats: it turned
+ * 10 percent into 18 points, FoxLeague measured 12.
+ */
+export function stadiumChance(neutral: number | null, seats: number): number | null {
+  if (neutral === null || neutral <= 0 || neutral >= 1) return neutral
+  return 1 / (1 + Math.exp(-Math.log(neutral / (1 - neutral)) - LOG_ODDS_PER_PERCENT * stadiumEdge(seats)))
+}
+
 /** From when a round robin with home and away created then has home stadiums; null while no time is served. */
 export function stadiumsFrom(cfg: Pick<FoxConfig, 'stadiums'> | null | undefined): number | null {
   const at = Date.parse(String(cfg?.stadiums?.new_tournaments_from ?? cfg?.stadiums?.tournaments_live_from ?? ''))

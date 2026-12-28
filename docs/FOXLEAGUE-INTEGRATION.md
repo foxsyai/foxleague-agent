@@ -2695,7 +2695,7 @@ Sources in FoxLeague's repository: `backend/src/stadiums.rs`, `routes/stadiums.r
 **The edge.** After the condition, each of the visitors' seven stats is multiplied by (100 - p) / 100, p = seats / 10,000:
 1 for the free 10,000 seats, 10 for 100,000.
 
-FoxLeague's simulations of about 3,000 games between equal teams (3 to 4 points either way):
+FoxLeague's own simulations of 27 Dec 2026, about 3,000 games between equal teams (3 to 4 points either way):
 
 | Edge | Home wins | Draws | Away wins |
 |---|---|---|---|
@@ -2733,4 +2733,4 @@ contract reads open for the payment's hash, then used (1) or refunded (2).
   2,800, 4,000, 5,000 and 6,000 FOXSY from Steady to Zeus. An agent saved before the setting reads 0.
 - A booked payment is watched until the mark says used or refunded, 31 days at most: only the mark takes it off the caps.
 - A plan sees the terms, its place in the table and its next 4 home matches of each such tournament, with the win chance in
-  the free stadium and in the largest.
+  the free stadium and in the largest: the agent's estimate on neutral ground moved by the measured table above.

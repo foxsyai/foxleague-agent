@@ -7,6 +7,7 @@ import { takeSnapshot, type AgentSnapshot } from '../../src/snapshot/snapshot.ts
 import { renderDigest } from '../../src/snapshot/digest.ts'
 import { dryWallet, rivalSquad, snapshot } from '../fixtures.ts'
 import { AWAY, HOME, NEXT, TERMS, detail, inHours, inSeason } from './helpers.ts'
+import { stadiumChance } from '../../src/foxleague/stadiums.ts'
 
 function world(o: { from?: string | null; block?: unknown; detail?: () => unknown; active?: object[]; research?: boolean } = {}) {
   const asked: number[] = []
@@ -39,8 +40,8 @@ test('STAD-13 a plan sees the terms, its place and each coming home match with t
   const home = lines(text).filter(l => l.startsWith('Home match'))
   assert.equal(home.length, 2, text)
   assert.match(home[0]!, new RegExp(`^Home match ${HOME} of T60 vs "Rival" at .*, locks .*: win chance`))
-  // Equal elevens and ELO: the squads give 52 percent with the visitors 1 percent weaker and 70 with 10 percent, averaged with the ELO's 50.
-  assert.match(home[0]!, /win chance about 51 percent with the free stadium, 60 percent with 100,000 seats/)
+  // Equal elevens and ELO: 50 percent on neutral ground, then what FoxLeague measured for each stadium (R164A-1).
+  assert.match(home[0]!, /win chance about 51 percent with the free stadium, 63 percent with 100,000 seats/)
   assert.match(home[1]!, new RegExp(NEXT))
   assert.doesNotMatch(text, new RegExp(`Home match ${AWAY}`))
 })
@@ -55,6 +56,20 @@ test('STAD-14 a booked stadium, a closed booking and an unread rival are said as
   const noRival = lines(await shown({ detail: () => ({ ...detail(), participants: [], standings: null }) }))
   assert.match(noRival.find(l => l.includes(HOME)) ?? '', /win chance unknown/)
   assert.doesNotMatch(noRival.join(), /You are/)
+})
+
+test('R164A-1 the gain of a stadium in a plan is the one FoxLeague measured, also when the rival\'s ELO is unread', async () => {
+  // Its simulations of even matches: home wins of the matches one team won, at 1, 5 and 10 percent (section 39).
+  for (const [seats, home, away] of [[10_000, 40.4, 36.8], [50_000, 45.2, 32.4], [100_000, 52.3, 29.5]] as const) {
+    const measured = home / (home + away)
+    assert.ok(Math.abs(stadiumChance(0.5, seats)! - measured) < 0.02, `${seats}: ${stadiumChance(0.5, seats)} against ${measured}`)
+  }
+  const gain = (neutral: number) => stadiumChance(neutral, 100_000)! - stadiumChance(neutral, 10_000)!
+  assert.ok(gain(0.5) <= 0.125, String(gain(0.5)))
+  assert.ok(gain(0.9) < 0.05 && gain(0.1) < 0.07, 'a clearly stronger side leaves the stadium little to change')
+  assert.deepEqual([stadiumChance(null, 100_000), stadiumChance(0, 100_000), stadiumChance(1, 100_000)], [null, 0, 1])
+  const stadiums = (await world().take()).stadiums!.map(t => ({ ...t, home: t.home.map(m => ({ ...m, elo: null })) }))
+  assert.match(lines(renderDigest({ ...inSeason(), stadiums } as AgentSnapshot)).join('\n'), /win chance about 51 percent with the free stadium, 63 percent with 100,000 seats/)
 })
 
 test('STAD-15 nothing is read or shown before the stadiums open, on neutral ground or outside a planning snapshot', async () => {
