@@ -1102,6 +1102,22 @@ function waitingOpenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, l
 }
 
 /**
+ * FoxLeague counts the match-fit cards of the whole wallet again when a waiting 1v1 of ours fills (elevenAtLock), so an
+ * action that takes a card away or tires one may not leave fewer than 11 for it: a 3-0 forfeit costs the stake (agent
+ * review of PR #162, R162A-1). `after` is each card after the action, null for one that is gone. A count already short
+ * is only not made shorter. Our tournaments unread: held while a challenge of ours may still wait, as waitingOpenRefusal.
+ */
+function waitingFitRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, after: (p: PlayerView) => PlayerView | null): string | null {
+  const mine = s.auth?.myTournaments
+  const waiting = ownWaiting1v1s(s)
+  if (mine ? !waiting.length : !(ctx.openChallengeRecent || ctx.targetedChallengeRecent)) return null
+  const left = elevenAtLock({ ...s, players: s.players.map(after).filter((p): p is PlayerView => p !== null) }, ctx.now).fit
+  if (left >= 11 || left >= elevenAtLock(s, ctx.now).fit) return null
+  const which = waiting.length ? `your 1v1 T${waiting[0]!.id} waits` : 'a 1v1 of yours may wait'
+  return `${which} for its opponent: after this ${what} only ${left} match-fit players would be left for its eleven shirts and it would be forfeited; leave it first or wait until it is played or expires`
+}
+
+/**
  * Another eleven while a 1v1 of ours waits. A starter who cannot play now (injured, listed for sale, in a transfer
  * cooldown) counts for nothing, before the change and after it: counted as if he played, the healthy card that replaces
  * him reads as a weaker eleven and the repair is refused, ranked games with it (review of SEC-14).
@@ -1593,6 +1609,8 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         const waits = waitingOpenRefusal(s, ctx, 'training', s.team?.lineup, q => (q.nonce === p.nonce ? q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) : q.condition))
         if (waits) return refuse(waits)
       }
+      const short = waitingFitRefusal(s, ctx, 'training', q => (q.nonce === p.nonce ? { ...q, condition: q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) } : q))
+      if (short) return refuse(short)
       return allow(0, { usesPaidSlot: paid })
     }
 
@@ -1653,6 +1671,8 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (a.match_type === 'ranked') {
         const waits = waitingOpenRefusal(s, ctx, 'ranked game', s.team.lineup, p => p.condition - appearanceCost(p, cfg.condition_loss_per_match_ranked))
         if (waits) return refuse(waits)
+        const short = waitingFitRefusal(s, ctx, 'ranked game', p => (inSquad(s, p.nonce) ? { ...p, condition: p.condition - appearanceCost(p, cfg.condition_loss_per_match_ranked) } : p))
+        if (short) return refuse(short)
       }
       if (a.match_type === 'ranked' && levelsLive(cfg, ctx.now)) {
         // One ticket per game, paid before the draw. Tickets that cannot be read are no "none": it could pay for nothing.
@@ -2207,6 +2227,8 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (c.competitiveMatches < g.floor) return refuse(`#${c.nonce} has played ${c.competitiveMatches} competitive matches; ${aRarity(rarity)} must really play ${g.floor} of its ${g.gate}`)
         if (c.competitiveMatches + c.fusionMatchCredit < g.gate) return refuse(`#${c.nonce} has ${c.competitiveMatches + c.fusionMatchCredit} of the ${g.gate} competitive matches ${aRarity(rarity)} needs for fusion`)
       }
+      const short = waitingFitRefusal(s, ctx, 'fusion', p => (a.player_nonces.includes(p.nonce) ? null : p))
+      if (short) return refuse(short)
       const left = s.players.filter(p => p.listed === false).length - 2
       if (left < 18) return refuse(`fusion would leave ${left} cards; a match needs 18`)
       if (mint) {
@@ -2280,6 +2302,8 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (held) return refuse(held)
       if (inSquad(s, a.nonce)) return refuse(`#${a.nonce} is in the lineup or on the bench: set a squad without it first`)
       if (s.players.filter(p => p.listed === false).length - 1 < 18) return refuse('listing would leave fewer than 18 cards; a match needs 18')
+      const short = waitingFitRefusal(s, ctx, 'listing', p => (p.nonce === a.nonce ? null : p))
+      if (short) return refuse(short)
       if (c.dirty) return refuse(`#${a.nonce} has unsynced stats: sync first (the contract reads the on-chain match count)`)
       const gate = matchGate(cfg, c.rarity)
       if (c.competitiveMatches < gate.floor || c.competitiveMatches + c.fusionMatchCredit < gate.gate) {

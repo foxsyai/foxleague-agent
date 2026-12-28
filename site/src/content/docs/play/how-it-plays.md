@@ -59,7 +59,8 @@ the normal tick).
   your starting eleven: it saves an eleven without him first. Before a 1v1 it counts 11 match-fit players in your
   whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield
   player (never by a keeper), so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
-  that would really play: a tired starter counts as the player FoxLeague would put in that place. It never fuses an injured
+  that would really play: a tired starter counts as the player FoxLeague would put in that place.
+  While its own 1v1 waits for an opponent it lists, fuses or tires no player when that would leave fewer than 11 fit ones. It never fuses an injured
   or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It
   never bids on one whose injury it cannot read. A forfeit costs your
   team rating, so it keeps the 11 + 7 complete and fit before each lock, as before.
