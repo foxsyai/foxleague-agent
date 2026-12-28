@@ -41,7 +41,7 @@ test('STAD-13 a plan sees the terms, its place and each coming home match with t
   assert.equal(home.length, 2, text)
   assert.match(home[0]!, new RegExp(`^Home match ${HOME} of T60 vs "Rival" at .*, locks .*: win chance`))
   // Equal elevens and ELO: 50 percent on neutral ground, then what FoxLeague measured for each stadium (R164A-1).
-  assert.match(home[0]!, /win chance about 51 percent with the free stadium, 63 percent with 100,000 seats/)
+  assert.match(home[0]!, /win chance about 51 percent with the free stadium, 63 percent with 100,000 seats \(of the matches not drawn\)/)
   assert.match(home[1]!, new RegExp(NEXT))
   assert.doesNotMatch(text, new RegExp(`Home match ${AWAY}`))
 })
@@ -69,7 +69,7 @@ test('R164A-1 the gain of a stadium in a plan is the one FoxLeague measured, als
   assert.ok(gain(0.9) < 0.05 && gain(0.1) < 0.07, 'a clearly stronger side leaves the stadium little to change')
   assert.deepEqual([stadiumChance(null, 100_000), stadiumChance(0, 100_000), stadiumChance(1, 100_000)], [null, 0, 1])
   const stadiums = (await world().take()).stadiums!.map(t => ({ ...t, home: t.home.map(m => ({ ...m, elo: null })) }))
-  assert.match(lines(renderDigest({ ...inSeason(), stadiums } as AgentSnapshot)).join('\n'), /win chance about 51 percent with the free stadium, 63 percent with 100,000 seats/)
+  assert.match(lines(renderDigest({ ...inSeason(), stadiums } as AgentSnapshot)).join('\n'), /win chance about 51 percent with the free stadium, 63 percent with 100,000 seats \(of the matches not drawn\)/)
 })
 
 test('STAD-15 nothing is read or shown before the stadiums open, on neutral ground or outside a planning snapshot', async () => {

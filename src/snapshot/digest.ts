@@ -239,7 +239,7 @@ function stadiumLines(s: AgentSnapshot): string[] {
       const neutral = winChance({ myElo: s.profile?.elo_rating ?? null, oppElo: m.elo, myStrength: mine, oppStrength: m.strength })
       const at = (seats: number) => stadiumChance(neutral, seats)
       // Without the rival's eleven there is no estimate to pay on: a rating alone can be lowered on purpose.
-      const chance = m.strength === null || mine === null ? 'win chance unknown (their eleven could not be read)' : `win chance about ${chanceText(at(free))} with the free stadium, ${chanceText(at(max))} with ${seatsText(max)} seats`
+      const chance = m.strength === null || mine === null ? 'win chance unknown (their eleven could not be read)' : `win chance about ${chanceText(at(free))} with the free stadium, ${chanceText(at(max))} with ${seatsText(max)} seats (of the matches not drawn)`
       const state = m.seats === null ? 'its stadium could not be read' : m.seats !== free ? `${seatsText(m.seats)} seats booked already` : !m.open || !open ? 'no booking is open for it now' : chance
       out.push(`Home match ${MATCH_ID.test(m.id) ? m.id : word(m.id, 64)} of ${T} vs ${m.opponent ? `"${txt(m.opponent, 20)}"` : 'TBD'} at ${when(m.kickoff)}, locks ${when(m.locksAt)}: ${state}`)
     }
