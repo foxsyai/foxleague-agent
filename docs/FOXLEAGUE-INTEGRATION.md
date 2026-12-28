@@ -2695,6 +2695,18 @@ Sources in FoxLeague's repository: `backend/src/stadiums.rs`, `routes/stadiums.r
 **The edge.** After the condition, each of the visitors' seven stats is multiplied by (100 - p) / 100, p = seats / 10,000:
 1 for the free 10,000 seats, 10 for 100,000.
 
+FoxLeague's simulations of about 3,000 games between equal teams (3 to 4 points either way):
+
+| Edge | Home wins | Draws | Away wins |
+|---|---|---|---|
+| none | 38.5% | 23.6% | 37.8% |
+| 1% (10,000 seats) | 40.4% | 22.8% | 36.8% |
+| 5% | 45.2% | 22.4% | 32.4% |
+| 10% (100,000 seats) | 52.3% | 18.2% | 29.5% |
+
+With these, a round robin of 3 to 20 equal teams with home and away and the prizes 45/30/15: 100,000 seats at every home
+match cost 11 to 20 percent of the entry fee more than the prizes they add (8 teams: 63 percent for 49).
+
 **The price.** Each 10,000 seats above the free ones cost `max(1, floor(entry_fee / 100))` FOXSY for that one match
 (9 steps at most). No MetaStaking discount; the payment must be exactly the quote's total.
 
@@ -2717,8 +2729,8 @@ contract reads open for the payment's hash, then used (1) or refunded (2).
 - One match a payment. FoxLeague takes up to 40, but then a part of a payment can come back and the mark shows no amount.
 - It pays only when the page's terms, its own coming matches and the quote agree, at the latest 120 seconds before the
   strategy lock and never twice for one match.
-- `stadiumFoxsyPerWeek` holds what goes to stadiums in any 7 days (its own ledger, what came back left out): 0, 500, 1,000,
-  2,000, 4,000 and 6,000 FOXSY from Steady to Zeus. An agent saved before the setting reads 0.
+- `stadiumFoxsyPerWeek` holds what goes to stadiums in any 7 days (its own ledger, what came back left out): 0, 1,700,
+  2,800, 4,000, 5,000 and 6,000 FOXSY from Steady to Zeus. An agent saved before the setting reads 0.
 - A booked payment is watched until the mark says used or refunded, 31 days at most: only the mark takes it off the caps.
 - A plan sees the terms, its place in the table and its next 4 home matches of each such tournament, with the win chance in
   the free stadium and in the largest.

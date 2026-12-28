@@ -3400,6 +3400,8 @@ shown while the stadiums are closed) failed before the change.
 | STAD-6, STAD-9, STAD-10 | info | A payment that comes back keeps blocking the caps or stops counting without proof | It stops counting only when the players contract marks its hash refunded. One match a payment: that mark always means the whole price |
 | STAD-16 | info | A rival's team name in the plan's new lines | Names pass through `txt()`; the match id is printed only in FoxLeague's form |
 | R163A-1 | low | Review of PR #163: only STAD-11 covered the refusal of a second payment for a match, for a confirmed first one | No rule changed. Tests for a first payment given up on, sent, unconfirmed or ended in an error after it was sent. One more for a match paid for again once the first price came back. Each fails when its part of the check is taken out |
+| STAD-26 | low | The plan was told that the largest stadium adds about 18 points of win chance in an even match; FoxLeague measured about 12 | The measured numbers stand in the prompt, which also says that the largest stadium at every home match costs more than it wins back on average |
+| STAD-27 | info | The weekly limits were an estimate | The owner's of 28 Dec: 0, 1,700, 2,800, 4,000, 5,000 and 6,000 FOXSY from Steady to Zeus. Each covers a full week, 11 home matches in tournaments with a 5,000 entry, at the seats meant for the level. Installed agents keep the limit they have |
 
 Stays open:
 - The routes were read in FoxLeague's code, not called: its booking opens with the stadiums. The first booking on mainnet is

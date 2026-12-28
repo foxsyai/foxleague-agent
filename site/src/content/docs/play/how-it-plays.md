@@ -157,7 +157,8 @@ the normal tick).
   plays in its own stadium. The free one makes the visitors play 1 percent weaker; each 10,000 seats more cost 1 percent
   of the entry fee for that one match and take 1 percent more off them, up to 100,000 seats. The agent books a bigger
   one only for a close match whose points can change its prize place, near the match, one match a payment, within your
-  level's FOXSY a week for home stadiums, your Max shop payment and your daily cap. FoxLeague gives the price back when
+  level's FOXSY a week for home stadiums, your Max shop payment and your daily cap. In an even match the largest stadium
+  wins the home team about 12 more matches in 100; paid at every home match it costs more than it wins back on average. FoxLeague gives the price back when
   the match is not played; that money counts against your limits until the blockchain shows it came back.
 - **Common packs**: 5 Common cards, the spare cards the first fusion needs. FoxLeague sells 2 a wallet a week, the week
   starting on Monday at 14:00 UTC.
