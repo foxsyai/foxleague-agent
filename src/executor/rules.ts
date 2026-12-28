@@ -7,8 +7,9 @@ import { percent, winChance } from '../snapshot/winchance.ts'
 import type { Action } from './actions.ts'
 import { CREATE_START_MAX_MS, CREATE_START_MIN_MS, FORMATION_SLOTS, ORGANIZER_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS, createStartMs, rangeWords } from './actions.ts'
 import type { AgentSnapshot, PlayerView } from '../snapshot/snapshot.ts'
-import type { CanFuse, CanList, FoxConfig, FusionPrepared, MatchWaiverQuote, MedicineQuote, MyTournaments, OrganizerFeeQuote, PendingLeagueInvitation, RankedTicketView, Tournament, TournamentDetail, UpcomingMatch } from '../foxleague/types.ts'
+import type { CanFuse, CanList, FoxConfig, FusionPrepared, MatchWaiverQuote, MedicineQuote, MyTournaments, OrganizerFeeQuote, PendingLeagueInvitation, RankedTicketView, StadiumQuote, Tournament, TournamentDetail, UpcomingMatch } from '../foxleague/types.ts'
 import { aRarity, matchGate } from '../foxleague/gate.ts'
+import { seatsText, stadiumPrice, stadiumTerms } from '../foxleague/stadiums.ts'
 import { RARITY_LEVEL, type Auction } from '../chain/players.ts'
 import type { AgentSettings } from '../store/settings.ts'
 import { wholeToAtomic } from '../util/encoding.ts'
@@ -119,6 +120,12 @@ export interface RulesContext {
   matchQuote?: MatchWaiverQuote | null
   /** FoxLeague's medicine quote for the card and the days asked, fetched for buy medicine; null = unreadable. */
   medicineQuote?: MedicineQuote | null
+  /** For a home stadium: FoxLeague's quote for exactly that match and those seats; null = unreadable. */
+  stadiumQuote?: StadiumQuote | null
+  /** FOXSY this agent paid for home stadiums in the last 7 days (its ledger, what came back left out), for the level's limit. */
+  stadiumFoxsyThisWeek?: number
+  /** This agent already paid for the stadium of that match (its own log, on the safe side; not when the payment came back). */
+  stadiumPaid?: boolean
   /**
    * A transfer lock the card at auction carries (inherited by the buyer), and its injury, which a sale keeps too
    * (injuryUnread: once the bans are live, FoxLeague's answer left it out); null = its details could not be read.
@@ -2073,9 +2080,9 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       let amount: number
       const facts: Record<string, unknown> = { product: a.product }
       // The wallet's MetaStaking rate (MNT-2, CHN-1): FoxLeague's confirm takes only the list price less it, once on the
-      // payment's total. Medicine carries its own rate in its quote.
+      // payment's total. Medicine carries its own rate in its quote and a home stadium has none.
       const shop = s.auth?.shop
-      const bp = a.product === 'medicine' ? 0 : shopRateBp(shop?.metastaking_discount_bp, cfg, ctx.now)
+      const bp = a.product === 'medicine' || a.product === 'stadium' ? 0 : shopRateBp(shop?.metastaking_discount_bp, cfg, ctx.now)
       if (bp === null) return refuse(SHOP_RATE_UNREAD)
       const servedUnit = (key: string) => (shop?.discounted_prices && typeof shop.discounted_prices === 'object' ? (shop.discounted_prices as Record<string, unknown>)[key] : undefined)
       switch (a.product) {
@@ -2166,6 +2173,52 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
           amount = q.cost_foxsy
           facts.player_nonces = [n]
           facts.quantity = days
+          break
+        }
+        case 'stadium': {
+          // A bigger stadium for one home match, at FoxLeague's own quote for exactly it (its booking prices the match
+          // again and takes that amount only; anything else comes back whole and costs the gas).
+          const T = `T${a.tournament_id}`
+          const id = a.tournament_match_id
+          const seats = a.seats ?? 0
+          // The level's limit, in FOXSY over any 7 days, from the agent's own ledger.
+          const perWeek = ctx.settings.stadiumFoxsyPerWeek
+          if (!(perWeek > 0)) return refuse('no bigger home stadium at this level (Home stadiums a week is 0)')
+          if (ctx.stadiumPaid !== false) return refuse(ctx.stadiumPaid ? `you already paid for the stadium of match ${id} (it is booked or that payment is still on its way back)` : `whether the stadium of match ${id} is paid for already could not be read: not paying blind`)
+          const d = ctx.tournament
+          if (!d?.tournament || d.tournament.id !== a.tournament_id) return refuse(`${T} could not be read: not paying blind`)
+          if (d.stadiums === null) return refuse(`${T} is played on neutral ground: it has no stadium to book`)
+          const terms = stadiumTerms(d.stadiums)
+          if (!terms) return refuse(`the stadium terms of ${T} could not be read: not paying blind`)
+          if (!terms.booking_open) return refuse("FoxLeague's stadium booking is not open now")
+          const row = Array.isArray(d.matches) ? d.matches.find(m => m?.id === id) : undefined
+          if (!row) return refuse(`match ${id} is not in ${T} as FoxLeague shows it now`)
+          // Only this team's own list says which side is ours: a name on the page is another player's text.
+          if (!s.auth?.upcoming) return refuse('your coming matches could not be read: not paying blind')
+          const ours = s.auth.upcoming.matches.find(m => m.tournament_match_id === id && m.tournament_id === a.tournament_id)
+          if (!ours || ours.is_home !== true) return refuse(`match ${id} of ${T} is not a coming home match of yours: only the home team books its stadium`)
+          if (typeof row.stadium_seats !== 'number' || !Number.isFinite(row.stadium_seats)) return refuse(`the stadium of match ${id} could not be read: not paying blind`)
+          if (row.stadium_seats !== terms.free_seats) return refuse(`match ${id}: its stadium is booked already (${seatsText(row.stadium_seats)} seats) and cannot be changed`)
+          // The lock: FoxLeague checks it when the booking arrives, after the payment settled.
+          const lock = Date.parse(ours.strategy_locks_at)
+          if (!Number.isFinite(lock)) return refuse(`match ${id}: its strategy lock could not be read: not paying blind`)
+          const left = lock - ctx.now.getTime()
+          if (left <= 0 || ours.locked !== false || ours.phase !== 'upcoming') return refuse(`match ${id}: its lineups are locked, its stadium can no longer change`)
+          if (left <= BUSY_OPENS_MARGIN_S * 1000) return refuse(`match ${id}: its lineups lock in ${Math.floor(left / 60_000)} min: a payment signed now reaches FoxLeague's booking after it (the price comes back, the gas is lost)`)
+          if (row.stadium_booking_open !== true) return refuse(`FoxLeague takes no booking for match ${id} now`)
+          const price = stadiumPrice(terms, seats)
+          if (price === null) return refuse(`${T} takes ${seatsText(terms.free_seats + terms.step_seats)} to ${seatsText(terms.max_seats)} seats, in steps of ${seatsText(terms.step_seats)}`)
+          const q = ctx.stadiumQuote
+          if (!q) return refuse('the stadium quote could not be read: not paying blind')
+          const one = Array.isArray(q.bookings) && q.bookings.length === 1 ? q.bookings[0] : undefined
+          if (one?.tournament_match_id !== id || one?.seats !== seats || one?.price_foxsy !== price || q.total_foxsy !== price) return refuse(`the stadium quote does not match ${seatsText(seats)} seats at ${terms.step_price_foxsy} FOXSY for each ${seatsText(terms.step_seats)} above ${seatsText(terms.free_seats)}: not paying blind`)
+          const spent = ctx.stadiumFoxsyThisWeek
+          if (typeof spent !== 'number' || !Number.isFinite(spent)) return refuse('what went to home stadiums this week could not be counted: not buying blind')
+          if (spent + price > perWeek) return refuse(`${perWeek} FOXSY a week for home stadiums at this level: ${spent} spent in the last 7 days leave ${Math.max(0, perWeek - spent)}, this one costs ${price}`)
+          amount = price
+          facts.tournament_id = a.tournament_id
+          facts.tournament_match_id = id
+          facts.seats = seats
           break
         }
         case 'common_pack': {

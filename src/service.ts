@@ -2373,8 +2373,10 @@ export class Service {
     const seated = new Set((snap.auth?.myTournaments?.active ?? []).filter(t => t.max_teams === 2 && (seats(t) ?? 0) >= 2).map(t => t.id))
     const targeted = [...targetedRecord(this.store, agent.index, dry, now, seated)].map(([userId, r]) => ({ userId, sent: r.sent, accepted: r.accepted, unanswered: r.unanswered.length, freeAt: weeklyFreeAt(r.unanswered, MAX_UNANSWERED_PER_OPPONENT_WEEK)?.toISOString() ?? null }))
     // With the organizer deposit each of its own paid at the create: what removing its top is weighed against (R140A-1).
+    // What the executor counts against the level's weekly limit for home stadiums, from the same ledger.
+    const stadiums = this.store.foxsySpentSince(agent.index, 'shop:stadium', new Date(now.getTime() - 7 * 86_400_000), dry)
     const deposits = [...ownCreationDeposits(this.store, agent.index, now)].map(([tournamentId, depositFoxsy]) => ({ tournamentId, depositFoxsy }))
-    return { ...snap, oneVOnes: { week, targeted }, ownCreations: [...ownCreations(this.store, agent.index, now)], ownCreationDeposits: deposits }
+    return { ...snap, oneVOnes: { week, targeted }, ownCreations: [...ownCreations(this.store, agent.index, now)], ownCreationDeposits: deposits, ...(stadiums === null ? {} : { stadiumFoxsyWeek: stadiums }) }
   }
 
   /**

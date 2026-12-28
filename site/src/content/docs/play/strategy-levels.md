@@ -56,6 +56,7 @@ back into the budget. The shop, the waivers and the bids are real spending.
 | XP boosters a week (1,000 FOXSY) | none | 1 | 2 | 3 | every day | every day |
 | Common packs a week (2,500 FOXSY) | none | none | 1 | 2 | 2 | 2 |
 | Days of injury medicine a week (100 to 500 FOXSY a day, by rarity) | none | 2 | 4 | 6 | 12 | 18 |
+| Bigger home stadiums a week (each 10,000 seats more: 1 percent of the entry fee, for one match) | none | up to 500 FOXSY | up to 1,000 | up to 2,000 | up to 4,000 | up to 6,000 |
 | Bids at auction | any rarity, up to 500 | up to 1,650 | up to 5,200 | up to 16,400 | up to 16,400 | up to 51,700 |
 | Fusion fees (100 to 800) | up to 400 | all | all | all | all | all |
 | Fusion waivers, one payment | up to 500 | up to 2,000 | up to 2,500 | up to 3,000 (a Rare's) | up to 9,000 (an Epic's) | up to 9,000 |
@@ -136,6 +137,7 @@ total at the top of the dashboard shows; when that price moves a lot, adjust the
 | Boosters a week | 0 | 1 | 2 | 3 | 7 | 7 |
 | Packs a week | 0 | 0 | 1 | 2 | 2 | 2 |
 | Medicine days a week | 0 | 2 | 4 | 6 | 12 | 18 |
+| Home stadiums a week (FOXSY) | 0 | 500 | 1,000 | 2,000 | 4,000 | 6,000 |
 | Silver amounts (FOXSY) | 1,000, 1,500 | + 2,000, 2,500 | + 3,000, 3,500 | + 4,000, 4,500 | + 4,999 | as beast |
 | Gold amounts (FOXSY) | none (no Gold) | 5,000 | 5,000, 7,500 | up to 10,000 | up to 20,000 | up to 25,000 |
 | Tick | 120 min | 120 min | 90 min | 90 min | 75 min | 60 min |
@@ -162,7 +164,7 @@ A bid also needs a daily cap above its value; each level's daily cap holds a bid
 
 - An agent keeps the text and limits it has. Changing a preset here or in a later version does not change an agent's
   strategy until you pick the preset again. An agent saved before the counts existed plays on at FoxLeague's own
-  maximum (10 paid sessions a day, a booster every day, 2 packs a week) until you pick a level or lower them. Medicine is the other way round: an agent saved before its count existed buys none until you pick a level again or set Medicine days a week.
+  maximum (10 paid sessions a day, a booster every day, 2 packs a week) until you pick a level or lower them. Medicine and home stadiums are the other way round: an agent saved before their limits existed buys none until you pick a level again or set Medicine days a week and Home stadiums a week.
 - The levels describe what the AI aims for; the code still checks every action: the game's rules, your limits and
   counts, a 1v1 against a named team or one it joins only when that team is of similar strength, an open challenge
   only to teams no stronger by OVR, a waiver only when a fusion with that card can really happen.

@@ -66,7 +66,7 @@ test('SYNC7-1 the agents\' manual keeps FoxLeague\'s wording of 21 Dec; every pa
     assert.ok(record.config.includes(key), `the settings record knows FoxLeague's new key ${key}, so the hourly check does not name it as new`)
   }
   const shapes = JSON.parse(readFileSync(API_RECORD_FILE, 'utf8')) as { synced: string; routes: Record<string, string | null> }
-  assert.equal(Object.keys(shapes.routes).length, 56)
+  assert.equal(Object.keys(shapes.routes).length, 58, 'with the two stadium routes (STAD-23)')
 })
 
 // ---- SYNC7-2 ----

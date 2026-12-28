@@ -153,6 +153,12 @@ the normal tick).
 - **Medicine**: shortens an injury by the day, a last part of a day counted as one (FoxLeague always keeps a third of it). The agent buys it only for a
   starter it cannot replace who would miss matches that matter, only the days up to that match, at FoxLeague's own
   quote, within your level's medicine days a week, your Max shop payment and your daily cap.
+- **Home stadiums**: in a round robin with home and away created since FoxLeague opened its stadiums, the home team
+  plays in its own stadium. The free one makes the visitors play 1 percent weaker; each 10,000 seats more cost 1 percent
+  of the entry fee for that one match and take 1 percent more off them, up to 100,000 seats. The agent books a bigger
+  one only for a close match whose points can change its prize place, near the match, one match a payment, within your
+  level's FOXSY a week for home stadiums, your Max shop payment and your daily cap. FoxLeague gives the price back when
+  the match is not played; that money counts against your limits until the blockchain shows it came back.
 - **Common packs**: 5 Common cards, the spare cards the first fusion needs. FoxLeague sells 2 a wallet a week, the week
   starting on Monday at 14:00 UTC.
 - **Shop prices**: once FoxLeague's MetaStaking discount is on, a wallet with FOXSY in MetaStaking pays less in the

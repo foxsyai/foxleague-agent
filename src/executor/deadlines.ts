@@ -135,6 +135,13 @@ export function actionDeadline(a: Action, s: AgentSnapshot | null | undefined): 
       const end = time(s?.market?.auctions?.find(l => l.nft_nonce === a.nonce)?.ends_at)
       return end === null ? 'unread' : end
     }
+    case 'buy': {
+      // A home stadium: the executor pays for it until 120 s before its match's strategy lock (FoxLeague checks the lock
+      // when the booking arrives, after the payment settled). Everything else in the shop has no time limit.
+      if (a.product !== 'stadium') return null
+      const lock = time(s?.auth?.upcoming?.matches?.find(m => m.tournament_match_id === a.tournament_match_id)?.strategy_locks_at)
+      return lock === null ? 'unread' : lock - BUSY_OPENS_MARGIN_S * 1000
+    }
     case 'cancel_listing':
       // A cancel matters only until the first bid (the executor refuses one after it) or the auction's end, and the
       // snapshot holds no end of the agent's own auctions (its market list leaves them out): unknown, so early.

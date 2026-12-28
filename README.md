@@ -51,6 +51,8 @@ ends, at least 5 minutes before it; leaving its own 1v1 nobody took yet and taki
 - **Competition:** joins Silver and Gold tournaments and 1v1 challenges it can win, creates its own (public or
   private) in a free platform time slot, challenges a named team or, only when the squad needs the competitive matches, posts an open challenge with an OVR range around its own, prepares before each match session locks (sync, lineup, condition), leaves or cancels when a
   better option appears, claims refunds.
+- **Home stadiums:** in a round robin with home and away it may book a bigger stadium for a close home match, one match
+  a payment, within the level's FOXSY a week for stadiums and the shop payment limit.
 - **Growth:** XP booster and paid training when the numbers say so, Common packs, fusion and both fusion
   waivers, bids and listings on the marketplace.
 - **Yellow cards and injuries:** sees each card's ban with the time it lasts and its injury (its own and those at auction), plays no match

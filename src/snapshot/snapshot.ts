@@ -47,6 +47,7 @@ import {
   type DailyAllowance,
   type PendingLeagueInvitation,
   type FoxConfig,
+  type TournamentStadiums,
   type MyTournaments,
   type PlayerCard,
   type ShopStatus,
@@ -59,6 +60,7 @@ import {
   type MatchFormations,
   type MatchHistoryRow,
 } from '../foxleague/types.ts'
+import { MATCH_ID, hasStadiums, stadiumTerms } from '../foxleague/stadiums.ts'
 import type { AgentWallet } from '../wallet/wallet.ts'
 
 export interface PlayerView {
@@ -237,7 +239,21 @@ export interface AgentSnapshot {
    * for this game day, with its user id from the tournament's seats (null: unread). Their meetings are in `eloPairs`.
    */
   upcomingRivals?: { tournamentId: number; opponent: string; userId: number | null }[]
+  /** Planning snapshots only, once FoxLeague's home stadiums are open: this team's running round robins that have them. */
+  stadiums?: HomeStadiums[]
+  /** Added by the service: FOXSY this agent paid for home stadiums in the last 7 days (its ledger), for the level's limit. */
+  stadiumFoxsyWeek?: number
   warnings: string[]
+}
+
+/** A running round robin with home stadiums as a plan sees it: `terms` null when they could not be read. */
+export interface HomeStadiums {
+  tournamentId: number
+  terms: TournamentStadiums | null
+  /** This team in the public table; null when it could not be read. The first two of the others' points tell what a win changes. */
+  table: { place: number; teams: number; points: number; played: number; ahead: number[] } | null
+  /** Its next home matches still open to change, the nearest first: the seats now and the rival (null: unread). */
+  home: { id: string; opponent: string | null; kickoff: string; locksAt: string; seats: number | null; open: boolean; strength: number | null; elo: number | null }[]
 }
 
 export interface SnapshotDeps {
@@ -664,6 +680,54 @@ export function auctionsShown(strongest: MarketListing[] | null, cheapest: Marke
   return out
 }
 
+/** Running tournaments whose page is read for their stadiums, per planning snapshot. */
+const STADIUM_TOURNAMENTS = 4
+/** Home matches shown for each: a booking is best made near its match, once the squads and the table are known. */
+const STADIUM_MATCHES = 4
+
+/**
+ * This team's running round robins with home stadiums: the terms and the table from the tournament's page, its next home
+ * matches from its own list (whose `is_home` is FoxLeague's word) and each rival's best eleven and ELO. Information only:
+ * the executor reads the page and FoxLeague's quote again before it pays.
+ */
+async function homeStadiums(fox: FoxLeague, wallet: AgentWallet, auth: NonNullable<AgentSnapshot['auth']>, cfg: FoxConfig, selfId: number, warnings: string[]): Promise<HomeStadiums[]> {
+  const running = (auth.myTournaments?.active ?? []).filter(t => t.status === 'active' && hasStadiums(t, cfg)).slice(0, STADIUM_TOURNAMENTS)
+  const out: HomeStadiums[] = []
+  for (const t of running) {
+    const d = await attempt(warnings, `home stadiums of T${t.id}`, () => fox.tournament(t.id, wallet))
+    // Neutral ground: no stadium to speak of.
+    if (d && d.stadiums === null) continue
+    const terms = stadiumTerms(d?.stadiums)
+    if (!d || !terms) {
+      out.push({ tournamentId: t.id, terms: null, table: null, home: [] })
+      continue
+    }
+    const seats = Array.isArray(d.participants) ? d.participants : []
+    const rows = Array.isArray(d.standings) ? d.standings : []
+    const me = seats.find(p => p.user_id === selfId)?.id
+    // FoxLeague serves the table in its order (points, then goals), from revealed matches only.
+    const at = me === undefined ? -1 : rows.findIndex(r => r.participant_id === me)
+    const read = at >= 0 && rows.every(r => Number.isFinite(r.points) && Number.isFinite(r.played))
+    const home: HomeStadiums['home'] = []
+    const ours = (auth.upcoming?.matches ?? []).filter(m => m.tournament_id === t.id && m.is_home === true && m.phase === 'upcoming' && m.locked === false && MATCH_ID.test(String(m.tournament_match_id)))
+    for (const m of [...ours].sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)).slice(0, STADIUM_MATCHES)) {
+      const row = Array.isArray(d.matches) ? d.matches.find(x => x?.id === m.tournament_match_id) : undefined
+      // FoxLeague's team names are unique, so the seat of that name is the rival (as in upcomingRivalIds).
+      const named = seats.filter(p => p.team_name === m.opponent_name && p.user_id !== selfId)
+      const rival = named.length === 1 ? named[0] : undefined
+      home.push({
+        id: m.tournament_match_id!, opponent: m.opponent_name, kickoff: m.scheduled_at, locksAt: m.strategy_locks_at,
+        seats: typeof row?.stadium_seats === 'number' ? row.stadium_seats : null,
+        open: row?.stadium_booking_open === true,
+        strength: rival?.wallet_address ? await rivalStrengthCached(fox, rival.wallet_address) : null,
+        elo: typeof rival?.elo_rating === 'number' ? rival.elo_rating : null,
+      })
+    }
+    out.push({ tournamentId: t.id, terms, table: read ? { place: at + 1, teams: rows.length, points: rows[at]!.points, played: rows[at]!.played, ahead: rows.slice(0, 3).filter((_r, i) => i !== at).map(r => r.points) } : null, home })
+  }
+  return out
+}
+
 /** Tournaments whose seats are read for their opponents' user ids, per planning snapshot (MNT-3b). */
 const UPCOMING_RIVAL_TOURNAMENTS = 4
 
@@ -980,6 +1044,9 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
     }
   }
 
+  // Home stadiums: this team's round robins that have them, read only once FoxLeague opened them.
+  const stadiums = opts.research && wallet && auth && profile && config && registered ? await homeStadiums(fox, wallet, auth, config, profile.id, warnings) : []
+
   // Private tournaments: FoxLeague tells only a team's own session whether it is invited. The agent may join one it
   // is invited to, so only those are kept, with the split their own platform fee pays.
   // A League + Knockout is by invitation only: it shows among the invitations, never as an open tournament.
@@ -1037,6 +1104,7 @@ export async function takeSnapshot(deps: SnapshotDeps, target: { wallet: AgentWa
     leaderboardNeighbours,
     ...(eloPairs ? { eloPairs } : {}),
     ...(upcomingRivals ? { upcomingRivals } : {}),
+    ...(stadiums.length ? { stadiums } : {}),
     warnings,
   }
   // FoxLeague's own free starts for a create (planning snapshots only, P-O1): a failed read is unknown, never free.

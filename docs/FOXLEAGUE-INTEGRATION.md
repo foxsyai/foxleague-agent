@@ -2677,9 +2677,48 @@ agents take in changed. Of the 56 routes the agents call, 12 changed their shape
 | #957: at a strategy lock, at the 1v1 match-fit gate and at the start of a ranked or casual game the place of a player who cannot play goes to the best available card of the whole wallet (`settle_squad`), a starter's shirt and a substitute's seat | The 1v1 count was too strict; the strength of an eleven with tired starters was too high (as before #957) | `elevenAtLock` and `elevenFor1v1` in `src/executor/rules.ts` (WALLET-1 to WALLET-4); the prompt says it |
 | The same change: a card in a transfer cooldown among the 18 no longer refuses a join or a create when another card takes its place | None: the agent saves an 18 without it first | Nothing changed (stricter than FoxLeague) |
 | #950: medicine is sold by the day, a last part of a day as a whole day that ends the injury at once; the quote says `ends_at_once` | One more day may be on sale | Nothing changed in the rule: it follows `max_days` of the quote. The texts say it |
-| #972, #976: home stadiums in a round robin with home and away created after they open; popup on 29 Dec, planned for Friday 1 January 2027, 14:00 UTC (`stadiums.tournaments_live_from` and `new_tournaments_from`, both null on 28 Dec). The home team's edge is 1% for free; until the lock it can book up to 100,000 seats, 1% more for each 10,000 at 1% of the entry fee (`POST /api/stadiums/quote`, `/api/stadiums/book`) | A small edge at home, a small handicap away | No booking action. The plan is told that none exists |
+| #972, #976: home stadiums in a round robin with home and away created after they open; popup on 29 Dec, planned for Friday 1 January 2027, 14:00 UTC (`stadiums.tournaments_live_from` and `new_tournaments_from`, both null on 28 Dec). The home team's edge is 1% for free; until the lock it can book up to 100,000 seats, 1% more for each 10,000 at 1% of the entry fee (`POST /api/stadiums/quote`, `/api/stadiums/book`) | A small edge at home, a small handicap away | Since the paid stadiums (section 39) the agent may book one; on 28 Dec the texts only said that none is booked |
 | The manual's "Blockchain checks": the 60 a minute of a connection count only wallets without a team; a wallet keeps its 30 | Several agents on one machine no longer share the 60 | Nothing changed |
 | #958: a team name takes A to Z, digits, spaces and hyphens only, from Friday 8 January 2027, 14:00 UTC | None: `register` takes no other name | Nothing changed |
 | #962: a cup for the winner of a Champions FoxLeague edition, on the team and on every card that played; a fusion burns a card with its cups | A card of a winner carries a collectible | Nothing changed (open in the security review) |
 
 The game manual copy is synced to `134df8525` (16 pages; 13 changed).
+
+## 39. Home stadiums: how the agent books one (FoxLeague #972, #976; read at origin/main 4fe448e2d)
+
+Sources in FoxLeague's repository: `backend/src/stadiums.rs`, `routes/stadiums.rs`, `routes/divisions_stadiums.rs`,
+`stadium_refunds.rs`, `routes/shop.rs` (`verify_stadium_payment`) and the manual page `mechanics/tournaments`.
+
+**Which matches.** Only a round robin with `home_and_away` created at or after `stadiums.new_tournaments_from` of
+`/api/config`; the mark is stored at the create and never decided again. Every other match is on neutral ground.
+
+**The edge.** After the condition, each of the visitors' seven stats is multiplied by (100 - p) / 100, p = seats / 10,000:
+1 for the free 10,000 seats, 10 for 100,000.
+
+**The price.** Each 10,000 seats above the free ones cost `max(1, floor(entry_fee / 100))` FOXSY for that one match
+(9 steps at most). No MetaStaking discount; the payment must be exactly the quote's total.
+
+| Read or call | What it gives |
+|---|---|
+| `GET /api/tournaments/{id}` | `stadiums`: `booking_open`, `step_price_foxsy`, `free_seats`, `max_seats`, `step_seats`, null on neutral ground; per match `id`, `stadium_seats` (null on neutral ground) and `stadium_booking_open` |
+| `GET /api/tournaments/upcoming-matches` | `tournament_match_id`, `is_home`, `strategy_locks_at`: which side is ours and when the lineups lock |
+| `POST /api/stadiums/quote` `{bookings: [{tournament_match_id, seats}]}` | the price of each match and `total_foxsy` or the refusal; writes nothing |
+| `POST /api/stadiums/book` `{tx_hash, bookings}` | books after a settled `shopPay` of the total; code `tx_pending`: send the same hash again; "Transaction already processed": it is booked |
+
+**Refusals after a payment.** Each final refusal of a booking (locked, booked already, not the home team, booking closed)
+ends with "If you paid for it, the payment comes back to your wallet automatically."; another amount is refunded at once.
+The booking shares the 10 purchase confirmations a minute of a wallet.
+
+**When a match is not played** (the tournament stops, a forfeit, a match that could not be simulated) or is played without
+its edge, its price comes back once every match of that payment is over. Until then `getShopPaymentSettled` of the players
+contract reads open for the payment's hash, then used (1) or refunded (2).
+
+**What the agent does.**
+- One match a payment. FoxLeague takes up to 40, but then a part of a payment can come back and the mark shows no amount.
+- It pays only when the page's terms, its own coming matches and the quote agree, at the latest 120 seconds before the
+  strategy lock and never twice for one match.
+- `stadiumFoxsyPerWeek` holds what goes to stadiums in any 7 days (its own ledger, what came back left out): 0, 500, 1,000,
+  2,000, 4,000 and 6,000 FOXSY from Steady to Zeus. An agent saved before the setting reads 0.
+- A booked payment is watched until the mark says used or refunded, 31 days at most: only the mark takes it off the caps.
+- A plan sees the terms, its place in the table and its next 4 home matches of each such tournament, with the win chance in
+  the free stadium and in the largest.

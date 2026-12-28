@@ -7,6 +7,7 @@ import { OFFERED_STARTS_WHY, calendarLines, createsClosed, judgeGaps, ownTeamJud
 import { ownTournamentLines } from './own-tournaments.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
 import { auctionMinRaisePercent, cardOvrShown, casualCostRefusal, conditionAtStart, elevenFor1v1, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, outOfEdition, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
+import { percent as chanceText, winChance } from './winchance.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
 import { agentName } from '../names.ts'
@@ -14,7 +15,8 @@ import { disciplineOf, fieldJudged, transferLockEnd, type AgentSnapshot, type Pl
 import { CASUAL_DAYS, ELO_BAND, EVEN_BAND, formationsToTest, LEAGUE_DAYS, LEAGUE_MIN_PLAYED, LEAGUE_TEAMS, type FormationRecordRow } from './formations.ts'
 import { gateLine, matchGate, type MatchGate } from '../foxleague/gate.ts'
 import { unknownSwitchLines } from '../foxleague/config-watch.ts'
-import type { PrizeSplit, ShopStatus, Tournament } from '../foxleague/types.ts'
+import { MATCH_ID, hasStadiums, seatsText, stadiumEdge, stadiumPrice, stadiumsFrom } from '../foxleague/stadiums.ts'
+import type { FoxConfig, PrizeSplit, ShopStatus, Tournament } from '../foxleague/types.ts'
 
 /**
  * What reads as a double quote after asSeen: the ASCII one, the typographic ones, guillemets, the marks of other scripts
@@ -204,14 +206,44 @@ function rivalText(f: string[] | null, strength: number | null | undefined, mine
  * robin plays every other team twice, and FoxLeague plays one match of the whole tournament every round interval, so
  * a team's matches are spread over all of them (MNT-1). Only what FoxLeague says is shown.
  */
-function scheduleText(t: { format: string; max_teams: number; home_and_away?: boolean | null; has_third_place_match?: boolean | null; round_interval_minutes?: number | null }, groupSize: number): string {
+function scheduleText(t: { format: string; max_teams: number; home_and_away?: boolean | null; has_third_place_match?: boolean | null; round_interval_minutes?: number | null; created_at?: string }, groupSize: number, cfg?: FoxConfig | null): string {
   const interval = t.round_interval_minutes
   const span = typeof interval === 'number' && interval > 0 ? scheduleSpanMinutes(t.format, t.max_teams, t.home_and_away === true, interval, groupSize, t.has_third_place_match === true) : null
   const parts = [
-    t.format === 'round_robin' && t.home_and_away === true ? `home and away (2 x ${known(t.max_teams - 1)} matches)` : '',
+    t.format === 'round_robin' && t.home_and_away === true ? `home and away (2 x ${known(t.max_teams - 1)} matches)${hasStadiums(t, cfg) ? ', with home stadiums' : ''}` : '',
     span !== null && interval ? `one match of the whole tournament every ${interval} min: its ${span / interval + 1} matches with ${known(t.max_teams)} teams take about ${Math.round(span / 60)} h` : '',
   ].filter(Boolean)
   return parts.length ? `, ${parts.join(', ')}` : ''
+}
+
+/**
+ * This team's running round robins with home stadiums: what a bigger one costs, where the team stands and, for each of
+ * its next home matches, the win chance with the free stadium and with the largest. The visitors' seven stats fall by
+ * the stadium's percent after their condition, so their strength falls by the same (docs/FOXLEAGUE-INTEGRATION.md 39).
+ */
+function stadiumLines(s: AgentSnapshot): string[] {
+  const out: string[] = []
+  const mine = s.players.length ? elevenFor1v1(s, new Date(s.takenAt)).strength || null : null
+  const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
+  for (const t of s.stadiums ?? []) {
+    const T = `T${known(t.tournamentId)}`
+    if (!t.terms) {
+      out.push(`Home stadiums in ${T}: could not be read (no stadium is booked until they are)`)
+      continue
+    }
+    const { free_seats: free, max_seats: max, step_seats: step, step_price_foxsy: price, booking_open: open } = t.terms
+    const others = t.table ? [1, 2, 3].filter(n => n !== t.table!.place).map((n, i) => (t.table!.ahead[i] === undefined ? '' : `${nth(n)} has ${t.table!.ahead[i]}`)).filter(Boolean) : []
+    const table = t.table ? `. You are ${nth(t.table.place)} of ${t.table.teams} there with ${t.table.points} points from ${t.table.played} matches${others.length ? `; ${others.join(', ')}` : ''}` : ''
+    out.push(`Home stadiums in ${T}: your home matches there have the free ${seatsText(free)} seats (the visitors play ${stadiumEdge(free)} percent weaker); ${open ? `each ${seatsText(step)} seats more cost ${price} FOXSY for that match, up to ${seatsText(max)} seats for ${stadiumPrice(t.terms, max) ?? 'unknown'} FOXSY (${stadiumEdge(max)} percent weaker)` : "FoxLeague's stadium booking is not open now"}${table}`)
+    for (const m of t.home) {
+      const at = (seats: number) => winChance({ myElo: s.profile?.elo_rating ?? null, oppElo: m.elo, myStrength: mine, oppStrength: m.strength === null ? null : m.strength * (1 - stadiumEdge(seats) / 100) })
+      // Without the rival's eleven the seats change nothing the estimate can show.
+      const chance = m.strength === null || mine === null ? 'win chance unknown (their eleven could not be read)' : `win chance about ${chanceText(at(free))} with the free stadium, ${chanceText(at(max))} with ${seatsText(max)} seats`
+      const state = m.seats === null ? 'its stadium could not be read' : m.seats !== free ? `${seatsText(m.seats)} seats booked already` : !m.open || !open ? 'no booking is open for it now' : chance
+      out.push(`Home match ${MATCH_ID.test(m.id) ? m.id : word(m.id, 64)} of ${T} vs ${m.opponent ? `"${txt(m.opponent, 20)}"` : 'TBD'} at ${when(m.kickoff)}, locks ${when(m.locksAt)}: ${state}`)
+    }
+  }
+  return out
 }
 
 /**
@@ -439,6 +471,12 @@ function levelLines(s: AgentSnapshot): string[] {
       : 'Fusion: a card drawn from the fusion pool (inputs synced first)',
     )
   }
+  // FoxLeague's home stadiums: whether a round robin with home and away created now gets them. The prompt has the rules.
+  if (s.config?.stadiums) {
+    const from = stadiumsFrom(s.config)
+    const at = from === null ? null : (s.config.stadiums.new_tournaments_from ?? s.config.stadiums.tournaments_live_from)
+    out.push(`Home stadiums: ${whenLive(from !== null && from <= now.getTime(), at)}${at ? `: a round robin with home and away created since ${when(at)} has them` : ''}`)
+  }
   // The ELO pair cap (FoxLeague's elo_pair_cap, MNT-3): a fact for the plan, no rule of the executor.
   const pc = s.config?.elo_pair_cap
   if (pc) out.push(`ELO pair cap: ${whenLive(eloPairCapLive(s.config, now), pc.live_from)}: the same two teams move ELO in at most ${known(pc.per_day)} meetings a game day (from ${known(pc.reset_hour_utc)}:00 UTC), ranked, 1v1s and tournaments of every level together; a later meeting that day still counts for the result, the prize, XP and competitive matches but moves no ELO for either team (a forfeit always costs its ELO), and ranked draws no team already met that often; the rivals listed below and your tournament opponents of the game day show their meetings today once it is live`)
@@ -535,6 +573,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     // FoxLeague's /tournaments/my carries no seat count; the public list does (INT-3, audit 2026-11-22).
     const seatsOf = (t: Tournament) => (typeof t.participant_count === 'number' ? t.participant_count : s.market.openStandard.find(x => x.id === t.id)?.participant_count)
     for (const t of a.myTournaments?.active ?? []) out.push(`My active tournament: T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${word(t.status)} fee ${known(t.entry_fee_foxsy)}${t.status === 'open' && leaveLockLive(s.config) && seatsOf(t) === t.min_teams ? ' (seats locked: at its minimum, no leave until more teams join)' : ''}${a.unseatedCreated?.includes(t.id) ? ` (created by you, with no seat of yours: take it with join_tournament${organizerFeesLive(s.config, new Date(s.takenAt)) ? ', or unfilled at its deadline it keeps your organizer deposit' : ''})` : ''}${outOfEdition(s, t.id) ? ' (your team is out of it: other tournaments are open to it again)' : ''}`)
+    out.push(...stadiumLines(s))
     // Its own open creations with a range: FoxLeague lets the creator widen one while it is open for joining (only one
     // this agent created itself: a range the owner set with the same team is the owner's).
     for (const t of a.myTournaments?.active ?? []) {
@@ -654,7 +693,7 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
   // The join rule's schedule test (BEH-3): its own team only; an unread calendar is said once, not under every line.
   let calendarBlind = false
   for (const t of listed) {
-    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${known(t.participant_count, '?')}/${known(t.max_teams)} (min ${known(t.min_teams)}) fee ${known(t.entry_fee_foxsy)} deadline ${when(t.deadline)} starts ${when(t.starts_at)}${scheduleText(t, s.config?.tournament_defaults?.groups_knockout_group_size ?? 4)}${t.is_private ? (t.invited ? ', private, you are invited' : ', private') : ''}${otherSplit(s, t.prize_split) ? `, ${otherSplit(s, t.prize_split)}` : ''}${ovrRange(t)}${fullClosed(t, seatedIn)}${rangeClosed(s, t)}`)
+    out.push(`  T${known(t.id)} "${txt(t.title, 60)}" ${word(t.tier)} ${word(t.format)} ${known(t.participant_count, '?')}/${known(t.max_teams)} (min ${known(t.min_teams)}) fee ${known(t.entry_fee_foxsy)} deadline ${when(t.deadline)} starts ${when(t.starts_at)}${scheduleText(t, s.config?.tournament_defaults?.groups_knockout_group_size ?? 4, s.config)}${t.is_private ? (t.invited ? ', private, you are invited' : ', private') : ''}${otherSplit(s, t.prize_split) ? `, ${otherSplit(s, t.prize_split)}` : ''}${ovrRange(t)}${fullClosed(t, seatedIn)}${rangeClosed(s, t)}`)
     // What the join rule's schedule test answers now, so the plan does not propose a seat it will refuse (BEH-3).
     const worn = s.team && s.auth && !s.watchOnly ? scheduleRefusal(s, t, new Date(s.takenAt)) : null
     if (worn && /could not be read/.test(worn)) calendarBlind = true
