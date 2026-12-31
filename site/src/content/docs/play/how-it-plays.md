@@ -57,8 +57,8 @@ the normal tick).
   the ones in force before every plan. The agent sees each card's yellow cards, ban with the time it lasts
   and injury, also on the cards at auction. It starts no match, 1v1 or tournament entry while an injured player is in
   your starting eleven: it saves an eleven without him first. Before a 1v1 it counts 11 match-fit players in your
-  whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield
-  player (never by a keeper), so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
+  whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved by an outfield
+  player first and by a spare keeper only when none is left, so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
   that would really play: a tired starter counts as the player FoxLeague would put in that place.
   While its own 1v1 waits for an opponent it lists, fuses or tires no player when that would leave fewer than 11 fit ones. It never fuses an injured
   or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It

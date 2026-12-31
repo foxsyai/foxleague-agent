@@ -18,10 +18,13 @@ const ctx: RulesContext = {
   settings: TEST_SETTINGS, now: new Date(), canList: { can_list: true } as never, floorPrice: 700,
   waitingRivals: new Map([[950, { userId: 900, elo: 900, strength: 400 }]]) as never,
 }
-/** Our own 1v1 T950 waits (null: none does). Seven outfield starters are tired, the six outfield cards of the bench fit. */
+/**
+ * Our own 1v1 T950 waits (null: none does). Seven outfield starters are tired, the six outfield cards of the bench fit;
+ * its keeper is tired too, so no last resort covers the seventh shirt (KEEPER-1 of SYNC-12, FoxLeague of 30 Dec 2026).
+ */
 const waits = (extra: PlayerView[], challenge: object | null = {}): AgentSnapshot => {
   const s = snapshot(extra)
-  for (const p of s.players) if (p.nonce >= 2 && p.nonce <= 8) p.condition = 20
+  for (const p of s.players) if ((p.nonce >= 2 && p.nonce <= 8) || p.nonce === 12) p.condition = 20
   if (challenge) s.auth!.myTournaments = { active: [{ ...(tournament(950, { max_teams: 2, min_teams: 2, creator_user_id: s.profile!.id, target_user_id: 900, targeted: true, participant_count: 1, ...challenge }) as { tournament: object }).tournament }], completed: [] } as never
   return s
 }

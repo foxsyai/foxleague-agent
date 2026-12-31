@@ -3,8 +3,9 @@
 //   SYNC11-1   the agents' manual keeps FoxLeague's wording of that day; every page is decided (the commit it is synced to
 //              is pinned by the newest sync test, SYNC-12).
 //   WALLET-1   the 1v1 match-fit count asks the cards outside the 18 too, as FoxLeague's gate does since #957.
-//   WALLET-2   guard: a card FoxLeague would not bring on (tired, injured, listed, in its transfer cooldown, a keeper for
-//              an outfield shirt) is not counted, nor one that could not be read.
+//   WALLET-2   guard: a card FoxLeague would not bring on (tired, injured, listed, in its transfer cooldown) is not
+//              counted, nor one that could not be read; a keeper for an outfield shirt is, since FoxLeague's version of
+//              30 Dec 2026 and only as the last resort (KEEPER-1 of SYNC-12).
 //   WALLET-3   the strength a 1v1 is judged by is the eleven that would play: a tired starter counts as the card
 //              FoxLeague puts in that shirt, never as more than itself.
 //   WALLET-4   the order of the cards is FoxLeague's own (its shared vectors, out_cards_vectors.json).
@@ -34,10 +35,13 @@ const ctx = (more: Partial<RulesContext> = {}): RulesContext => ({ settings: TES
 const oneVOne = () => tournament(77, { max_teams: 2, min_teams: 2, format: 'knockout', creator_user_id: 900 }, [{ user_id: 900, wallet_address: OTHER }]) as TournamentDetail
 const join = (s: ReturnType<typeof snapshot>, more: Partial<RulesContext> = {}) => checkAction({ type: 'join_tournament', tournament_id: 77 }, s, ctx({ tournament: oneVOne(), ...more }))
 const challenge = (s: ReturnType<typeof snapshot>, more: Partial<RulesContext> = {}) => checkAction({ type: 'create_challenge', tier: 'silver', stake_foxsy: 1000, target_user_id: 900, deadline_minutes: 60 }, s, ctx(more))
-/** Starters 2 to 8 (4 DEF, 3 MID) tired: one more than the six outfield cards of the bench. */
+/**
+ * Starters 2 to 8 (4 DEF, 3 MID) tired: one more than the six outfield cards of the bench. Its keeper is tired too, so
+ * only `extra` can take the seventh shirt (a fit keeper takes it since FoxLeague's version of 30 Dec 2026, KEEPER-1).
+ */
 const sevenTired = (extra: PlayerView[]) => {
   const s = snapshot(extra)
-  for (const p of s.players) if (p.nonce >= 2 && p.nonce <= 8) p.condition = 20
+  for (const p of s.players) if ((p.nonce >= 2 && p.nonce <= 8) || p.nonce === 12) p.condition = 20
   return s
 }
 
@@ -69,13 +73,19 @@ test('WALLET-2 guard: a card FoxLeague would not bring on is not counted', () =>
     ['its listing unread', card(30, 'MID', 'reserve', { listed: undefined as unknown as boolean })],
     ['its stats unread', card(30, 'MID', 'reserve', { syncedTotal: Number.NaN })],
     ['in its transfer cooldown', card(30, 'MID', 'reserve', { transferLockedUntil: until })],
-    ['a keeper for an outfield shirt', card(30, 'GK', 'reserve')],
   ]
   for (const [why, extra] of out) {
     const v = join(sevenTired([extra]))
     assert.equal(v.ok, false, why)
     assert.match(String(v.refusal), /only 10 match-fit players/, why)
   }
+  // FoxLeague's rule of 30 Dec 2026 (it was "never" until then): a fit keeper takes the outfield shirt, but only when no
+  // outfield card is left for it.
+  const keeper = sevenTired([card(30, 'GK', 'reserve')])
+  assert.equal(join(keeper).ok, true, String(join(keeper).refusal))
+  assert.ok(rules.elevenAtLock(keeper, new Date()).eleven.includes(30))
+  const cover = sevenTired([card(30, 'GK', 'reserve'), card(31, 'FWD', 'reserve')])
+  assert.deepEqual([30, 31].map(n => rules.elevenAtLock(cover, new Date()).eleven.includes(n)), [false, true])
 })
 
 test('WALLET-3 a tired starter counts as the card that takes its shirt, never as more than itself', () => {
