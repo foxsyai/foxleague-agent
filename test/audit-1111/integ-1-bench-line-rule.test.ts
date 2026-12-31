@@ -7,6 +7,8 @@
 // line_distance (:4084-4091) is None between the keeper line and any outfield line, find_best_sub never returns the
 // bench keeper for an outfield shirt, and a starter nobody relieves stays unfit: fit_count < 11 = forfeit.
 // The agent counts 11 fit cards of the 18 whatever their line (src/executor/rules.ts:823-828, :1096-1097, :1284-1285).
+// Since FoxLeague's version of 30 Dec 2026 (#980, KEEPER-1 in test/sync-1230) a fit keeper does take an outfield shirt
+// once no field player is left for it, so the squads below have their bench keeper out too: still 10 fit, still refused.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { checkAction, type RulesContext } from '../../src/executor/rules.ts'
@@ -17,36 +19,37 @@ import type { TournamentDetail } from '../../src/foxleague/types.ts'
 const ctx = (more: Partial<RulesContext> = {}): RulesContext => ({ settings: TEST_SETTINGS, opponent: { userId: 900, elo: 900, strength: 400 }, oneVOneWithOpponentThisWeek: 0, now: new Date(), ...more })
 const oneVOne = () => tournament(77, { max_teams: 2, min_teams: 2, format: 'knockout', creator_user_id: 900 }, [{ user_id: 900, wallet_address: OTHER }]) as TournamentDetail
 
-test('INTEG-1 join: 7 tired outfield starters, a bench of 1 keeper + 6 outfielders: FoxLeague forfeits (10 fit), the agent must not pay the stake', () => {
+test('INTEG-1 join: 7 tired outfield starters, a bench of 1 tired keeper + 6 outfielders: FoxLeague forfeits (10 fit), the agent must not pay the stake', () => {
   const s = snapshot()
-  // Starters 2..8 (4 DEF, 3 MID) under the field minimum of 30; the keeper, 1 MID and 2 FWD fit; the bench (GK + 6 outfield) fit.
-  for (const p of s.players) if (p.nonce >= 2 && p.nonce <= 8) p.condition = 20
-  // FoxLeague: 7 unfit outfield shirts, 6 fit outfield bench cards, the bench keeper never takes an outfield shirt
+  // Starters 2..8 (4 DEF, 3 MID) under the field minimum of 30; the keeper, 1 MID and 2 FWD fit; the bench: 6 outfield cards fit, its keeper (12) tired.
+  for (const p of s.players) if ((p.nonce >= 2 && p.nonce <= 8) || p.nonce === 12) p.condition = 20
+  // FoxLeague: 7 unfit outfield shirts, 6 fit outfield bench cards, no fit keeper for the last resort
   // => one unfit starter stays => fit_count 10 => forfeit => the paid join is refused (refund, gas lost).
   const v = checkAction({ type: 'join_tournament', tournament_id: 77 }, s, ctx({ tournament: oneVOne() }))
   assert.equal(v.ok, false, `the agent would pay ${v.foxsy / 10n ** 18n} FOXSY into a join FoxLeague refuses as not match-fit`)
-  assert.match(String(v.refusal), /match-fit/)
+  assert.match(String(v.refusal), /only 10 match-fit/)
 })
 
 test('INTEG-1 create: the same squad creates no targeted challenge (the creator seat goes through the same gate after its stake)', () => {
   const s = snapshot()
-  for (const p of s.players) if (p.nonce >= 2 && p.nonce <= 8) p.condition = 20
+  for (const p of s.players) if ((p.nonce >= 2 && p.nonce <= 8) || p.nonce === 12) p.condition = 20
   const v = checkAction({ type: 'create_challenge', tier: 'silver', stake_foxsy: 1000, target_user_id: 900, deadline_minutes: 60 }, s, ctx())
   assert.equal(v.ok, false, 'the agent would create the 1v1 and pay its own stake into a seat FoxLeague refuses as not match-fit')
-  assert.match(String(v.refusal), /match-fit/)
+  assert.match(String(v.refusal), /only 10 match-fit/)
 })
 
-test('INTEG-1 from 13 November: one tired outfield starter and a bench whose 6 outfielders are injured (the bench keeper is fit)', () => {
+test('INTEG-1 from 13 November: one tired outfield starter and a bench whose 7 cards are all injured', () => {
   const s = snapshot()
   s.config!.card_bans = { live: true, live_from: '2026-11-13T14:00:00Z', yellow_cards_per_ban: 3 }
   const until = new Date(Date.now() + 3 * 86_400_000).toISOString()
   for (const p of s.players) {
     if (p.nonce === 2) p.condition = 20 // one DEF starter under 30
-    if (p.nonce >= 13) p.injuredUntil = until // the six outfield bench cards are out (squad_would_forfeit holds them out)
+    if (p.nonce >= 12) p.injuredUntil = until // the seven bench cards are out (squad_would_forfeit holds them out)
   }
-  // The agent counts 10 fit starters + the bench keeper = 11; FoxLeague finds no outfield card for the tired shirt: 10 fit, forfeit.
+  // 10 fit starters and nobody for the tired shirt: 10 fit, forfeit.
   const v = checkAction({ type: 'join_tournament', tournament_id: 77 }, s, ctx({ tournament: oneVOne() }))
-  assert.equal(v.ok, false, 'the agent would pay a stake FoxLeague refuses: the bench keeper cannot relieve a tired defender')
+  assert.equal(v.ok, false, 'the agent would pay a stake FoxLeague refuses: an injured card relieves nobody')
+  assert.match(String(v.refusal), /only 10 match-fit/)
 })
 
 // Added with the fix: the count is FoxLeague's own, no stricter (tournament_simulator.rs find_best_sub, last_resort_keeper).

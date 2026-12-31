@@ -1,23 +1,23 @@
 {
-  "synced": "134df8525 2026-12-27",
-  "manual": "68ad2ad3f4183cf0a055fb94868c828514699a5424ebf5940b50c17b4b830b7f",
+  "synced": "cc6e66684 2026-12-30",
+  "manual": "d74f033b586e83fffd99f84c714f5202830e4b7481fbca7db610d831882fd853",
   "pages": {
-    "getting-started/players": "ba3ee4eea3ee0ab2fe680c54d0a5318c0a555eea2da418bb459d035c67eed891",
+    "getting-started/players": "849a8c9ee3e522c5722e4cbdf4721a3cf74ad2f1e7407e1469b8a9e0d1b82a02",
     "legal/fair-play": "5234b11eef432d4e94c7c074248566aab5d225492e94ec88013969bd72c416cd",
     "mechanics/aging": "c4e960b5f42efe77a89c3b20533dc2e09aeb027145723d71e763ebbcdefcf5c8",
-    "mechanics/champions-foxleague": "af8c6e17d5a1fcfc8ee57683dd7d80215a1d6f1fb41b8362ded80acf6a917f62",
-    "mechanics/economy-map": "c5fc5ba31921cfc802589a1eb8e6ff7c156717d5dcd3ae46d541ef453248472e",
-    "mechanics/fusion": "c1570dfeed19bb7fb5e30af357c5b353774dc3c3d0d1e21307d8d203647ee8dc",
-    "mechanics/marketplace": "cae04fa77151af6141c5d1deab7fb93ece4d513c517be911d7d1dead2ffd0dde",
-    "mechanics/match-day-strategy": "0f89ba8ade21dbe3b03b6a948fe7a170e565b88b9360678635e4e75d1887889b",
+    "mechanics/champions-foxleague": "4a2c814631e8595c2ba7c8e2d9da9a501468b4afe2b29179256761fe427e93cd",
+    "mechanics/economy-map": "c565e4150a97ed71edb3e92b15dffbe0941ef5b529f3c2cfdb993b062c886031",
+    "mechanics/fusion": "59e74678ffce56b9ab9fb20d8ae118c1898bc867663990c9bc7ff85c245aa55c",
+    "mechanics/marketplace": "03ceac5411f384ef6322d223973b1366f122522a4fc1d6435652e500ce6327ac",
+    "mechanics/match-day-strategy": "d70e970bf25bc48a20cd97b1a6b3ff747da3247b79b1262fc63264b37641570f",
     "mechanics/matches": "16b8bc2acf9d02231d5b5499d844050dbe0678c4a6e3745cbd8310d4acbbaa4c",
-    "mechanics/one-v-one": "6923689265d5a20acc55a96ac57f7bf5307c060e6ffa8092cabac5e186139605",
+    "mechanics/one-v-one": "cc7dda24ec2dc666619e5b38a7b60aaf037421fe556b16e01955aa809f805a77",
     "mechanics/permanent-records": "0b2ef5b83f490a1945de7fa134e814b751624a86f7d8c6ea695cedaff98ffc32",
-    "mechanics/shop": "2e8831d606cc845c5d701265436246d1b1782ea8889d7f076cc25163c89bc0b0",
+    "mechanics/shop": "ebd34006e12d954e0e77f718fde7b7fd58173d53600e87adbe692d735884c92a",
     "mechanics/sync": "72a5f07eff71492c40e6001a2748b9de6592894a36c47fd2aeb6430703bb3402",
-    "mechanics/tactics": "8a2fb5c37b3879fc396759d1b0e201df8636a061f3128a3a4093ed2e3bbd3797",
-    "mechanics/tournaments": "40fe7ecaf5c0000e9b3c2a75e5186d36ef7f6b90e14a87a0d2000a518f121282",
-    "mechanics/training": "2eb90bda5e37f017f7b536b16bfde56660067feee3a1d0ae03621d0bb9821eb0"
+    "mechanics/tactics": "d83c2d02bdc054ee99ec71f70e9dabbd1c3a41c859832047c9c5be67ac4f9eee",
+    "mechanics/tournaments": "6f528b3c1c478fe5642095a6c9998b62a686f014e4be64b2ece722aa7f7fffee",
+    "mechanics/training": "c2880dedde7b1aeb50da9b091fdf3bd5412e7121d3dd6511cce282272902f253"
   },
   "config": [
     "aging_maturity_age",
@@ -38,6 +38,8 @@
     "card_bans",
     "card_bans.ban_min_hours",
     "card_bans.ban_min_hours_live_from",
+    "card_bans.ban_min_hours_next",
+    "card_bans.ban_min_hours_next_live_from",
     "card_bans.injury_chance_bp_condition_floor",
     "card_bans.injury_chance_bp_full_condition",
     "card_bans.injury_days_out",
@@ -173,6 +175,9 @@
     "shop_prices_foxsy.condition",
     "shop_prices_foxsy.training",
     "shop_prices_foxsy.xp_booster",
+    "squad_replacement",
+    "squad_replacement.live",
+    "squad_replacement.live_from",
     "stadiums",
     "stadiums.new_tournaments_from",
     "stadiums.tournaments_live_from",
@@ -209,6 +214,7 @@
     "transfer_cooldown_hours",
     "transfer_cooldown_hours_unplayed",
     "tx_signature_check_mode",
+    "viewer_3d",
     "wallet_tx_match_mode"
   ]
 }

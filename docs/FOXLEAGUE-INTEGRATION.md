@@ -1857,7 +1857,8 @@ Live: `/api/config` `auction_*`, `marketplace_min_list_price_foxsy`, `marketplac
 2. **Transaction** (`frontend/src/pages/Marketplace.tsx:1099-1134`): **receiver = your own address**,
    value 0, gas 15,000,000, version 1:
    `ESDTNFTTransfer@46584c502d366632386535@<nonce hex>@01@<players SC hex>@61756374696f6e4c697374@<reserve atomic hex>`.
-   Reserve in whole FOXSY, at least 500; the web app caps it at 1,000,000 (`Marketplace.tsx:198`).
+   Reserve in whole FOXSY, at least 500; the web app caps it at 10,000,000 (1,000,000 until
+   2026-12-30, #978); the agent lists at 1,000,000 at most.
 3. **No backend call afterwards.** The indexer's `auction_listed` event creates the listing. Do not call
    `POST /api/marketplace/list`: it is the legacy fixed-price path (`backend/src/auction_settle_keeper.rs:17-23`).
    Wait until the card has left the wallet before listing another (the `new NFT data on sender` race,
@@ -2369,7 +2370,8 @@ ahead). No contract changed.
   counts as FoxLeague's `auto_substitute` does (`matchFit` in `src/executor/rules.ts`): a tired outfield starter is
   relieved only by a fit outfield bench card, a tired keeper by a fit bench keeper or, as the last resort, by a fit
   outfield bench card, and an injured bench card is off the bench. Eleven fit cards among the 18 are not enough when
-  the bench keeper is the one left for an outfield shirt.
+  the bench keeper is the one left for an outfield shirt. (Since then: the whole wallet, section 38; a keeper in the
+  field as the last resort, section 40.)
 - Leaves a card injured past a tournament's last match out of the condition its schedule is weighed against.
 - Refuses an injured or suspended card as a fusion input, whatever FoxLeague's pre-check answers.
 - Refuses a bid on a card whose injury cannot be read; an injured card may be bid on when its price deserves it (the
@@ -2734,3 +2736,25 @@ contract reads open for the payment's hash, then used (1) or refunded (2).
 - A booked payment is watched until the mark says used or refunded, 31 days at most: only the mark takes it off the caps.
 - A plan sees the terms, its place in the table and its next 4 home matches of each such tournament, with the win chance in
   the free stadium and in the largest: the agent's estimate on neutral ground moved by the measured table above.
+
+## 40. FoxLeague of 2026-12-30 (origin/main a628a922a, promote #1002; manual cc6e66684): bans of 24 hours, a keeper in the field, a missing card replaced
+
+Read on 2026-12-31 through git only (FoxLeague's repository next to this one, read only) and through one public read of
+`/api/config`, which already answers the new keys: this version is live on mainnet. 17 pages of FoxLeague's manual
+changed, 11 of them among the 16 the agents take in. Of the 58 routes the agents call, 4 changed their shape:
+`GET /api/config` (`card_bans.ban_min_hours_next`, `card_bans.ban_min_hours_next_live_from`, `squad_replacement`,
+`viewer_3d`), `GET /api/shop/status` (`training` may be null when FoxLeague could not read it, before it answered zeros; new
+`tournament_xp`), `GET /api/tournaments/upcoming-matches` (the stadium of each match) and `POST /api/matches/play` (the
+looks of the players). No field the agent reads is gone.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #983 and #991 (owner 2026-12-28): a yellow card ban made by a match that kicks off from `card_bans.ban_min_hours_next_live_from` (Tue 29 Dec 2026 18:00 UTC) lasts `ban_min_hours_next` (24) hours instead of 48. `suspended_until` is one minute after them, so a match exactly 24 hours later is missed; with the 48 hours one exactly then was played. A ban of an earlier kickoff keeps its 48. `ban_min_hours` answers the hours of a match that kicks off now (24 since that evening); both `next` keys are null while the second moment is off | The rules read each card's `suspended_until`, so they were right. The plan's line said that a match exactly 24 hours later is played and gave the bans of before that evening 24 hours | The "Cards and injuries" line reads the second pair too: before its moment both rules, after it the new one, with the bans of before keeping the time their card shows. A pair that cannot be read is said to be unread (BAN24-1) |
+| #980 and #993 (owner 2026-12-28, no switch): when no shirt finds a card by the lines any more, the shirt of a tired or transfer-locked outfield starter takes the best card left whatever its position, by whole OVR, the first on a tie (the bench in its saved order, then the wallet by card number): in practice a fit keeper. The same decision (`settle_squad`) is the 1v1 create and join gate and the strategy lock, so 11 cards that can play are always enough. An injured card's shirt took any card before | The 1v1 count was too strict: seven tired outfield starters with six fit field players on the bench and a fit bench keeper were 10 for the agent and are 11 for FoxLeague | `elevenAtLock` takes the same step in the same order (KEEPER-1). `elevenFor1v1` judges the 1v1 by that eleven or by the saved one, whichever is weaker. The prompt's sentence and the refusal's words say it |
+| #980 and #993: `squad_replacement`, from Fri 1 Jan 2027 14:00 UTC. A card of the saved 18 in an auction at the lock is replaced as an injured one is, while the wallet holds 18 cards outside auctions; below that the match is forfeited 3-0. A card that left the 18 for good (sold, sent, fused, listed on another marketplace) is replaced in the saved squad within seconds while the team has a place in a tournament or 1v1 and the wallet has a full 11 + 7. A create, a join, an invitation and a challenge still refuse a listed card of the 18 | None: the agent lists, sends and fuses no card of its 18 and starts no match, 1v1 or entry while one of them is listed or missing. Undecided, the switch would have given every plan the generic "a FoxLeague rule your instructions do not cover yet" line and told the owner of an unknown rule | The refusals stay, stricter than the game (the owner decides on that). `squad_replacement` is in `NOT_RULE_SWITCHES` (`config-watch.ts`): no line of its own, nothing told to the owner (SQUAD-REPL-1) |
+| #978: the web app takes an auction reserve up to 10,000,000 FOXSY (1,000,000 before) | None | Nothing changed: the agent lists at 1,000,000 at most |
+| #999 and the training page: a session over the free ones uses a banked slot; a slot not used waits for the next days | None: the training rule and the slot purchase count the banked slots already (`trainingDayRefusal`, `slotPurchaseRefusal`) | Nothing changed |
+| `tournament_xp` of `GET /api/shop/status`: the XP reward of a featured tournament while it runs (2x for 48 hours for the winner, 1.5x for 24 hours for the runner-up). It does not stack with the XP booster: the highest counts for a match | A booster bought while a 2x reward runs doubles the training alone | Nothing changed (open in the security review) |
+| Least used button, the notification of a cancelled tournament, sounds, the 3D viewer (`viewer_3d`) | None: app features | The manual copy carries the wording |
+
+The game manual copy is synced to `cc6e66684` (16 pages; 11 changed).

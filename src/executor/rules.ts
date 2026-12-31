@@ -1388,49 +1388,64 @@ export function shirtScore(p: Pick<PlayerView, 'position' | 'synced'>, line: num
 /**
  * The eleven FoxLeague would play from the saved one now and how many of its shirts a match-fit card wears: the
  * decision its 1v1 gate and its strategy lock share (tournament_simulator.rs settle_squad, FoxLeague #957 of 24 Dec
- * 2026; fewer than 11 is a forfeit, refused after the stake is paid). Fit: condition, no transfer cooldown, not
- * injured. A starter that is not gives its shirt to the best fit card of the bench and of the rest of the wallet (none
- * that is listed for sale, none whose listing or stats are unread): the shirt's own line first, then the nearest one, never a
- * keeper in an outfield shirt; then the higher score, the bench before the wallet, the lower number. A keeper's shirt
- * no keeper can take goes to the best outfielder as the last resort. With no card for it the starter keeps the
- * shirt and counts as unfit. The saved eleven fits its formation and has no injured starter (squadLegal), so a starter's
- * position is its shirt's line and the shirts are taken in order (audit 2026-11-11, INTEG-1).
+ * 2026 and #980 of 28 Dec; fewer than 11 is a forfeit, refused after the stake is paid). Fit: condition, no transfer
+ * cooldown, not injured. A starter that is not gives its shirt to the best fit card of the bench and of the rest of the
+ * wallet (none that is listed for sale, none whose listing or stats are unread): the shirt's own line first, then the
+ * nearest one; then the higher score, the bench before the wallet, the lower number. The shirts are taken in order, an
+ * injured starter's after the tired ones. The last resort (KEEPER-1): a goal no keeper can take goes to the best
+ * outfielder, an injured starter's shirt no outfielder can take to the best keeper and, once every shirt had its turn, a
+ * tired one's too. So 11 fit cards of any line are always enough. With no card for it the starter keeps the shirt and
+ * counts as unfit. The saved eleven fits its formation and has no injured starter where a stake depends on it
+ * (squadLegal), so a starter's position is its shirt's line (audit 2026-11-11, INTEG-1).
  */
 export function elevenAtLock(s: AgentSnapshot, at: Date): { eleven: number[]; fit: number } {
   const lineup = s.team?.lineup ?? []
   const bench = s.team?.substitutes ?? []
   const min = s.config?.min_field_condition ?? Number.NaN
   const fit = (p: PlayerView): boolean => p.condition >= min && !p.transferLockedUntil && !outInjured(p, at)
+  // The bench in its saved order, then the wallet by card number: FoxLeague's order, which decides a tie.
   const pool = [
     ...bench.map(n => ({ p: card(s, n), wallet: 0 })),
-    ...s.players.filter(p => !lineup.includes(p.nonce) && !bench.includes(p.nonce)).map(p => ({ p, wallet: 1 })),
+    ...s.players.filter(p => !lineup.includes(p.nonce) && !bench.includes(p.nonce)).sort((a, b) => a.nonce - b.nonce).map(p => ({ p, wallet: 1 })),
   ].filter((c): c is { p: PlayerView; wallet: number } => Boolean(c.p && fit(c.p) && c.p.listed === false && Number.isFinite(c.p.syncedTotal)))
-  let filled = 0
-  const eleven = lineup.map(n => {
-    const starter = card(s, n)
-    if (!starter) return n
-    if (fit(starter)) {
-      filled++
-      return n
-    }
-    const shirt = LINE[starter.position]
-    const best = pool
+  type Cover = (typeof pool)[number]
+  const eleven = [...lineup]
+  const starters = lineup.map((n, i) => ({ i, p: card(s, n) })).filter((x): x is { i: number; p: PlayerView } => x.p !== undefined)
+  const unfit = starters.filter(x => !fit(x.p))
+  let filled = starters.length - unfit.length
+  /** The best card of the shirt's line, else of the nearest one; a keeper for the goal and only for it (best_for_shirt). */
+  const byLine = (shirt: number): Cover | undefined =>
+    pool
       .filter(c => (LINE[c.p.position] === 0) === (shirt === 0))
       .map(c => ({ c, distance: Math.abs(LINE[c.p.position] - shirt), score: shirtScore(c.p, shirt) }))
       .sort((a, b) => a.distance - b.distance || b.score - a.score || a.c.wallet - b.c.wallet || a.c.p.nonce - b.c.p.nonce)[0]?.c
-      // Only a goal without a keeper gets here with cards left: by whole OVR, the first on a tie (last_resort_keeper).
-      ?? (shirt === 0 ? pool.reduce<(typeof pool)[number] | undefined>((top, c) => !top || Math.floor(syncedSum(c.p) / 7) > Math.floor(syncedSum(top.p) / 7) ? c : top, undefined) : undefined)
-    if (!best) return n
-    pool.splice(pool.indexOf(best), 1)
+  /** The best card left whatever its line, by whole OVR, the first on a tie (last_resort_keeper, cover_for_a_ban). */
+  const anyCard = (): Cover | undefined => pool.reduce<Cover | undefined>((top, c) => (!top || Math.floor(syncedSum(c.p) / 7) > Math.floor(syncedSum(top.p) / 7) ? c : top), undefined)
+  const give = (i: number, c: Cover): void => {
+    pool.splice(pool.indexOf(c), 1)
+    eleven[i] = c.p.nonce
     filled++
-    return best.p.nonce
-  })
+  }
+  const injured = (p: PlayerView): boolean => outInjured(p, at)
+  const open: number[] = []
+  for (const { i, p } of [...unfit.filter(x => !injured(x.p)), ...unfit.filter(x => injured(x.p))]) {
+    const shirt = LINE[p.position]
+    const best = byLine(shirt) ?? (shirt === 0 || injured(p) ? anyCard() : undefined)
+    if (best) give(i, best)
+    else open.push(i)
+  }
+  // Every shirt had its turn: the ones still open are tired outfielders' and the cards left are keepers.
+  for (const i of open) {
+    const best = anyCard()
+    if (best) give(i, best)
+  }
   return { eleven, fit: filled }
 }
 
 /**
  * Our eleven as a 1v1 is judged by: the weaker of the saved one and the one FoxLeague would play (elevenAtLock), so a
- * tired starter counts as the card that takes its shirt and never as more than itself (WALLET-3). `note` says so.
+ * tired starter counts as the card that takes its shirt and never as more than itself (WALLET-3). `note` says so. A
+ * keeper in the field counts with its own stats, as FoxLeague plays it: a strong one raises nothing (KEEPER-1).
  */
 export function elevenFor1v1(s: AgentSnapshot, at: Date): { lineup: number[] | undefined; strength: number; note: string } {
   const saved = lineupStrength(s)
@@ -1443,7 +1458,7 @@ export function elevenFor1v1(s: AgentSnapshot, at: Date): { lineup: number[] | u
 
 /** The words of the 1v1 gate's refusal: what counts as match-fit and who may take a tired starter's shirt. */
 const matchFitRefusal = (fit: number, minCondition: number): string =>
-  `only ${fit} match-fit players for the eleven shirts (condition >= ${minCondition}, no transfer cooldown, not injured, not listed; the whole wallet was counted, a tired outfield starter is relieved only by a fit outfield card, never by a keeper)`
+  `only ${fit} match-fit players for the eleven shirts (condition >= ${minCondition}, no transfer cooldown, not injured, not listed; the whole wallet was counted, a keeper in the field or a field player in goal only as the last resort)`
 
 /**
  * `at`: when the match is played (now for a game, a 1v1 or a casual test; a tournament's start for an entry). A
@@ -2272,8 +2287,9 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (c.disciplineUnread) return refuse(`#${c.nonce}'s injury could not be read: not fusing blind`)
         if (c.injuredUntil) return refuse(`#${c.nonce} is injured until ${c.injuredUntil}: an injured card cannot be fused`)
         if (c.suspended) return refuse(`#${c.nonce} is suspended (a yellow card ban to serve): a suspended card cannot be fused`)
-        // A ban lasts at least 48 hours from the kickoff that gave it (FoxLeague #923): the card stays Suspended until then
-        // and FoxLeague's Fusion tab, pre-check and prepare refuse it, the ban served or not (BAN48-1).
+        // A ban also lasts a time from the kickoff that gave it (FoxLeague #923; 24 hours since 29 Dec 2026, #983, before that
+        // 48): the card stays Suspended until its own `suspended_until` and FoxLeague's Fusion tab, pre-check and prepare
+        // refuse it, the ban served or not (BAN48-1).
         if (c.suspendedUntil) return refuse(`#${c.nonce} is suspended until ${c.suspendedUntil}: a card inside the hours of its ban cannot be fused before then`)
         if (inSquad(s, c.nonce)) return refuse(`#${c.nonce} is in the lineup or on the bench: set a squad without it first`)
         if (c.dirty && !mint) return refuse(`#${c.nonce} has unsynced stats: sync first (the contract reads the on-chain match count)`)

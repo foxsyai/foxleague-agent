@@ -49,14 +49,15 @@ const why = (a: unknown, more: Partial<RulesContext> = {}, s = snapshot()): stri
 
 // ---- SYNC7-1 ----
 
-test('SYNC7-1 the agents\' manual keeps FoxLeague\'s wording of 21 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-11)', () => {
+test('SYNC7-1 the agents\' manual keeps FoxLeague\'s ban rule of 21 Dec in its wording of today; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-12)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
-  // The yellow card ban as FoxLeague words it now: at least 48 hours from the kickoff, from Fri 25 Dec 14:00 UTC.
-  assert.match(manual, /\*\*At least 48 hours, from Friday 25 December 2026, 14:00 UTC\.\*\*/)
-  assert.match(manual, /The card plays again only once both are behind it: one such match has served the ban \(as above\) plus those 48 hours have passed\./)
+  // The yellow card ban as FoxLeague words it now: 48 hours from the kickoff from Fri 25 Dec 14:00 UTC, 24 from Tue 29 Dec
+  // 18:00 UTC (its own words of 30 Dec, SYNC-12).
+  assert.match(manual, /\*\*A minimum time: 48 hours from Friday 25 December 2026, 14:00 UTC\. 24 hours from Tuesday 29 December 2026, 18:00 UTC\.\*\*/)
+  assert.match(manual, /The card plays again only once both are behind it: one such match has served the ban \(as above\) plus its hours have passed\./)
   assert.match(manual, /\*\*The ban waits for its match, however long that takes\.\*\*/)
-  assert.match(manual, /\*\*Suspended until \.\.\.: cannot be fused before then\*\* for a card whose ban is served while its 48 hours are not over/)
-  assert.match(manual, /Fusing clears neither: the Fusion tab refuses an injured or suspended card, a card inside the 48 hours of its ban included/)
+  assert.match(manual, /\*\*Suspended until \.\.\.: cannot be fused before then\*\* for a card whose ban is served while its hours are not over/)
+  assert.match(manual, /Fusing clears neither: the Fusion tab refuses an injured or suspended card, a card inside the hours of its ban included/)
   // The chain read budgets of the economy map (FoxLeague's audit of 19 Dec).
   assert.match(manual, /\| \*\*Blockchain checks\*\* \| 30 per wallet per minute; 60 per connection for wallets without a team; one transaction check per wallet at a time \|/)
   assert.deepEqual(undecidedPages(['mechanics/divisions.mdx', 'mechanics/fusion.mdx', 'getting-started/wallet.mdx', 'reference/faq.md']), [])
@@ -193,7 +194,7 @@ test('BAN48-3 the plan reads a card inside its time as suspended until then, the
 
 test('BAN48-4 the public pages say a ban also lasts a time (an example, no date) and that the agent never fuses a card inside it', () => {
   const page = read('site/src/content/docs/play/how-it-plays.md')
-  assert.match(page, /misses your team's next tournament match and every other one that kicks off within a set time of the match that gave the ban \(for example 48 hours\)/)
+  assert.match(page, /misses your team's next tournament match and every other one that kicks off within a set time of the match that gave the ban \(for example 24 hours\)/)
   assert.match(page, /The agent sees each card's yellow cards, ban with the time it lasts and injury/)
   assert.match(page, /It never fuses an injured or suspended card, one still inside the time of its ban included\./)
   const readme = read('README.md')

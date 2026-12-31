@@ -50,15 +50,15 @@ the normal tick).
 - **ELO pair cap**: once FoxLeague switches it on, the same two teams move ELO in only a few games a day (for example 3), ranked, 1v1s and tournaments together; a later game that day still earns its prize and XP but moves no ELO. The agent sees, for each team it could challenge and each tournament opponent of the day, how many such games the two teams played that day; it weighs a game past the cap for its XP and prize only.
 - **Yellow cards and injuries**: once FoxLeague counts them, a player with enough yellow cards in tournaments (for
   example 3) misses your team's next tournament match and every other one that kicks off within a set time of the
-  match that gave the ban (for example 48 hours); a 1v1 or a ranked game still takes the player. A foul can injure a
+  match that gave the ban (for example 24 hours); a 1v1 or a ranked game still takes the player. A foul can injure a
   player for days (for example 3, 9 or
   27, by how many injuries he takes in one match), more likely the more tired he is (for example 1 percent a foul at
   full condition, up to 3 percent at condition 30). FoxLeague sets these numbers and may change them: the agent reads
   the ones in force before every plan. The agent sees each card's yellow cards, ban with the time it lasts
   and injury, also on the cards at auction. It starts no match, 1v1 or tournament entry while an injured player is in
   your starting eleven: it saves an eleven without him first. Before a 1v1 it counts 11 match-fit players in your
-  whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield
-  player (never by a keeper), so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
+  whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved by an outfield
+  player first and by a spare keeper only when none is left, so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
   that would really play: a tired starter counts as the player FoxLeague would put in that place.
   While its own 1v1 waits for an opponent it lists, fuses or tires no player when that would leave fewer than 11 fit ones. It never fuses an injured
   or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It

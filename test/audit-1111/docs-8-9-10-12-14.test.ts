@@ -164,8 +164,9 @@ test('the pages say what the code does for the win chance, the podium rule, the 
   // MONEY-1: a lineup more than 10 percent above ours is clearly stronger at any ELO.
   assert.match(levels, new RegExp(`its starting eleven is more than ${pct} percent stronger than ours \\(whatever its rating\\)`))
   assert.match(plays, new RegExp(`an eleven more than ${pct} percent stronger than yours counts as clearly stronger whatever its rating`))
-  // INTEG-1: the 1v1 match-fit count, from the whole wallet since FoxLeague's version of 27 Dec 2026 (WALLET-1).
-  assert.match(plays, /it counts 11 match-fit players in your whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved only by an outfield player \(never by a keeper\)/)
+  // INTEG-1: the 1v1 match-fit count, from the whole wallet since FoxLeague's version of 27 Dec 2026 (WALLET-1);
+  // a keeper in the field as the last resort since the one of 30 Dec 2026 (KEEPER-1).
+  assert.match(plays, /it counts 11 match-fit players in your whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved by an outfield player first and by a spare keeper only when none is left, so no stake is paid for a seat FoxLeague would refuse/)
   // INTEG-5: 120 seconds before a registration deadline.
   assert.equal(BUSY_OPENS_MARGIN_S / 60, 2)
   assert.match(plays, /It pays no entry and no 1v1 stake in the last two minutes before a registration deadline/)

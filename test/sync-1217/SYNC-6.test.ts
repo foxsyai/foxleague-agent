@@ -42,7 +42,7 @@ const read = (f: string): string => raw(f).replace(/\s+/g, ' ')
 
 // ---- SYNC6-1 ----
 
-test('SYNC6-1 the agents\' manual keeps FoxLeague\'s wording of 17 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-7)', () => {
+test('SYNC6-1 the agents\' manual keeps FoxLeague\'s wording of 17 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-12)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
   // The XP booster as FoxLeague words it now: both prices with the moment (Shop page and Economy map).
   assert.match(manual, /\| \*\*XP Booster\*\* \| 2,000 FOXSY until Monday 21 December 2026, 14:00 UTC; from then 1,000 FOXSY \|/)

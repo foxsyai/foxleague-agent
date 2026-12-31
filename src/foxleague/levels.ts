@@ -48,8 +48,9 @@ export function cardBansLive(cfg: FoxConfig | null | undefined, now: Date): bool
 /**
  * A ban can carry a time (FoxLeague #923, 21 Dec 2026): a ban made by a match that kicks off from
  * `card_bans.ban_min_hours_live_from` lasts at least `ban_min_hours` from that kickoff; from that moment every card's
- * answer carries its `suspended_until`. No block or no moment (an older backend or the rule off) is no time; a moment
- * that is no time is unknown, so it counts as passed: a card's time left out is then unknown, never "none".
+ * answer carries its `suspended_until`. The other hours from a second moment (`ban_min_hours_next`, #983) change only
+ * that time. No block or no moment (an older backend or the rule off) is no time; a moment that is no time is unknown,
+ * so it counts as passed: a card's time left out is then unknown, never "none".
  */
 export function banTimeLive(cfg: Pick<FoxConfig, 'card_bans'> | null | undefined, now: Date): boolean {
   const from: unknown = cfg?.card_bans?.ban_min_hours_live_from

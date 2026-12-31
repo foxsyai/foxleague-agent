@@ -94,9 +94,10 @@ export interface PlayerView {
   /** A yellow card ban to serve (bans_pending above 0): out of the team's next tournament match of more than 2 teams. */
   suspended: boolean
   /**
-   * The time of its latest ban while it is ahead (FoxLeague's suspended_until, #923: at least 48 hours from the kickoff of
-   * the match that gave the ban, from 25 Dec 2026): out of every tournament match of more than 2 teams that kicks off
-   * before it, the ban served or not. FoxLeague calls the card Suspended until then and fuses it not.
+   * The time of its latest ban while it is ahead (FoxLeague's suspended_until, #923, counted from the kickoff of the match
+   * that gave the ban: 48 hours from 25 Dec 2026, 24 hours and a minute from 29 Dec 2026 18:00 UTC, #983 and #991): out of
+   * every tournament match of more than 2 teams that kicks off before it, the ban served or not. FoxLeague calls the card
+   * Suspended until then and fuses it not.
    */
   suspendedUntil: string | null
   /** Yellow cards toward the next ban. */
