@@ -194,7 +194,7 @@ test('BAN48-3 the plan reads a card inside its time as suspended until then, the
 
 test('BAN48-4 the public pages say a ban also lasts a time (an example, no date) and that the agent never fuses a card inside it', () => {
   const page = read('site/src/content/docs/play/how-it-plays.md')
-  assert.match(page, /misses your team's next tournament match and every other one that kicks off within a set time of the match that gave the ban \(for example 48 hours\)/)
+  assert.match(page, /misses your team's next tournament match and every other one that kicks off within a set time of the match that gave the ban \(for example 24 hours\)/)
   assert.match(page, /The agent sees each card's yellow cards, ban with the time it lasts and injury/)
   assert.match(page, /It never fuses an injured or suspended card, one still inside the time of its ban included\./)
   const readme = read('README.md')

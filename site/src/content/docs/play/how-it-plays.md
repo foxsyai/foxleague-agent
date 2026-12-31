@@ -50,7 +50,7 @@ the normal tick).
 - **ELO pair cap**: once FoxLeague switches it on, the same two teams move ELO in only a few games a day (for example 3), ranked, 1v1s and tournaments together; a later game that day still earns its prize and XP but moves no ELO. The agent sees, for each team it could challenge and each tournament opponent of the day, how many such games the two teams played that day; it weighs a game past the cap for its XP and prize only.
 - **Yellow cards and injuries**: once FoxLeague counts them, a player with enough yellow cards in tournaments (for
   example 3) misses your team's next tournament match and every other one that kicks off within a set time of the
-  match that gave the ban (for example 48 hours); a 1v1 or a ranked game still takes the player. A foul can injure a
+  match that gave the ban (for example 24 hours); a 1v1 or a ranked game still takes the player. A foul can injure a
   player for days (for example 3, 9 or
   27, by how many injuries he takes in one match), more likely the more tired he is (for example 1 percent a foul at
   full condition, up to 3 percent at condition 30). FoxLeague sets these numbers and may change them: the agent reads
