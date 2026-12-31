@@ -3384,6 +3384,41 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## SYNC-12: FoxLeague's mainnet of 30 December 2026 (2026-12-31)
+
+FoxLeague's mainnet runs its `origin/main` a628a922a (promote #1002) since 30 Dec; its manual is at `cc6e66684`. Three
+rules matter to the agents: a yellow card ban of 24 hours, a keeper in the field as the last resort and, from Friday
+1 January 2027, 14:00 UTC, a missing card of the 18 replaced by the game. Details in `docs/FOXLEAGUE-INTEGRATION.md`,
+section 40. The tests are in `test/sync-1230/`; each finding's test failed before its change. No limit and no cap changed.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC12-1 | info | The agents' manual was FoxLeague's of 27 Dec; 17 of its pages, the settings and 4 of the 58 routes the agents call changed since | `sync-manual` at `cc6e66684`: the manual copy, its page record with the new settings keys and the route record. No page was undecided. The routes only gained fields; `training` of the shop status may now be null, which every rule that reads it already refuses on |
+| BAN24-1 | low | The plan's "Cards and injuries" line knew one pair of ban hours only. Since the evening of 29 Dec it told the plan that a match exactly 24 hours after the ban is played (FoxLeague adds a minute: it is missed) and gave the bans of before that evening 24 hours, not 48. The rules read each card's own `suspended_until` and were right | The line reads `ban_min_hours_next` and `ban_min_hours_next_live_from` too: both rules before the moment, the new one after it. Left out or null: as before. Unread: it says so |
+| BAN24-2 | info | Comments, records and the page "How it plays" still named 48 hours alone | The 24 hours with their moment in the records; 24 in the page's example |
+| KEEPER-1 | low | The 1v1 match-fit count never put a keeper in an outfield shirt, so the agent refused a 1v1 that FoxLeague takes since 30 Dec: seven tired outfield starters, six fit field players and a fit keeper on the bench | `elevenAtLock` takes FoxLeague's last resort in its order: every shirt by the lines first, then the best card left by whole OVR, the bench before the wallet on a tie. An injured starter's shirt comes after the tired ones, as at the lock. `elevenFor1v1` keeps the weaker of the saved eleven and the one that would play, so a keeper in the field never raises the strength. The prompt's sentence and the refusal say it |
+| SQUAD-REPL-1 | info | The new switch `squad_replacement` was undecided: every plan would have read the generic "a FoxLeague rule your instructions do not cover yet" line and the owner would have been told of a rule the agents do not know | `squad_replacement` is in `NOT_RULE_SWITCHES`, as `android_play` (R119A-1). SQUAD-REPL-2 guards that no refusal moved: a card of the 18 is still neither listed nor fused and no 1v1 starts with one in an auction |
+
+What was checked and needs no change:
+- The bans: no code adds hours of its own. Each comparison takes a match at or after `suspended_until` as played, which is
+  right under both rules since the minute is in FoxLeague's time.
+- Banked training slots: `slotPurchaseRefusal` counts the slots banked before it lets one be bought and
+  `trainingDayRefusal` lets a session use one, so no slot is bought that a banked one covers.
+- The tests of FoxLeague's old rule moved with it (WALLET-1, WALLET-2, R162A-1, INTEG-1): where a test is about field
+  players the bench keeper is out too, so each still refuses at 10; a keeper in an outfield shirt is now counted as the
+  last resort only.
+- The prompt changes in one sentence, so its cache is written once more after the deploy.
+
+Stays open:
+- The agent stays stricter than the game on its 18 from 1 January: it lists, sends and fuses no card of it and starts no
+  match, 1v1 or entry while one is listed or missing. Loosening it is the owner's decision.
+- When the owner lists, sells or sends a card of the 18 by hand, the plan's lines "LISTED IN YOUR 18" and "CARDS OF YOUR 18
+  NOT IN YOUR ROSTER" say that FoxLeague forfeits the next match. From 1 January that is so only with fewer than 18 cards
+  outside auctions. What the plan does about it (save an 18 without the card) stays right.
+- The agent lists at 1,000,000 FOXSY at most; FoxLeague's app takes 10,000,000 now.
+- The XP booster rule does not see the XP reward of a featured tournament (`tournament_xp`): while a 2x reward runs a
+  booster adds nothing to the matches.
+
 ## Paid home stadiums: the agent may book a bigger stadium for a home match (2026-12-28)
 
 Asked by the owner on 28 Dec 2026, before FoxLeague opens its home stadiums (planned for Friday 1 January 2027, 14:00
