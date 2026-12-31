@@ -427,6 +427,35 @@ function disciplineText(s: AgentSnapshot, l: { injured_until?: string | null; ba
   return marks.length ? ` | ${marks.join(', ')}` : ''
 }
 
+/**
+ * How long a ban lasts, for the "Cards and injuries" line. FoxLeague #923: a ban made by a match that kicks off from the
+ * moment also lasts at least the hours from that kickoff; a match exactly those hours later is played. #983 and #991: from
+ * a second moment it lasts the second hours, and a match exactly those hours later is missed (BAN24-1). `ban_min_hours`
+ * is what a match that kicks off now makes, so the first hours are not served once the second moment has passed: a ban
+ * from before keeps its card's own time. No moment and no hours (an older answer) or the rule off (no first moment or
+ * 0 hours): one match, no time. A second pair left out or null: the first rule alone. Anything else is unread.
+ */
+function banTime(b: NonNullable<NonNullable<AgentSnapshot['config']>['card_bans']>, now: Date): string {
+  const hours: unknown = b.ban_min_hours
+  const from: unknown = b.ban_min_hours_live_from
+  if ((from === undefined && hours === undefined) || from === null || hours === 0) return ''
+  const isHours = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0
+  const isTime = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v))
+  const nextHours: unknown = b.ban_min_hours_next
+  const nextFrom: unknown = b.ban_min_hours_next_live_from
+  const oneRule = (nextHours === undefined && nextFrom === undefined) || (nextHours === null && nextFrom === null)
+  const next = !oneRule && isHours(nextHours) && isTime(nextFrom) ? { hours: nextHours, from: nextFrom } : null
+  if (!isHours(hours) || !isTime(from) || (!oneRule && !next)) return '; how long a ban lasts at least could not be read'
+  const made = (at: string) => `made by a match that kicks off from ${when(at)}`
+  const earlier = next !== null && Date.parse(from) < Date.parse(next.from)
+  // No kickoff from now on falls under the first rule.
+  if (next && (!earlier || Date.parse(next.from) <= now.getTime())) {
+    return `; a ban ${made(earlier ? next.from : from)} also lasts more than ${next.hours} hours from that kickoff: the card misses every such match that kicks off until then, one exactly ${next.hours} hours later too${earlier ? '; a ban made by an earlier match keeps the time its card shows' : ''}`
+  }
+  const then = next ? `; ${made(next.from)} it lasts more than ${next.hours} hours and one exactly ${next.hours} hours later is missed too` : ''
+  return `; a ban ${made(from)} also lasts at least ${hours} hours from that kickoff: the card misses every such match that kicks off before then (one exactly ${hours} hours later is played)${then}`
+}
+
 function levelLines(s: AgentSnapshot): string[] {
   const out: string[] = []
   const now = new Date(s.takenAt)
@@ -451,16 +480,7 @@ function levelLines(s: AgentSnapshot): string[] {
     const chance = full !== null && floor !== null ? `a foul the referee calls injures the player fouled at ${full} percent at condition 100, moving evenly to ${floor} percent at condition 30 and below` : 'the injury chance could not be read'
     const d = b.injury_days_out
     const days = Array.isArray(d) && d.length === 3 && d.every(n => typeof n === 'number' && Number.isFinite(n) && n > 0) ? `one injury in a match keeps a card out ${d[0]} days, two ${d[1]}, three or more ${d[2]}` : 'the days an injury keeps a card out could not be read'
-    // The ban's time (FoxLeague #923): a ban made by a match that kicks off from the moment lasts at least the hours from
-    // that kickoff. No moment and no hours (an older backend) or the rule off: one match, as before.
-    const hours: unknown = b.ban_min_hours
-    const from: unknown = b.ban_min_hours_live_from
-    const timed = (from === undefined && hours === undefined) || from === null || hours === 0
-      ? ''
-      : typeof hours === 'number' && Number.isInteger(hours) && hours > 0 && typeof from === 'string' && Number.isFinite(Date.parse(from))
-        ? `; a ban made by a match that kicks off from ${when(from)} also lasts at least ${hours} hours from that kickoff: the card misses every such match that kicks off before then (one exactly ${hours} hours later is played)`
-        : '; how long a ban lasts at least could not be read'
-    out.push(`Cards and injuries: ${whenLive(cardBansLive(s.config, now), b.live_from)}: ${known(b.yellow_cards_per_ban)} yellow cards in tournaments of more than 2 teams = out of the team's next tournament match${timed}; an injured card plays no match until its injury ends; ${chance}; ${days}`)
+    out.push(`Cards and injuries: ${whenLive(cardBansLive(s.config, now), b.live_from)}: ${known(b.yellow_cards_per_ban)} yellow cards in tournaments of more than 2 teams = out of the team's next tournament match${banTime(b, now)}; an injured card plays no match until its injury ends; ${chance}; ${days}`)
   }
   // FoxLeague's fusion switch (fusion_mint): which fusion runs now and when it changes. The executor reads the same.
   if (s.config) {

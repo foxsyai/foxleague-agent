@@ -89,10 +89,12 @@ export interface FoxConfig {
    * called foul injures the card fouled, in basis points, at condition 100 and at condition 30 and below (linear
    * between), and the days out for 1, 2 and 3 or more injuries in one match. An older answer leaves them out.
    * `ban_min_hours` (FoxLeague #923, 21 Dec 2026): a ban made by a match that kicks off from `ban_min_hours_live_from`
-   * also lasts at least these hours from that kickoff (0: no time; the moment null while off). A card's own time is its
-   * `suspended_until`.
+   * also lasts at least these hours from that kickoff (0: no time; the moment null while off). From
+   * `ban_min_hours_next_live_from` (#983 and #991, 29 Dec 2026) it lasts `ban_min_hours_next` hours and one minute, so a
+   * match exactly that many hours later is missed too; both are null while that moment is off, and `ban_min_hours` gives
+   * the hours of a match that kicks off now. A card's own time is its `suspended_until`.
    */
-  card_bans?: { live: boolean; live_from?: string | null; yellow_cards_per_ban: number; injury_chance_bp_full_condition?: number; injury_chance_bp_condition_floor?: number; injury_days_out?: number[]; ban_min_hours?: number; ban_min_hours_live_from?: string | null }
+  card_bans?: { live: boolean; live_from?: string | null; yellow_cards_per_ban: number; injury_chance_bp_full_condition?: number; injury_chance_bp_condition_floor?: number; injury_days_out?: number[]; ban_min_hours?: number; ban_min_hours_live_from?: string | null; ban_min_hours_next?: number | null; ban_min_hours_next_live_from?: string | null }
   tournament_prize_split: PrizeSplit
   /** The split a private tournament created now pays; the public one until FoxLeague raises its platform fee. */
   private_tournament_prize_split?: PrizeSplit | null
