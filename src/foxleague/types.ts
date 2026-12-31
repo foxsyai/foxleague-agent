@@ -433,7 +433,8 @@ export interface MatchWaiverQuote {
 
 export interface ShopStatus {
   prices?: Record<string, number>
-  training?: { daily_free: number; premium_cap: number; used_today: number; premium_used_today: number; slots_banked: number }
+  /** The wallet's training allowance. FoxLeague may answer null since 30 Dec 2026 (R166A-1): unknown, like a field left out. */
+  training?: { daily_free: number; premium_cap: number; used_today: number; premium_used_today: number; slots_banked: number } | null
   /**
    * The XP booster, flat as FoxLeague serialises it (backend/src/routes/shop.rs ShopStatus, :810-816): active when a
    * booster was verified within the last 24 h, and then its expiry (verified_at + 24 h, RFC 3339). Optional only

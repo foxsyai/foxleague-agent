@@ -3398,6 +3398,7 @@ section 40. The tests are in `test/sync-1230/`; each finding's test failed befor
 | BAN24-2 | info | Comments, records and the page "How it plays" still named 48 hours alone | The 24 hours with their moment in the records; 24 in the page's example |
 | KEEPER-1 | low | The 1v1 match-fit count never put a keeper in an outfield shirt, so the agent refused a 1v1 that FoxLeague takes since 30 Dec: seven tired outfield starters, six fit field players and a fit keeper on the bench | `elevenAtLock` takes FoxLeague's last resort in its order: every shirt by the lines first, then the best card left by whole OVR, the bench before the wallet on a tie. An injured starter's shirt comes after the tired ones, as at the lock. `elevenFor1v1` keeps the weaker of the saved eleven and the one that would play, so a keeper in the field never raises the strength. The prompt's sentence and the refusal say it |
 | SQUAD-REPL-1 | info | The new switch `squad_replacement` was undecided: every plan would have read the generic "a FoxLeague rule your instructions do not cover yet" line and the owner would have been told of a rule the agents do not know | `squad_replacement` is in `NOT_RULE_SWITCHES`, as `android_play` (R119A-1). SQUAD-REPL-2 guards that no refusal moved: a card of the 18 is still neither listed nor fused and no 1v1 starts with one in an auction |
+| R166A-1 | low | Found by the agent review of PR #166: FoxLeague's shop status may answer `training: null` since 30 Dec, while our `ShopStatus` type allowed the field to be left out only. Every reader already took null as unknown | The type says `| null`. `test/sync-1230/R166A-1.test.ts` failed the type check before; it also shows that a null quota refuses a session and a slot purchase as unknown |
 
 What was checked and needs no change:
 - The bans: no code adds hours of its own. Each comparison takes a match at or after `suspended_until` as played, which is
@@ -3418,6 +3419,9 @@ Stays open:
 - The agent lists at 1,000,000 FOXSY at most; FoxLeague's app takes 10,000,000 now.
 - The XP booster rule does not see the XP reward of a featured tournament (`tournament_xp`): while a 2x reward runs a
   booster adds nothing to the matches.
+- The review of PR #166 noted that a keeper in an outfield shirt counts at his whole OVR in the 1v1 strength estimate,
+  which may be kinder than the pitch. It never raises the strength above the saved eleven, and no case shows it wrong.
+  The owner may want a lower weight for it.
 
 ## Paid home stadiums: the agent may book a bigger stadium for a home match (2026-12-28)
 
