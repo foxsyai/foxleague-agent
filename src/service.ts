@@ -50,7 +50,7 @@ import { egldOnBinance, findWithdrawal, travelRuleCountry, whitelisted, withdraw
 import { credentialsFromEnv } from './web/auth.ts'
 import { startWeb } from './web/server.ts'
 import { sleep } from './util/http.ts'
-import { cut, printable } from './util/text.ts'
+import { cut, printable, straightQuotes } from './util/text.ts'
 import { Allowance } from './util/allowance.ts'
 import { numberToIndex, agentName, pemName, whichAgents } from './names.ts'
 import { RELEASE_KEYS } from './update/keys.ts'
@@ -2643,7 +2643,8 @@ export class Service {
         if (!request) return 'usage: /do N <request or action JSON>'
         if (this.stopping) return 'the service is stopping; try again after the restart'
         if (request.startsWith('{')) {
-          const planned: PlannedAction = { action: parseAction(JSON.parse(request)), reason: 'owner (Telegram /do)', byOwner: true }
+          // A phone's keyboard makes the quotes curly (DO-QUOTES-1); parseAction checks every field either way.
+          const planned: PlannedAction = { action: parseAction(JSON.parse(straightQuotes(request))), reason: 'owner (Telegram /do)', byOwner: true }
           const snap = await takeSnapshot({ chain: this.chain, fox: this.fox }, { wallet: this.wallet(i!) })
           // The answer is the result itself, in every Telegram mode: an owner who hears nothing might ask twice.
           const [r] = await this.executor.run(this.store.agent(i!)!, this.wallet(i!), snap, [planned])

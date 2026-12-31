@@ -3384,6 +3384,30 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## An action sent from a phone with curly quotes, v1.1.12 (2026-12-31)
+
+Found by the owner on 31 Dec 2026: `/do 7 {"type":"join_tournament","tournament_id":7802}` sent from an iPhone was answered
+with a JSON error. The test is `test/fix-1231/DO-QUOTES-1.test.ts`; five of its six cases failed on 8605764 with a JSON error
+and the sixth (a request in words stays as it was typed) is a guard that passed before too. No limit, cap or rule changed.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| DO-QUOTES-1 | low (nothing ran) | The phone's Smart Punctuation makes every straight quote a curly one, in pasted text too, so `JSON.parse` refused each JSON action of Telegram `/do` at its first field: the owner could send none from the phone | `straightQuotes` (`src/util/text.ts`) reads the message before the parse: a string that opens with “ ” „ or ″ ends at the next quote of any kind and gets straight ones, with ‘ and ’ inside it as a straight apostrophe. Only the JSON form of `/do` goes through it; `parseAction` checks every field as before |
+
+What was checked and needs no change:
+- The swap cannot change the meaning of a message that was read before. A string in straight quotes is passed over whole,
+  so a curly quote in it never becomes JSON and no field can come out of a title. Outside such a string a curly quote is
+  no JSON at all, so those messages were all refused until now.
+- The actions take free text in one field only: the `title` of `create_tournament`. Its rule takes a straight apostrophe
+  and no double quote, straight or curly. A curly apostrophe in a curly title becomes the straight one the owner meant; in
+  a straight title it is refused as before. A curly quote inside a curly title ends the title early and the message is
+  refused by the parse. `team_name`, `starts_at` and `tournament_match_id` are held to a form without any quote; every
+  other field is a number, a switch or a word of a fixed list.
+- The message comes from the owner's own chat only (A5) and a forwarded one is never read.
+
+Stays open:
+- A string that opens with a straight quote and closes with a curly one is still refused: where it ends is not certain.
+
 ## SYNC-12: FoxLeague's mainnet of 30 December 2026 (2026-12-31)
 
 FoxLeague's mainnet runs its `origin/main` a628a922a (promote #1002) since 30 Dec; its manual is at `cc6e66684`. Three

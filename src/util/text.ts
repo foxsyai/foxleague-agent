@@ -99,3 +99,13 @@ export function cut(s: string, max: number): string {
   const code = whole.charCodeAt(end - 1)
   return whole.slice(0, code >= 0xd800 && code <= 0xdbff ? end - 1 : end)
 }
+
+/**
+ * JSON typed on a phone, with its quotes straight again (DO-QUOTES-1): Smart Punctuation makes “type” of "type", in
+ * pasted text too. A string that opens with a curly quote (“ ” „ ″) ends at the next quote of any kind and gets straight
+ * ones, with ‘ and ’ inside it as '. A string in straight quotes is passed over as it stands, whatever is in it: a curly
+ * quote outside one is no JSON, so a text that already was JSON comes back unchanged. The length never changes.
+ */
+export function straightQuotes(json: string): string {
+  return json.replace(/"(?:[^"\\]|\\.)*"|[“”„″]([^"“”„″]*)["“”„″]/g, (whole, inside?: string) => (inside === undefined ? whole : `"${inside.replace(/[‘’]/g, "'")}"`))
+}
