@@ -133,9 +133,9 @@ the normal tick).
   often as FoxLeague's one active 1v1 allows; since that rating ignores condition, it waits while a fresh team at the
   top would be more than 10 percent stronger than your starting eleven at today's condition. While one waits for a
   taker it plays no ranked game, trains no starter and sets no eleven that would break that. While a targeted 1v1 of its
-  own waits (until it is played or expires), a ranked start, training a starter (or the player who would take a tired one's place) or a weaker eleven must keep its win
+  own waits (until it is played or expires), a ranked start, training a starter or a weaker eleven must keep its win
   chance against that rival at 55 percent or more and the rival's eleven at most 10 percent stronger, read again at that
-  moment. And it may take an open challenge another team posted. It can leave its
+  moment. The player who would take a tired starter's place counts as a starter for that. And it may take an open challenge another team posted. It can leave its
   own unaccepted challenge when a better one appears.
 - **Match preparation**: about an hour before each match session locks (inside its active hours), it syncs if the gains matter, sets the
   formation and lineup for that opponent (from the formations it played last and how strong its eleven is next to ours) and recovers condition only for key starters in a match that matters.
