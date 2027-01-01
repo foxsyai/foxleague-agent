@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { Mnemonic } from '@multiversx/sdk-core'
 import type { Config } from '../../src/config.ts'
 import { Service } from '../../src/service.ts'
+import { extensions } from '../../src/extensions.ts'
 import * as settings from '../../src/store/settings.ts'
 import { parseAction, type PlannedAction } from '../../src/executor/actions.ts'
 import { snapshot } from '../fixtures.ts'
@@ -34,7 +35,7 @@ function testConfig(dir: string): Config {
  * Runs a plan through runPlan on a clock frozen at `t0` (a 60-minute tick: a 48-minute window, 30 s between actions);
  * each action takes `runsMs` of that clock. Returns when each action reached the executor and the plan's info lines.
  */
-async function runPlanned(t0: number, hours: [number, number], actions: PlannedAction[], o: { random: () => number; routine?: boolean; runsMs?: number }) {
+async function runPlanned(t0: number, hours: [number, number], actions: PlannedAction[], o: { random: () => number; routine?: boolean; runsMs?: number; lock?: number }) {
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-cut-'))))
   svc.ensureAgents()
   svc.store.updateSettings(0, { tickMinutes: 60, tickJitterMinutes: 10, minGapSeconds: 30, activeHoursUtc: hours, actionProbability: 1, paidTrainingPerDay: 10 })
@@ -42,11 +43,13 @@ async function runPlanned(t0: number, hours: [number, number], actions: PlannedA
   const snap = snapshot()
   // Enough training sessions for every plan below, so none waits for the new game day (RESET-1).
   snap.auth!.shop!.training!.slots_banked = 10
+  if (o.lock) snap.auth!.upcoming!.matches = [{ phase: 'upcoming', strategy_locks_at: new Date(o.lock).toISOString() } as never]
   mock.timers.enable({ apis: ['Date'], now: t0 })
   const realRandom = Math.random
   try {
     const s = svc as unknown as { snapshot: unknown; notify: unknown; pause: unknown; executor: unknown; runPlan: (a: unknown, p: PlannedAction[], routine: boolean, snap?: unknown) => Promise<void> }
     s.snapshot = async () => snap
+    ;(svc as unknown as { snapshots: Map<number, unknown> }).snapshots.set(0, snap)
     s.notify = () => undefined
     s.pause = async (ms: number) => { mock.timers.tick(Math.max(0, ms)) }
     s.executor = { liveEnabled: false, run: async (_a: unknown, _w: unknown, _s: unknown, a: PlannedAction[]) => { ran.push({ type: a[0]!.action.type, at: Date.now() }); mock.timers.tick(o.runsMs ?? 0); return [] } }
@@ -96,6 +99,21 @@ test('CUT-1: an owner request is unchanged: it runs at once and the end of the h
   const { ran, info } = await runPlanned(at('21:59'), [6, 22], [train(1), train(2), train(3), train(4)], { random: () => 0.5, routine: false })
   assert.deepEqual(ran.map(r => hhmmss(r.at)), ['21:59:00', '21:59:30', '22:00:00', '22:00:30'])
   assert.deepEqual(info, [])
+})
+
+test('CUT-1: a plan with our lock inside its window runs unsplit, also when the active hours end before that lock', async () => {
+  // An extension of the install (src/extensions.ts) splits an action, except in a plan that prepares a match.
+  extensions.splitAction = p => [1, 2, 3].map(index => ({ ...p, piece: { group: 1, index, of: 3 } }))
+  try {
+    for (const from of ['20:30', '21:50', '21:56']) {
+      const { ran, info } = await runPlanned(at(from), [6, 22], [recovery()], { random: () => 0.5, lock: at(from) + 15 * 60_000 })
+      assert.equal(ran.length, 1, `at ${from}: ${info.join('; ')}`)
+    }
+    // With no lock ahead it is split while the hours have room for its pieces.
+    assert.equal((await runPlanned(at('21:50'), [6, 22], [recovery()], { random: () => 0.5 })).ran.length, 3)
+  } finally {
+    delete extensions.splitAction
+  }
 })
 
 test('CUT-1: activeHoursEnd gives when the hours end, whatever their shape', () => {

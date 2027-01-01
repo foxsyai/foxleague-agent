@@ -2552,17 +2552,16 @@ export class Service {
     // whatever comes back under the number (LIFE-2, R85A-4).
     const same = () => (this.generation.get(agent.index) ?? 0) === generation
     // The share the starts a snapshot or a refusal suggests leave room for (slots.ts, planLeadMs and nextPlanLeadMs).
-    let windowMs = routine ? agent.settings.tickMinutes * 60_000 * PLAN_WINDOW_SHARE : 0
-    // Nor past the end of the active hours (CUT-1): nothing of a routine plan runs after them, so what it decided inside
-    // them runs before they end. An owner's request runs at once, whatever the hour.
-    const hoursEnd = routine ? activeHoursEnd(agent.settings.activeHoursUtc, new Date()) : Infinity
-    windowMs = Math.min(windowMs, Math.max(0, hoursEnd - Date.now()))
+    const share = routine ? agent.settings.tickMinutes * 60_000 * PLAN_WINDOW_SHARE : 0
     // Never spread past our next strategy lock: a sync or a recovery meant for that match must land before it. Nor past the
     // moment a match of ours is over when the plan for the lock after it starts then (KO-1).
     const until = planUntil(this.upcomingOf(agent.index), { now: Date.now(), plannedAt: routine ? (this.plannedAt.get(agent.index) ?? Date.now()) : Infinity, seen: this.plannedMatches.get(agent.index), hours: agent.settings.activeHoursUtc })
     // A plan whose window a match cuts prepares for it: it runs unsplit, so nothing is pushed past it.
-    const beforeLock = until - Date.now() < windowMs
-    windowMs = Math.max(0, Math.min(windowMs, until - Date.now()))
+    const beforeLock = until - Date.now() < share
+    // Nor past the end of the active hours (CUT-1): nothing of a routine plan runs after them, so what it decided inside
+    // them runs before they end. An owner's request runs at once, whatever the hour.
+    const hoursEnd = routine ? activeHoursEnd(agent.settings.activeHoursUtc, new Date()) : Infinity
+    const windowMs = Math.max(0, Math.min(share, until - Date.now(), hoursEnd - Date.now()))
     const gapMs = agent.settings.minGapSeconds * 1000
     const start = Date.now()
     // The matches keep FoxLeague's gates apart, the agent's last starts before this plan included (its own log).

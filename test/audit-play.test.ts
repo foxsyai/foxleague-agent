@@ -37,8 +37,9 @@ test('D1 two ranked matches of one plan are scheduled at least the 15-minute ran
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-d1-'))))
   svc.ensureAgents()
   const h = new Date().getUTCHours()
-  // The live agents: a 60-minute cycle (the plan's window is 80 percent of it), 30 s between actions.
-  svc.store.updateSettings(0, { tickMinutes: 60, tickJitterMinutes: 10, minGapSeconds: 30, activeHoursUtc: [h, (h + 1) % 24], actionProbability: 1 })
+  // The live agents: a 60-minute cycle (the plan's window is 80 percent of it), 30 s between actions. The active hours
+  // leave the plan that whole window at any minute of the hour: it ends where they end (CUT-1).
+  svc.store.updateSettings(0, { tickMinutes: 60, tickJitterMinutes: 10, minGapSeconds: 30, activeHoursUtc: [h, (h + 2) % 24], actionProbability: 1 })
   const scheduled: number[] = []
   ;(svc as unknown as { snapshot: unknown }).snapshot = async () => snapshot()
   ;(svc as unknown as { pause: unknown }).pause = async (ms: number) => { scheduled.push(Date.now() + ms) }
