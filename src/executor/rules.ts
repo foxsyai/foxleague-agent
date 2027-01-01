@@ -1131,21 +1131,25 @@ export function afterLeaving(s: AgentSnapshot, a: Extract<Action, { type: 'list_
 }
 
 /**
- * Whether the eleven our 1v1s are judged by (elevenFor1v1) is another one `after` a listing or a fusion: it took a starter
- * or a card that stands in for one, which is often a spare outside the 18 (R169A-2).
+ * Whether the eleven our 1v1s are judged by (elevenFor1v1) is another one `after` a listing, a fusion or a training session:
+ * it took or tired a starter or a card that plays for one, which is often a spare outside the 18 (R169A-2, R169A-3).
+ * `after` keeps the card objects the action leaves alone, so a tired card of the eleven is told by its own object. The
+ * team unread: unknown, so it may (R54A-5).
  */
 export function elevenChanges(s: AgentSnapshot, after: AgentSnapshot, at: Date): boolean {
-  return String(elevenFor1v1(s, at).lineup) !== String(elevenFor1v1(after, at).lineup)
+  const now = elevenFor1v1(s, at).lineup
+  const then = elevenFor1v1(after, at).lineup
+  return !now || !then || String(now) !== String(then) || then.some(n => card(s, n) !== card(after, n))
 }
 
 /**
- * A listing or a fusion that changes our eleven while a 1v1 of ours waits (SQUAD-REPL-4): a weaker card wears the shirt then
- * and the eleven FoxLeague would play is held to the bar of the 1v1's create, as a new eleven is. Whether it changes
- * is asked of the elevens before and after, never of the card's own place (R169A-2).
+ * A listing, a fusion or a training session that changes our eleven while a 1v1 of ours waits (SQUAD-REPL-4): the eleven
+ * FoxLeague would play after it is held to the bar of the 1v1's create, as a new eleven is. Whether it changes is asked
+ * of the elevens before and after, never of the card's own place (R169A-2, R169A-3).
  */
-function waitingLeaveRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, after: AgentSnapshot): string | null {
+function waitingElevenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, after: AgentSnapshot): string | null {
   if (!elevenChanges(s, after, ctx.now)) return null
-  return waitingOpenRefusal(s, ctx, what, elevenFor1v1(after, ctx.now).lineup, undefined, elevenFor1v1(s, ctx.now).lineup)
+  return waitingOpenRefusal(s, ctx, what, elevenFor1v1(after, ctx.now).lineup, p => (card(after, p.nonce) ?? p).condition, elevenFor1v1(s, ctx.now).lineup)
 }
 
 /**
@@ -1739,13 +1743,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       const dayDone = trainingDayRefusal(t, ctx.settings.paidTrainingPerDay)
       if (dayDone) return refuse(dayDone)
       if (paid && (!Number.isFinite(t.premium_cap) || !Number.isFinite(t.slots_banked))) return refuse("training quota unknown (FoxLeague's paid sessions a day or the paid slots banked could not be read)")
-      // The team unread: the card may be a starter (R54A-5).
-      const eleven = standInEleven(s, ctx.now)
-      if (!eleven || eleven.includes(p.nonce)) {
-        const waits = waitingOpenRefusal(s, ctx, 'training', eleven, q => (q.nonce === p.nonce ? q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) : q.condition), eleven)
-        if (waits) return refuse(waits)
-      }
-      const short = waitingFitRefusal(s, ctx, 'training', q => (q.nonce === p.nonce ? { ...q, condition: q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) } : q))
+      const trained = (q: PlayerView): PlayerView => (q.nonce === p.nonce ? { ...q, condition: q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) } : q)
+      const waits = waitingElevenRefusal(s, ctx, 'training', { ...s, players: s.players.map(trained) })
+      if (waits) return refuse(waits)
+      const short = waitingFitRefusal(s, ctx, 'training', trained)
       if (short) return refuse(short)
       return allow(0, { usesPaidSlot: paid })
     }
@@ -2411,7 +2412,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         if (c.competitiveMatches < g.floor) return refuse(`#${c.nonce} has played ${c.competitiveMatches} competitive matches; ${aRarity(rarity)} must really play ${g.floor} of its ${g.gate}`)
         if (c.competitiveMatches + c.fusionMatchCredit < g.gate) return refuse(`#${c.nonce} has ${c.competitiveMatches + c.fusionMatchCredit} of the ${g.gate} competitive matches ${aRarity(rarity)} needs for fusion`)
       }
-      const short = waitingFitRefusal(s, ctx, 'fusion', p => (a.player_nonces.includes(p.nonce) ? null : p)) ?? waitingLeaveRefusal(s, ctx, 'fusion', after)
+      const short = waitingFitRefusal(s, ctx, 'fusion', p => (a.player_nonces.includes(p.nonce) ? null : p)) ?? waitingElevenRefusal(s, ctx, 'fusion', after)
       if (short) return refuse(short)
       const left = s.players.filter(p => p.listed === false).length - 2
       if (left < 18) return refuse(`fusion would leave ${left} cards; a match needs 18`)
@@ -2491,7 +2492,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (s.players.filter(p => p.listed === false).length - 1 < 18) return refuse('listing would leave fewer than 18 cards; a match needs 18')
       const stays = openPlacesRefusal([a.nonce], after, ctx.now)
       if (stays) return refuse(stays)
-      const short = waitingFitRefusal(s, ctx, 'listing', p => (p.nonce === a.nonce ? { ...p, listed: true } : p)) ?? waitingLeaveRefusal(s, ctx, 'listing', after)
+      const short = waitingFitRefusal(s, ctx, 'listing', p => (p.nonce === a.nonce ? { ...p, listed: true } : p)) ?? waitingElevenRefusal(s, ctx, 'listing', after)
       if (short) return refuse(short)
       if (c.dirty) return refuse(`#${a.nonce} has unsynced stats: sync first (the contract reads the on-chain match count)`)
       const gate = matchGate(cfg, c.rarity)
