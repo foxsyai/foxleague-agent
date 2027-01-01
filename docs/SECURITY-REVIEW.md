@@ -3384,6 +3384,47 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The agent may list and fuse a card of its 18 (2027-01-01)
+
+FoxLeague's `squad_replacement` is live since Friday 1 January 2027, 14:00 UTC (SYNC-12, `docs/FOXLEAGUE-INTEGRATION.md`,
+section 40): while 18 cards of the wallet are outside auctions it puts another card in the place of one of the saved 18
+that is in an auction at a lock or left for good. The agent had kept its stricter refusals. The owner decided on 1 January
+2027 to loosen them. The tests are in `test/fix-0101/`, one file per finding; each finding's test failed before its change.
+Two refusals are loosened on purpose, `list_card` and `fuse` for a card of the saved 18. No cap, price or spending limit
+changed.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SQUAD-REPL-2 | info (the owner's decision) | `list_card` and `fuse` refused every card of the saved 18, which FoxLeague replaces now | `squadReplacementLive` reads the switch from the settings read now and is strict, since it lets the agent do more: only `live: true` with a moment that has passed or none. No block, `live: false`, a moment ahead or an unreadable one keeps the old refusals. While it is live a card of the 18 passes when 18 cards stay outside auctions after the action (`leavesSquadRefusal`): a listing takes one off, a fusion three with its new card not counted. FoxLeague brings in no card in a transfer cooldown, so enough cards outside the 18 without one must be there for every open place. Every other check stays: the 18 strongest cards are never listed, the match gates, cooldowns, bans, the floor price and the caps |
+| SQUAD-REPL-3 | medium (ELO and a 1v1's stake; the count behind SQUAD-REPL-2) | `elevenAtLock` took a listed starter as if it played and a missing one as an empty shirt. The 1v1 match-fit count, the strength estimate and the check of a waiting 1v1 rest on it, so a 1v1 that waits while a starter is in an auction was judged by an eleven FoxLeague does not field | While the switch is live such a starter's shirt goes to the card FoxLeague would bring on, after the tired ones, as an injured one's does. When FoxLeague could not fill every place (`squadShort`) it is a forfeit: no shirt counts, the strength is 0 and the refusal says why. Before the switch or unreadable: as before |
+| SQUAD-REPL-4 | medium (a 1v1's stake) | With SQUAD-REPL-2 alone the agent could list or fuse its best starters while its own 1v1 waits for an opponent: 11 fit cards are left, far weaker than the eleven the 1v1 was created with. Training of the card that stands in for a starter was not checked either | `waitingLeaveRefusal` holds a listing or a fusion of a card of the 18 to the bar of the 1v1's create, as a weaker eleven is. The executor reads the waiting rival for it. Training is judged by the eleven with the stand-in (`standInEleven`) |
+| SQUAD-REPL-5 | low (what the plan is told) | "LISTED IN YOUR 18" and "CARDS OF YOUR 18 NOT IN YOUR ROSTER" said that FoxLeague forfeits the next match. Two sentences of the prompt said that a card of the lineup or the bench is never listed or fused | While the switch is live both lines say what FoxLeague does now, with the count of cards outside auctions: it fills the place or forfeits below 18. They still say that nothing runs until an 18 without the card is saved. Before the switch the old text stays. The two sentences of the prompt say the new rule; the rest of it is the same text |
+| SQUAD-REPL-6 | low (the plan's view; an entry left for nothing) | The check of the agent's own open tournaments counted the saved 18 only. With 8 of them injured it said NO LONGER FITS while the wallet had a fit eleventh card that FoxLeague fields since 27 December (#957) | It counts every card of the wallet that can play at the start: not injured, no ban, no transfer cooldown past it, in no auction. A card whose state could not be read makes it unknown when it could be the eleventh. A place of the 18 FoxLeague could not fill now makes it unknown too, never a fit |
+| SQUAD-REPL-7 | low (before this change too) | With a roster that could not be read the same check found no card and said NO LONGER FITS, so the plan was told it may leave a tournament it fits | An unread roster is unknown: it could not check |
+
+What was checked and needs no change:
+- A match, a tournament entry, a 1v1 and an invitation are refused while a card of the saved 18 is listed or not in the
+  roster (`squadLegal`), as FoxLeague itself refuses a listed one. The agent never sends a card, so a transfer needed no
+  change.
+- `squad_replacement` moved from `NOT_RULE_SWITCHES` to `RULED_SWITCHES`: still no generic line and nothing told to the
+  owner.
+- The guard SQUAD-REPL-2 of `test/sync-1230/` asked for the old refusals after the switch. It asks for them before it now
+  and still asks that no 1v1 starts with a listed card after it. No other test changed.
+- The prompt changes in two sentences, so its cache is written once more after the deploy.
+
+Stays open:
+- FoxLeague fills the place of a card that is gone for good within seconds and only while the team has a place in a
+  tournament or 1v1. A lock inside those seconds is not covered by what FoxLeague says.
+- After a listing or a fusion nothing checks that 11 fit cards remain for a tournament match already drawn; only a waiting
+  1v1 has such a check. It was so for spare cards too. The plan sees the capital line and the condition of each card.
+- The new card of a fusion is not counted toward the 18, while FoxLeague's manual counts it. So a wallet of 20
+  cards, where every fusion takes a card of the 18, still fuses none.
+- A Legendary's match waiver (up to 27,000 FOXSY) is still bought only for a card outside the saved 18.
+- The schedule check still weighs the condition of the saved 18 alone, which is stricter than the wallet FoxLeague draws
+  from.
+- While a 1v1 waits, a new eleven that replaces a starter in an auction or gone is compared with that starter counting for
+  nothing, as an injured one does.
+
 ## Plans in time for every match: the cup night of T7802 (2027-01-01)
 
 Found on the maintainer's own server in the night of 31 Dec 2026 to 1 Jan 2027: agent 7 played the cup T7802 (8 teams,

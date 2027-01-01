@@ -60,7 +60,7 @@ the normal tick).
   whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved by an outfield
   player first and by a spare keeper only when none is left, so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
   that would really play: a tired starter counts as the player FoxLeague would put in that place.
-  While its own 1v1 waits for an opponent it lists, fuses or tires no player when that would leave fewer than 11 fit ones. It never fuses an injured
+  While its own 1v1 waits for an opponent it lists, fuses or tires no player when that would leave fewer than 11 fit ones or, for a player of your 18, an eleven too weak for that 1v1. It never fuses an injured
   or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It
   never bids on one whose injury it cannot read. A forfeit costs your
   team rating, so it keeps the 11 + 7 complete and fit before each lock, as before.
@@ -171,15 +171,15 @@ the normal tick).
   Shop; FoxLeague takes only that wallet's own price. The agent pays exactly the price FoxLeague quotes its wallet
   right before each payment and pays nothing while it cannot read that price. The plan sees that price next to the
   list price, so it weighs what the wallet really pays.
-- **Fusion**: three cards of one rarity into one of the next, never leaving fewer than the 18 cards a match needs,
-  plus both fusion waivers (a shorter cooldown, bought match credit) when a fusion can really happen. FoxLeague runs
+- **Fusion**: three cards of one rarity into one of the next, never leaving fewer than the 18 cards a match needs (18
+  without the new card when one of the three is in your saved 18), plus both fusion waivers (a shorter cooldown, bought match credit) when a fusion can really happen. FoxLeague runs
   one of two fusions and the agent reads which from FoxLeague's settings: a card drawn from FoxLeague's pool or a new
   card minted from the three. The new card takes each stat as the average of that stat on the three cards, raised to
   the next rarity's range and never under its floor (for example three Commons at 30, 18 and 12 in a stat give the new
   Uncommon 36 there), so it fuses trained cards. For the new card FoxLeague prepares the transaction; the agent
   signs it only when it is exactly the fusion it planned, for the fee of that rarity and nothing more. It fuses nothing
   while that setting cannot be read, while FoxLeague updates fusion or in the last minutes before it changes.
-- **Marketplace**: bids on cards that clearly strengthen the squad at a fair price (never on a card whose transfer lock still runs more than 72 hours: it could not play for weeks), lists spare cards above the floor, never one of its 18 strongest cards and never so that fewer than 18 cards remain. It judges each card on its own, whoever sells it or bids on it, another of your agents included. A bid may carry the most the plan would pay: when another bid has raised the minimum by the time it runs, the agent bids the new minimum up to that amount, never above your limits. A card in an auction takes no Shop item (no condition recovery, medicine or waiver) until the auction ends; the agent buys none for it. A card in an auction does not play for its 24 hours: if you list one of your saved 18 yourself in FoxLeague's app, FoxLeague leaves it out of the team's roster. The agent's plan is then told in capitals that a card of the 18 is not in the roster (sold, sent away or in an auction) and that it must save an 18 without it. Until then the agent starts no match, 1v1 or entry, since a tournament or 1v1 match that locks with it in your 18 is forfeited 3-0.
+- **Marketplace**: bids on cards that clearly strengthen the squad at a fair price (never on a card whose transfer lock still runs more than 72 hours: it could not play for weeks), lists spare cards above the floor, never one of its 18 strongest cards and never so that fewer than 18 cards remain. It may list or fuse a card of your saved 18 too: FoxLeague puts another card of the wallet in its place while 18 of your cards are outside auctions. The agent does so only while FoxLeague's settings say that this rule is on. It judges each card on its own, whoever sells it or bids on it, another of your agents included. A bid may carry the most the plan would pay: when another bid has raised the minimum by the time it runs, the agent bids the new minimum up to that amount, never above your limits. A card in an auction takes no Shop item (no condition recovery, medicine or waiver) until the auction ends; the agent buys none for it. A card in an auction does not play for its 24 hours: if you list one of your saved 18 yourself in FoxLeague's app, FoxLeague leaves it out of the team's roster. The agent's plan is then told in capitals that a card of the 18 is not in the roster (sold, sent away or in an auction) and that it must save an 18 without it. Until then the agent starts no match, 1v1 or entry. A tournament or 1v1 match that locks with it in your 18 is played with the card FoxLeague puts in its place; with fewer than 18 of your cards outside auctions it is forfeited 3-0.
 
 ## Getting started by itself
 
