@@ -1228,6 +1228,24 @@ export function judgeField(field: FieldSeat[], ours: number, myElo: number): { s
 }
 
 /**
+ * Why a standard tournament's seated field keeps the agent out (null when it does not): what was read and the rule it
+ * breaks. Every level (Zeus's rule until 2026-11-06) enters only with a chance of the top three: not when three seated
+ * teams are clearly stronger. Never blind: a field that could not be read is no field to pay into.
+ */
+function fieldRefusal(s: AgentSnapshot, t: Tournament, ctx: RulesContext): { read: string; rule: string } | null {
+  if (!ctx.field) return { read: 'the seated teams could not be read', rule: 'no field is entered blind' }
+  // Our eleven as it will be at the start (the rivals are taken at full condition): rested, less what our other tournaments cost before it.
+  const atStart = conditionAtStart(s, t, ctx.now)
+  if (!atStart) return { read: 'your current tournaments could not be read', rule: 'no field is judged blind' }
+  const elo = s.profile?.elo_rating
+  if (typeof elo !== 'number' || !Number.isFinite(elo)) return { read: 'your own ELO could not be read', rule: 'no field is judged blind' }
+  const field = judgeField(ctx.field, lineupStrength(s, atStart.at), elo)
+  if (field.unread >= FIELD_LIMIT) return { read: `${field.unread} seated teams could not be read`, rule: 'no field is entered blind' }
+  if (field.stronger >= FIELD_LIMIT) return { read: `${field.stronger} seated teams are clearly stronger (${STRONGER_WORDS})`, rule: 'no real chance of the top three' }
+  return null
+}
+
+/**
  * An open challenge carries an OVR range around the team's best XI OVR, both ends (the owner, 2026-11-16, OPEN-1V1: the
  * week's open challenges lost more than they won, most taken by the strongest teams their range let in). Refused
  * without, naming the values that work: the top at the best XI OVR rounded up (no stronger team can take it, and
@@ -1927,26 +1945,23 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       // played with (36 seats; 24, 28 or 32 teams when it is not full at the deadline), so
       // every invitation is taken within the owner's limits: neither its invited teams nor its schedule refuse it (the
       // money, the invitation read right before paying and FoxLeague's own gates above still do).
+      const notes: string[] = []
       if (!oneVOne && !lk) {
         const worn = scheduleRefusal(s, t, ctx.now)
         if (worn) return refuse(worn)
-        // Every level (Zeus's rule until 2026-11-06) enters only with a chance of the top three: not when three seated
-        // teams are clearly stronger. Never blind: a field that could not be read is no field to pay into.
-        if (!ctx.field) return refuse('the seated teams could not be read: no field is entered blind')
-        // Our eleven as it will be at the start (the rivals are taken at full condition): rested, less what our other tournaments cost before it.
-        const atStart = conditionAtStart(s, t, ctx.now)
-        if (!atStart) return refuse('your current tournaments could not be read: no field is judged blind')
-        if (!Number.isFinite(s.profile.elo_rating)) return refuse('your own ELO could not be read: no field is judged blind')
-        const field = judgeField(ctx.field, lineupStrength(s, atStart.at), s.profile.elo_rating)
-        if (field.unread >= FIELD_LIMIT) return refuse(`${field.unread} seated teams could not be read: no field is entered blind`)
-        if (field.stronger >= FIELD_LIMIT) return refuse(`${field.stronger} seated teams are clearly stronger (${STRONGER_WORDS}): no real chance of the top three`)
+        // The owner decides for themselves whether a strong field is worth the entry (OWNER-JOIN-1, 2027-01-01): for the
+        // join they sent as an action this check alone steps aside and the verdict says what it read. The agent's own
+        // joins keep it, a request in words among them (the model plans it).
+        const weak = fieldRefusal(s, t, ctx)
+        if (weak && !ctx.byOwner) return refuse(`${weak.read}: ${weak.rule}`)
+        if (weak) notes.push(`the field check was skipped for the owner's own join: ${weak.read}`)
       }
       // A free Bronze (one FoxLeague's own team creates; the players' free ones were cancelled at the levels' switch) seats without a payment and earns nothing; a paid one goes on chain like Silver.
-      if (t.tier === 'bronze' && !(t.entry_fee_foxsy > 0)) return allow(0, { free: true, tier: 'bronze', scId: t.sc_tournament_id ?? t.id, fee: 0 })
+      if (t.tier === 'bronze' && !(t.entry_fee_foxsy > 0)) return allow(0, { free: true, tier: 'bronze', scId: t.sc_tournament_id ?? t.id, fee: 0 }, 'play', notes)
       if (t.entry_fee_foxsy <= 0) return refuse('paid tier without a fee cannot take entries')
       if (t.entry_fee_foxsy > ctx.settings.maxEntryFeeFoxsy) return refuse(`entry fee ${t.entry_fee_foxsy} exceeds the per-action maximum ${ctx.settings.maxEntryFeeFoxsy}`)
       if (t.sc_tournament_id === null) return refuse(`T${t.id} is not on chain yet (pending_sc)`)
-      return needFoxsy(t.entry_fee_foxsy, allow(t.entry_fee_foxsy, { tier: t.tier, scId: t.sc_tournament_id, fee: t.entry_fee_foxsy, oneVOne }))
+      return needFoxsy(t.entry_fee_foxsy, allow(t.entry_fee_foxsy, { tier: t.tier, scId: t.sc_tournament_id, fee: t.entry_fee_foxsy, oneVOne }, 'play', notes))
     }
 
     case 'leave_tournament': {

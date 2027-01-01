@@ -1400,12 +1400,15 @@ export class Executor {
         return finish('confirmed', `${desc}: OVR range of T${a.tournament_id} widened to ${side('ovr_min', v.facts.min)} to ${side('ovr_max', v.facts.max)}`)
       }
       case 'join_tournament': {
+        // What the rules noted (the field check skipped for the owner's own join, OWNER-JOIN-2) ends the answer and the
+        // log's line, whatever became of the seat.
+        const told: typeof finish = (status, summary, ...rest) => finish(status, [summary, ...v.notes].join('; '), ...rest)
         if (!built.txs.length) {
           booking.reached = true
           await fox.joinTournament(wallet, a.tournament_id)
-          return finish('confirmed', `${desc}: seated (free)`)
+          return told('confirmed', `${desc}: seated (free)`)
         }
-        return this.payAndJoin(agent, wallet, snap, a.tournament_id, built.txs[0]!, v, usd, fees, desc, costText, finish, now, booking)
+        return this.payAndJoin(agent, wallet, snap, a.tournament_id, built.txs[0]!, v, usd, fees, desc, costText, told, now, booking)
       }
       case 'buy': {
         // Pending from the signature on, as the ranked ticket and the organizer payment (R41-3; audit 2026-11-04,
