@@ -3384,6 +3384,38 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Tests that read the time of day (2027-01-02)
+
+The check of `main` at 09b83c9 went red at 22:04 UTC on 1 January 2027 on two tests that had passed earlier the same day:
+they took the real time and the default active hours. This is a change of tests only: no line of `src/` changed and no
+agent or install is affected.
+
+The whole suite was run with every clock moved (the Node processes, the file times they read and the `date` of the shells
+they start) at 21:30, 21:59, 22:05, 23:50, 00:05, 03:00, 05:55, 06:05, 13:58, 14:02 and 20:00 UTC. It was also run with each
+test file starting at a set moment: 25 and 2 seconds before 05:00, 06:00, 14:00, 21:00, 22:00 and 00:00 UTC, seven more
+hours of the day, a Monday night, a month's end and the two nights the clocks change. Only the tests below depend on the
+clock. They pass at all of those moments now.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| CLOCK-1 | low (a red check; no money) | The two tests of the preparation plan in `test/audit.test.ts` ("match preparation: ..." and "FR3 FR5 ...") expect a plan 60 minutes before a lock that is 80 minutes away. Such a plan keeps to the active hours since KO-1: with the default 06:00 to 22:00 UTC the first test failed from 21:40 to 05:58 and the second from 21:40 to 05:40 | They are about the lock, so their agent is active all day. What KO-1 does at the edges of the active hours has tests of its own on a fixed clock (`test/fix-0101/KO-1.test.ts`) |
+| CLOCK-2 | low (a red check; no money) | Four tests of `test/shadow-plan.test.ts` (SHADOW-1, SHADOW-2, SHADOWS-1 and SHADOWS-4) run a real plan of two actions 30 seconds apart. Since CUT-1 a plan drops what no longer fits before the active hours end, so they failed in the last 30 seconds before 22:00 UTC | The agent of that file is active all day |
+| CLOCK-3 | low (a red check now and then) | "quiet Telegram ..." in `test/summary.test.ts` writes its rows and asks for the summary of today so far at once. That summary ends at the moment it is asked and leaves out a row written in the same millisecond. With the clock standing still the test fails every time. On the real clock the two were 1 to 8 milliseconds apart in 25 runs, 9 of them at 1 | The test mocks the clock at midday and moves it one millisecond before it asks |
+
+What was checked and needs no change:
+- The code is right in all three: a preparation plan outside the active hours is not made on purpose (KO-1), nothing of a
+  routine plan runs after they end (CUT-1) and the millisecond CLOCK-3 is about is in the next summary.
+
+Stays open:
+- `AGENTS.md` still calls "quiet Telegram ..." flaky. It steers the agent review, so a change to it needs a merge by hand:
+  the line can go with the next one.
+- Two other tests failed once or twice in these runs on a busy machine and passed when run again at the same moment. They
+  are races of their own, not the clock, and were left as they are. INSTALL-8 ("an owner who never typed yes ...",
+  `test/audit-1111/install-8.test.ts`): `wordsShown()` counts a log just created and still empty as one showing, so the
+  first run can be ended before its line is written. SEC-43 ("a normal restart ...", `test/audit-1220/SEC-43.test.ts`):
+  a request failed ("fetch failed"). Read, not proven: it can go out on a connection of the server the test just closed on
+  the same port. 72 more runs of that file, 24 at a time, did not show it again.
+
 ## The owner's own join past the field check (2027-01-01)
 
 On 1 January 2027 the owner asked on Telegram (`/do 7 join tournament T7854`) for a seat in a private Bronze round robin
