@@ -2747,7 +2747,7 @@ export class Service {
           '/mode [dry|live confirm]  one mode for all agents',
           '/budget [N]',
           '/ask [N] question  about one team in full; it can compare all your teams',
-          '/do N request  one-off action (same executor and caps)',
+          '/do N request  one-off action (same executor and caps). To join a tournament the field check would refuse (3 or more clearly stronger teams in it), send the action itself: /do N {"type":"join_tournament","tournament_id":1234}',
           '/strategy [N|all]  show the strategy; /strategy N|all steady|climber|hunter|predator|beast|zeus|<text>  replace it directly',
           '(any plain message)  talk to the manager: advice becomes a strategy proposal with Apply',
           '/clear  start a new conversation: the manager forgets the current one (it also does after an hour without a message)',

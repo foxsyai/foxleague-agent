@@ -3384,6 +3384,37 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## The owner's own join past the field check (2027-01-01)
+
+On 1 January 2027 the owner asked on Telegram (`/do 7 join tournament T7854`) for a seat in a private Bronze round robin
+at 100 FOXSY they had created and invited agent 7 to. That team had 3 cards injured and 5 starters banned, so 3 seated
+teams read clearly stronger and the join was refused. The owner decided the same day that their own join takes the seat all
+the same: whether a strong field is worth the entry is theirs to judge. The tests are in
+`test/fix-0101/OWNER-JOIN-1.test.ts`: 7 of its 9 cases failed on 822ec9d and 2 are guards that passed before too. One
+refusal is loosened on purpose, for the owner's own action only. No cap, price or spending limit changed.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| OWNER-JOIN-1 | design (the owner, 2027-01-01; it spends) | A join the owner sent themselves (`byOwner`) was held to the agent's rule for its own joins: no entry into a field with 3 or more clearly stronger seated teams or with 3 or more unread ones | For `byOwner` the field check alone steps aside, whatever it read and when it could not read (`fieldRefusal`, `src/executor/rules.ts`). Everything before and after it holds as for any join: the schedule, the invitation of a private tournament, the squad at the start, an OVR range, Gold off, the largest entry, the FOXSY in the wallet, the caps, a pause, the kill switch, a seat already paid, FoxLeague's gates, the fresh read before the payment and the booking before the signature. A 1v1 and a Champions FoxLeague have their own rules and answer the owner as they answer the agent |
+| OWNER-JOIN-2 | low (what the owner is told) | A live join left out the notes of its rules, which a dry run shows, so the owner would not have heard that the check was skipped nor what it read | The answer and the log's line of a join end with them: "the field check was skipped for the owner's own join: 3 seated teams are clearly stronger (...)". Nothing is added when the check would have let the join through |
+| OWNER-JOIN-3 | low (what the owner is told) | Nothing said which form of `/do` carries the owner's word: one in plain words is planned by the model and is the agent's own action | `/help`, the README and the site name the JSON form for such a join and say that a request in words keeps the check |
+
+What was checked and needs no change:
+- Only the service sets `byOwner`: for the JSON form of Telegram `/do` (from the owner's own chat only, never a forwarded
+  message) and for the dashboard's Leave. `parseAction` keeps no such field, so neither the model nor the JSON itself can set
+  it. A plan's join, an accepted invitation and a `/do` in words carry none.
+- The prompt is the same text and the plan is still told that the executor never joins such a field, which is true for every
+  join it can plan.
+- The seated teams are still read for the owner's join, for the note. A read that fails costs the seat nothing.
+
+Stays open:
+- A `/do` in words is refused as before, with the reason. That refusal does not name the JSON form; `/help` does.
+- When 3 or more seated teams are unread the note says that alone, not how many of the others are clearly stronger.
+- The schedule check still refuses the owner's join. The owner's decision was about the field only.
+- The agent's own plan may leave an open tournament the owner joined for it before its registration closes, as it may any
+  seat but one of a Champions FoxLeague. It was so before too. The note of OWNER-JOIN-2 tells the plan whose join it was
+  only while it is among the last 20 entries of the activity the plan reads.
+
 ## The agent may list and fuse a card of its 18 (2027-01-01)
 
 FoxLeague's `squad_replacement` is live since Friday 1 January 2027, 14:00 UTC (SYNC-12, `docs/FOXLEAGUE-INTEGRATION.md`,

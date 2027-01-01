@@ -22,7 +22,7 @@ afterwards or write your own. [Every setting explained](/use/settings/) covers t
 - It weighs a **win chance** for each team on its challenge list (up to 10, first the teams that take 1v1s they had not arranged).
 - A 1v1 against a known team only from 55 percent; an open challenge only to teams no stronger by OVR.
 - A tournament only with a real chance of the top three (fewer than three clearly stronger seated teams, our eleven
-  taken at the start); every Champions FoxLeague invitation within the limits, since its prize goes to the top 24 at
+  taken at the start), unless you send the join yourself as an action ([`/do` on Telegram](/use/talk-to-your-manager/#on-telegram)); every Champions FoxLeague invitation within the limits, since its prize goes to the top 24 at
   every size it is played with (36 seats; 24, 28 or 32 teams when it is not full at the deadline). A team is clearly stronger when its starting eleven is more than 10 percent
   stronger than ours (whatever its rating) or more than 5 percent stronger with a rating more than 50 above ours: a
   low rating never makes a stronger eleven look even.

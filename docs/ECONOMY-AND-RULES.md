@@ -609,7 +609,10 @@ on FoxLeague's main yet). What the page says today:
   clearly stronger when its lineup is more than 10 percent above ours whatever its ELO, or more than 5 percent above
   ours with an ELO more than 50 above ours (an unread lineup on its ELO alone), and no entry is paid into a field with
   3 of them (24 of the invited teams for a League + Knockout) (`judgeField`; the lineup alone decides since the audit
-  of 2026-11-11, MONEY-1); a plan spaces any two casual or ranked matches 16 minutes
+  of 2026-11-11, MONEY-1); the owner's own join sent as an action (the JSON form of Telegram `/do`, the executor's
+  `byOwner`) skips this field check alone (read or unread) and its answer says what the check read (the owner, 2027-01-01,
+  OWNER-JOIN-1): the schedule, a private tournament's invitation, the limits, the caps and FoxLeague's gates hold for it
+  too; a `/do` in words is planned by the model and keeps the check; a plan spaces any two casual or ranked matches 16 minutes
   apart (a match holds the team until its broadcast has aired, up to about 16 minutes with a slow simulation; 13 was
   refused 7 times in 17, audit 2026-11-16, BEH-7), and a first match drawn late in the plan's window moves earlier so
   the matches after it still fit (BEH-5); a Legendary's match waiver is bought only for a card it would list.

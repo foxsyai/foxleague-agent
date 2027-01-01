@@ -103,7 +103,10 @@ the dashboard or by chatting with it on Telegram.
 - **Telegram** (optional): a summary of every agent each morning, every update as it happens if you want it
   (`/updates all`). Write in plain words ("focus on Silver tournaments this
   week") and the manager answers or proposes a new strategy you apply with one tap. Commands: `/status`
-  (it shows the version too), `/plan`, `/summary`, `/pause`, `/mode`, `/kill`, `/topup`, `/upgrade`, `/help`.
+  (it shows the version too), `/plan`, `/do`, `/summary`, `/pause`, `/mode`, `/kill`, `/topup`, `/upgrade`, `/help`.
+  A `/do N` request in plain words is planned by the AI and keeps every rule of the agent. A join you send as an
+  action (`/do N {"type":"join_tournament","tournament_id":1234}`) also takes a seat in a tournament the agent would
+  stay out of because 3 or more seated teams are clearly stronger; your limits and every other check still hold.
 - **Updates:** about every 10 minutes the agent asks GitHub for the newest release and tells you, in the dashboard
   and on Telegram, when one is out; the round arrow next to the version in the dashboard (**Check for updates**)
   asks at once. **Update now** in the dashboard or `/upgrade` on Telegram installs it; nothing installs by itself.
