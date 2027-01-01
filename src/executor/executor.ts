@@ -233,6 +233,9 @@ export class Executor {
     let booking: Booking | null = null
     // A create checked without FoxLeague's calendar (ORG-2): its note goes with FoxLeague's own refusal of a taken slot.
     let calendarNote = ''
+    // What the rules noted about a join (the field check skipped for the owner's own one, OWNER-JOIN-2), for one that
+    // throws after they let it through (R170A-1): the catch below ends its answer and its log line with it.
+    let joinNotes: string[] = []
     // The registration fees booked before this registration, which stand for the same one fee (see the cap check).
     let earlierFees: { id: number; usd: number }[] = []
     /** Lets the earlier bookings go once this registration's own is kept (`kept`): never before, so one always stands. */
@@ -299,6 +302,7 @@ export class Executor {
       }
       let verdict = checkAction(a, snap, ctx)
       if (!verdict.ok) return finish('refused', `${desc}: ${verdict.refusal}`)
+      if (a.type === 'join_tournament') joinNotes = verdict.notes
       if (a.type === 'create_tournament') calendarNote = verdict.notes.find(n => n.startsWith("FoxLeague's calendar could not be read")) ?? ''
       // FoxLeague is asked about the name before the fee is paid: a taken name costs nothing.
       if (a.type === 'register') {
@@ -422,7 +426,7 @@ export class Executor {
       const msg = err instanceof ApiRefusal ? `refused by FoxLeague: ${err.message}${slot}` : err instanceof Error ? err.message : String(err)
       // A payment signed and maybe sent: its row carries the hash the ledger rows are booked under.
       const maybeSent = booking?.sent || booking?.organizer?.sent ? txHashOf(err) : undefined
-      return finish('error', `${desc}: ${msg}`, 0, maybeSent, (err as { startUnknown?: boolean } | null)?.startUnknown ? { startUnknown: true } : err instanceof ServersBusy ? { busy: true } : undefined)
+      return finish('error', [`${desc}: ${msg}`, ...joinNotes].join('; '), 0, maybeSent, (err as { startUnknown?: boolean } | null)?.startUnknown ? { startUnknown: true } : err instanceof ServersBusy ? { busy: true } : undefined)
     }
   }
 
@@ -1401,7 +1405,8 @@ export class Executor {
       }
       case 'join_tournament': {
         // What the rules noted (the field check skipped for the owner's own join, OWNER-JOIN-2) ends the answer and the
-        // log's line, whatever became of the seat.
+        // log's line, whatever became of the seat: here where the join answers, in the caller's catch where it throws
+        // (R170A-1).
         const told: typeof finish = (status, summary, ...rest) => finish(status, [summary, ...v.notes].join('; '), ...rest)
         if (!built.txs.length) {
           booking.reached = true
