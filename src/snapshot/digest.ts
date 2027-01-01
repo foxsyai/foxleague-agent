@@ -5,6 +5,7 @@ import { SMALLEST_ESTIMATE_MIN, ceilMinute, floorMinute, freeGaps, planLeadMs } 
 import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } from '../executor/actions.ts'
 import { OFFERED_STARTS_WHY, calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
+import { banRiskLines, readBanTime } from './ban-risk.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
 import { auctionMinRaisePercent, cardOvrShown, casualCostRefusal, conditionAtStart, elevenFor1v1, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, outOfEdition, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
 import { percent as chanceText, winChance } from './winchance.ts'
@@ -124,7 +125,7 @@ export function playerLine(p: PlayerView, gate?: MatchGate, perBan?: number): st
     p.transferLockedUntil ? `locked-until ${p.transferLockedUntil.slice(0, 16)}` : '',
     p.injuredUntil ? `INJURED-until ${p.injuredUntil.slice(0, 16)}` : '',
     suspension(p, 'SUSPENDED'),
-    p.banYellows > 0 ? `yellow ${p.banYellows}${typeof perBan === 'number' && perBan > 0 ? `/${perBan}` : ''}` : '',
+    p.yellowsUnread ? 'yellow-unknown' : p.banYellows > 0 ? `yellow ${p.banYellows}${typeof perBan === 'number' && perBan > 0 ? `/${perBan}` : ''}` : '',
     p.disciplineUnread ? 'injury-and-ban-unknown' : '',
     p.fusionReadyAt === 'unknown' ? 'fusion-cooldown-unknown' : p.fusionReadyAt ? `fusion-cooldown-until ${p.fusionReadyAt.slice(0, 16)}` : '',
     gate && p.competitiveMatches >= gate.floor && p.competitiveMatches + p.fusionMatchCredit >= gate.gate ? 'at-gate' : '',
@@ -422,7 +423,7 @@ function disciplineText(s: AgentSnapshot, l: { injured_until?: string | null; ba
   const marks = [
     d.injuredUntil ? `INJURED until ${d.injuredUntil.slice(0, 16)}` : '',
     suspension(d, 'suspended').replace('suspended-until', 'suspended until'),
-    d.banYellows > 0 ? `yellow ${d.banYellows}${typeof per === 'number' && per > 0 ? `/${per}` : ''}` : '',
+    d.yellowsUnread ? 'yellow cards unknown' : d.banYellows > 0 ? `yellow ${d.banYellows}${typeof per === 'number' && per > 0 ? `/${per}` : ''}` : '',
   ].filter(Boolean)
   return marks.length ? ` | ${marks.join(', ')}` : ''
 }
@@ -436,16 +437,11 @@ function disciplineText(s: AgentSnapshot, l: { injured_until?: string | null; ba
  * 0 hours): one match, no time. A second pair left out or null: the first rule alone. Anything else is unread.
  */
 function banTime(b: NonNullable<NonNullable<AgentSnapshot['config']>['card_bans']>, now: Date): string {
-  const hours: unknown = b.ban_min_hours
-  const from: unknown = b.ban_min_hours_live_from
-  if ((from === undefined && hours === undefined) || from === null || hours === 0) return ''
-  const isHours = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0
-  const isTime = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v))
-  const nextHours: unknown = b.ban_min_hours_next
-  const nextFrom: unknown = b.ban_min_hours_next_live_from
-  const oneRule = (nextHours === undefined && nextFrom === undefined) || (nextHours === null && nextFrom === null)
-  const next = !oneRule && isHours(nextHours) && isTime(nextFrom) ? { hours: nextHours, from: nextFrom } : null
-  if (!isHours(hours) || !isTime(from) || (!oneRule && !next)) return '; how long a ban lasts at least could not be read'
+  const rule = readBanTime(b)
+  if (rule === 'none') return ''
+  if (rule === 'unread') return '; how long a ban lasts at least could not be read'
+  const { hours, from } = rule.first
+  const { next } = rule
   const made = (at: string) => `made by a match that kicks off from ${when(at)}`
   const earlier = next !== null && Date.parse(from) < Date.parse(next.from)
   // No kickoff from now on falls under the first rule.
@@ -650,6 +646,8 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     // A ban's time (FoxLeague #923) keeps the card out of more than one match: said only when a card of the 18 has one.
     if (banned.some(p => p.suspendedUntil)) out.push(`Suspended in your 18: ${cards}: a ban to serve keeps a card out of your next tournament match of more than 2 teams; its time keeps it out of every such match that kicks off before then (one exactly then is played); a 1v1 or a ranked game never serves a ban and still takes the card`)
     else if (banned.length) out.push(`Suspended in your 18: ${cards}: out of your next tournament match of more than 2 teams (a 1v1 or a ranked game never serves a ban and still takes the card)`)
+    // What one more yellow card costs a card that stands one from a ban (BAN-1).
+    out.push(...banRiskLines(s))
   }
 
   const fr = s.formationRecord
