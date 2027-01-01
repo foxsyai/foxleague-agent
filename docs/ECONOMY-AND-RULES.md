@@ -499,7 +499,8 @@ while the copy is behind on a page, the executor refuses the agents' own actions
 `buy`; `mechanics/marketplace` holds `bid` and `list_card`; `mechanics/one-v-one` holds `create_challenge` and a join
 of a 1v1; `mechanics/tournaments` holds `create_tournament` and a join of a tournament; `mechanics/fusion` holds `fuse`,
 `fusion_cooldown_waiver` and `fusion_match_waiver`. A join whose tournament could not be read is held by either page.
-The owner's own requests, pending payments and their confirms, refunds and leaves keep running. The pages stay held
+The owner's own actions (a Telegram `/do` with the action in JSON, the dashboard's Leave), pending payments and their
+confirms, refunds and leaves keep running; a `/do` in words is planned by the agent, so the pause holds its actions. The pages stay held
 until a check finds the copy current or another copy is installed; a check that could not read FoxLeague does not end
 the pause. When the pause's own state cannot be read (a database row or a stored check that cannot be parsed, a
 manual.md or page record of the copy that cannot be read), every one of these actions is held (R2M-4). Pausing is one click; going back to "tell me only" needs the owner's password; no Telegram command does it.
@@ -608,11 +609,14 @@ on FoxLeague's main yet). What the page says today:
   every level compares a seated field with our eleven at the start (Zeus only until 2026-11-06): a seated team is
   clearly stronger when its lineup is more than 10 percent above ours whatever its ELO, or more than 5 percent above
   ours with an ELO more than 50 above ours (an unread lineup on its ELO alone), and no entry is paid into a field with
-  3 of them (24 of the invited teams for a League + Knockout) (`judgeField`; the lineup alone decides since the audit
-  of 2026-11-11, MONEY-1); the owner's own join sent as an action (the JSON form of Telegram `/do`, the executor's
-  `byOwner`) skips this field check alone (read or unread) and its answer says what the check read (the owner, 2027-01-01,
-  OWNER-JOIN-1): the schedule, a private tournament's invitation, the limits, the caps and FoxLeague's gates hold for it
-  too; a `/do` in words is planned by the model and keeps the check; a plan spaces any two casual or ranked matches 16 minutes
+  3 of them (`judgeField`; the lineup alone decides since the audit of 2026-11-11, MONEY-1). A League + Knockout is not
+  judged this way: since 2026-12-02 every invitation is taken within the owner's limits, whatever its invited teams or
+  its schedule (LK-ALL). The owner's own join sent as an action (the JSON form of Telegram `/do`, the executor's
+  `byOwner`) skips this field check (read or unread) and its answer says what the check read (the owner, 2027-01-01,
+  OWNER-JOIN-1). The schedule, a private tournament's invitation, the limits, the caps and FoxLeague's gates hold for it
+  too and the agent's pause and the kill switch stop it; the owner's pause of the actions whose rules FoxLeague changed
+  (P-W7, section 17) does not, as it holds no action the owner sends (R170A-2). A `/do` in words is planned by the
+  model and keeps the check. A plan spaces any two casual or ranked matches 16 minutes
   apart (a match holds the team until its broadcast has aired, up to about 16 minutes with a slow simulation; 13 was
   refused 7 times in 17, audit 2026-11-16, BEH-7), and a first match drawn late in the plan's window moves earlier so
   the matches after it still fit (BEH-5); a Legendary's match waiver is bought only for a card it would list.

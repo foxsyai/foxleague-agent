@@ -195,7 +195,7 @@ default. With **also pause the actions whose rules changed until the agents are 
 actions of a changed page until the new copy comes: the Shop page pauses buying, the Marketplace page bids and
 listings, the 1v1 page new challenges and accepting one, the Tournaments page creating and joining a tournament, the
 Fusion page fusions and both waivers. If the agent cannot tell which pages changed, it pauses all of these until it
-can. Payments already made are still confirmed, refunds and leaving still run and your own requests are never paused.
+can. Payments already made are still confirmed, refunds and leaving still run and your own actions (a Telegram `/do` with the action in JSON, the dashboard's Leave) are never paused. A `/do` in words is planned by the agent, so the pause holds it.
 Pausing is one click; going back to tell me only asks for your password.
 
 When FoxLeague could not be read, the line says "Could not check FoxLeague's manual today" and why. That never
