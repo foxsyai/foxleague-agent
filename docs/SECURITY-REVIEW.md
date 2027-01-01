@@ -3404,6 +3404,7 @@ in `test/fix-0101/R170A-1.test.ts`: 6 of its 8 cases failed on 5a45db2 and 2 are
 | R170A-1 | low (what the owner is told; no money effect) | The note of OWNER-JOIN-2 was missing where the join throws after its rules let it through: a free seat FoxLeague refuses, a stop or a halted chain right before the signature, a broadcast with no answer. The executor's outer catch answers those and did not have the note | The catch ends the answer and the log's line of a join with what its rules noted. The status, the cost, the hash, the booking and the pending payment are as before and where the join answers itself the note stays once |
 | R170A-2 | low (words) | The texts of OWNER-JOIN-1 said that everything else holds as for any join. The owner's pause of the actions whose rules FoxLeague changed (P-W7) holds the agents' own actions only (`held`, `src/executor/executor.ts`), before PR #170 too, so the owner's join passes it | This section, the README, `docs/ECONOMY-AND-RULES.md` and the site (the levels page by a link) say that this pause does not stop it and that the agent's pause and the kill switch do. The behaviour is the same |
 | LK-WORDS | low (words) | `docs/ECONOMY-AND-RULES.md` and the site's page on the levels still said that 24 clearly stronger invited teams keep the agent out of a Champions FoxLeague. Since LK-ALL (2 December 2026) neither the invited teams nor the schedule refuse an invitation (`join_tournament`, `src/executor/rules.ts`) | Both say that every invitation is taken within the owner's limits |
+| PAUSE-WORDS | low (words) | The dashboard's info bubble of the pause of the actions whose rules FoxLeague changed, the site's Update page and `docs/ECONOMY-AND-RULES.md` said that the owner's own requests are never paused. A `/do` in words is planned by the agent: the pause holds its actions | The three say which of the owner's own are never paused: an action sent as JSON with Telegram `/do` and the dashboard's Leave; a `/do` in words is held. Nothing in the behaviour changed |
 
 What was checked and needs no change:
 - Only the service sets `byOwner`: for the JSON form of Telegram `/do` (from the owner's own chat only, never a forwarded
@@ -3417,9 +3418,8 @@ Stays open:
 - A `/do` in words is refused as before, with the reason. That refusal does not name the JSON form; `/help` does.
 - When 3 or more seated teams are unread the note says that alone, not how many of the others are clearly stronger.
 - The schedule check still refuses the owner's join. The owner's decision was about the field only.
-- The owner's pause of the actions whose rules FoxLeague changed does not stop an action the owner sends as JSON. A `/do` in
-  words is the agent's own action and is held, while the dashboard, the site's Update page and `docs/ECONOMY-AND-RULES.md`
-  say of it only that the owner's own requests are never paused.
+- The owner's pause of the actions whose rules FoxLeague changed does not stop an action the owner sends as JSON (the
+  texts say so since PAUSE-WORDS).
 - A join refused after its rules let it through (a cap, a chain already halted, no EGLD for the gas) gives its reason
   without the note of OWNER-JOIN-2: no seat was asked for. Neither does the later message that confirms a seat whose
   payment had no answer repeat it: the answer before it has the note.

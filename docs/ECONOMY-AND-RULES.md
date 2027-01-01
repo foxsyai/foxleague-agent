@@ -499,7 +499,8 @@ while the copy is behind on a page, the executor refuses the agents' own actions
 `buy`; `mechanics/marketplace` holds `bid` and `list_card`; `mechanics/one-v-one` holds `create_challenge` and a join
 of a 1v1; `mechanics/tournaments` holds `create_tournament` and a join of a tournament; `mechanics/fusion` holds `fuse`,
 `fusion_cooldown_waiver` and `fusion_match_waiver`. A join whose tournament could not be read is held by either page.
-The owner's own requests, pending payments and their confirms, refunds and leaves keep running. The pages stay held
+The owner's own actions (a Telegram `/do` with the action in JSON, the dashboard's Leave), pending payments and their
+confirms, refunds and leaves keep running; a `/do` in words is planned by the agent, so the pause holds its actions. The pages stay held
 until a check finds the copy current or another copy is installed; a check that could not read FoxLeague does not end
 the pause. When the pause's own state cannot be read (a database row or a stored check that cannot be parsed, a
 manual.md or page record of the copy that cannot be read), every one of these actions is held (R2M-4). Pausing is one click; going back to "tell me only" needs the owner's password; no Telegram command does it.
