@@ -7,7 +7,7 @@ import { aiKeys, envFilePath, loadConfig, type Config } from './config.ts'
 import { Chain } from './chain/gateway.ts'
 import { FoxLeague } from './foxleague/api.ts'
 import { takeSnapshot, type AgentSnapshot } from './snapshot/snapshot.ts'
-import type { MatchFormations, Tournament } from './foxleague/types.ts'
+import type { MatchFormations, Tournament, UpcomingMatch, UpcomingMatches } from './foxleague/types.ts'
 import type { MarketSale } from './snapshot/market.ts'
 import { renderDigest, renderTeams } from './snapshot/digest.ts'
 import { Store, type AgentRow } from './store/db.ts'
@@ -34,6 +34,7 @@ import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, targetedRecord, we
 import { MATCH_COOLDOWN_MS, MATCH_RUNS_MS, MAX_1V1_PER_OPPONENT_WEEK, MAX_UNANSWERED_PER_OPPONENT_WEEK, RANKED_COOLDOWN_MS } from './executor/rules.ts'
 import { casualStartsSince, gameDayStart, lastMatchStarts } from './executor/match-starts.ts'
 import { newDayHolds } from './executor/new-day.ts'
+import { matchKey, matchKeys, newMatches, nextFixtureRead, nextPrepAt, planUntil, type OwnMatches } from './match-plans.ts'
 import { MODELS, Strategist, agentChoice, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, keyRefusal, modelKeyGap, modelToSave, providerOf, renderPlanRequest, runEffort, strategistChoice, type Effort, type KeepWarm, type Plan } from './strategist/strategist.ts'
 import { SHADOW_KIND, SHADOW_TIMEOUT_MS, recordPlan, shadowChoices, shadowLine, shadowNote, shadowRuns, type RecordedPlan, type ShadowChoices, type ShadowOutcome, type ShadowPlanRow } from './strategist/shadow.ts'
 import { ChatBusyError, Proposals, type Proposal } from './strategist/proposals.ts'
@@ -76,12 +77,8 @@ const SERVICE_PID_FILE = 'service.pid'
  * `./install.sh --update` waits for on a Mac, where launchd lists a job on its way out as it lists one that runs (FI-4).
  */
 const SERVICE_STOPPING_FILE = 'service.stopping'
-/** How long before a strategy lock the preparation tick runs (its actions are spread over the next ~24 minutes). */
-const PREP_BEFORE_LOCK_MS = 60 * 60_000
-/** Locks closer than this to the previous one belong to the same match session (one preparation tick). */
-const SESSION_GAP_MS = 2 * 3600_000
-/** A plan's actions finish at least this long before the agent's next strategy lock. */
-const LOCK_MARGIN_MS = 10 * 60_000
+/** The longest the fixture watch's timer sleeps at once: a match can be weeks away, more than one timer can count. */
+const WATCH_SLEEP_MS = 3600_000
 /** How often payments sent but not confirmed with FoxLeague are confirmed again (src/executor/pending.ts). */
 const PENDING_RETRY_MS = 60_000
 
@@ -112,6 +109,12 @@ const ACTION_RUN_MS = 90_000
  */
 export function alertKey(msg: string): string {
   return msg.replace(/req_[A-Za-z0-9]+/g, 'req_')
+}
+
+/** A time FoxLeague served, as we write it ("2027-01-01 00:50 UTC"); never its own text. */
+function utcMinute(v: unknown): string {
+  const t = typeof v === 'string' ? Date.parse(v) : NaN
+  return Number.isFinite(t) ? `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '(time unread)'
 }
 
 /** The first plans after a start: the first of each model and effort at once (5 to 25 s), as before BEH-6. */
@@ -511,6 +514,22 @@ export class Service {
   private readonly timers = new Map<number, NodeJS.Timeout>()
   /** When each agent's next tick is due (ms), for a settings save that shortens the cycle. */
   private readonly nextAt = new Map<number, number>()
+  /**
+   * A plan in time for every match of ours (KO-1, src/match-plans.ts), per agent: when its last routine plan started, or
+   * was tried by the schedule and refused; the matches that plan's snapshot listed; our matches and tournaments as last
+   * read well; the new matches the running plan did not see and every one that already got its plan (one each, whatever
+   * became of it); the timer of the fixture watch, when our matches were last asked for and whether they are right now;
+   * and what wakes a routine plan that waits for its next action.
+   */
+  private readonly plannedAt = new Map<number, number>()
+  private readonly plannedMatches = new Map<number, UpcomingMatches>()
+  private readonly ownMatches = new Map<number, OwnMatches>()
+  private readonly unseenMatches = new Map<number, UpcomingMatch[]>()
+  private readonly matchesTold = new Map<number, Set<string>>()
+  private readonly watchTimers = new Map<number, NodeJS.Timeout>()
+  private readonly matchesReadAt = new Map<number, number>()
+  private readonly matchesReading = new Set<number>()
+  private readonly wakers = new Map<number, () => void>()
   private readonly busy = new Set<number>()
   /** A tick still making its plan (the snapshot, the AI), before its actions wait for their moments: Remove waits for it (R89A-12). */
   private readonly planning = new Set<number>()
@@ -1407,7 +1426,120 @@ export class Service {
     // Every fresh balance is checked, so a paused agent or one outside its active hours warns too.
     const agent = this.store.agent(index)
     if (agent) this.checkFunds(agent, snap)
+    // A list that failed to read changes nothing of what is known. A planning snapshot is compared once its plan has it.
+    if (snap.auth?.upcoming) {
+      this.keepMatches(index, snap.auth.upcoming, snap.auth.myTournaments, snap.auth.outOfLeagueKnockouts ?? [])
+      if (!plan) this.noticeNewMatches(index)
+      this.armFixtureWatch(index)
+    }
     return snap
+  }
+
+  /** Keeps our matches as just read; our tournaments only when they were read too. */
+  private keepMatches(index: number, upcoming: UpcomingMatches, mine: OwnMatches['mine'], out?: number[]): void {
+    const kept = this.ownMatches.get(index)
+    this.ownMatches.set(index, { upcoming, mine: mine ?? kept?.mine ?? null, out: out ?? kept?.out ?? [] })
+    this.matchesReadAt.set(index, Date.now())
+  }
+
+  /** Our coming matches as last read well, by the last snapshot or by the fixture watch after it. */
+  private upcomingOf(index: number): UpcomingMatches | null {
+    return this.snapshots.get(index)?.auth?.upcoming ?? this.ownMatches.get(index)?.upcoming ?? null
+  }
+
+  /**
+   * A match of ours drawn since the last plan, in a tournament where we have played already (KO-1): said once, with the
+   * id and the times only, and a plan for it starts at once. A routine plan still running ends at its next step
+   * (runPlan), woken when it waits for one; an owner's request runs to its end and the plan starts after it. Each match
+   * gets one such plan, whatever becomes of it. Nothing while the agent would not plan (its hours, a pause, the kill
+   * switch, no funds, no key): the next read finds the match again. Returns whether one was found.
+   */
+  private noticeNewMatches(index: number): boolean {
+    const agent = this.store.agent(index)
+    const own = this.ownMatches.get(index)
+    const seen = this.plannedMatches.get(index)
+    // No plan since the start: its first one is on its way.
+    if (!this.started || this.stopping || !agent || agent.retired || !own || !seen || !this.plansNow(agent)) return false
+    const told = this.matchesTold.get(index) ?? new Set<string>()
+    const found = newMatches(own, seen, Date.now()).filter(m => !told.has(matchKey(m)))
+    if (!found.length) return false
+    // Only the matches still listed are remembered, so the set stays small.
+    const listed = matchKeys(own.upcoming)
+    this.matchesTold.set(index, new Set([...[...told].filter(k => listed.has(k)), ...found.map(matchKey)]))
+    for (const m of found) this.store.log({ agentIndex: index, kind: 'tick', status: 'info', summary: `new match of ours: T${Number(m.tournament_id)} kicks off ${utcMinute(m.scheduled_at)}, its lineup locks ${utcMinute(m.strategy_locks_at).slice(11)}: a plan for it starts at once` })
+    if (this.busy.has(index)) {
+      this.unseenMatches.set(index, [...(this.unseenMatches.get(index) ?? []), ...found])
+      this.wakers.get(index)?.()
+    } else this.schedule(index, 0)
+    return true
+  }
+
+  /**
+   * The fixture watch (KO-1): FoxLeague draws a knockout match only when the round before it ends, about 19 minutes
+   * before its lineup locks. From the moment our last known match in a tournament has aired, our coming matches are read
+   * every 3 minutes, with no model call, until the next one is listed, nothing of ours can come or 90 minutes pass
+   * (nextFixtureRead). Set again after every read of them, the snapshots' own too, so a restart picks it up.
+   */
+  private armFixtureWatch(index: number): void {
+    clearTimeout(this.watchTimers.get(index))
+    this.watchTimers.delete(index)
+    const own = this.ownMatches.get(index)
+    if (!this.started || this.stopping || !own || this.matchesReading.has(index)) return
+    const agent = this.store.agent(index)
+    if (!agent || agent.retired) return
+    const now = Date.now()
+    const at = nextFixtureRead(own, now, this.matchesReadAt.get(index) ?? 0)
+    if (at === null) return
+    this.watchTimers.set(index, setTimeout(() => void this.watchFixtures(index), Math.min(at - now, WATCH_SLEEP_MS)))
+  }
+
+  /**
+   * One step of the fixture watch: our coming matches, and when they hold nothing new our tournaments, to end the watch
+   * of one that is over. Nothing is read while the agent would not plan. A failed read starts no plan, ends no watch and
+   * changes nothing of what is known. It never throws: an error of this timer must not turn the kill switch on.
+   */
+  private async watchFixtures(index: number): Promise<void> {
+    this.watchTimers.delete(index)
+    const agent = this.store.agent(index)
+    const own = this.ownMatches.get(index)
+    if (this.stopping || !agent || agent.retired || !own || this.matchesReading.has(index)) return
+    const at = nextFixtureRead(own, Date.now(), this.matchesReadAt.get(index) ?? 0)
+    if (at !== null && at <= Date.now()) {
+      this.matchesReadAt.set(index, Date.now())
+      if (this.plansNow(agent)) {
+        const generation = this.generation.get(index) ?? 0
+        const gone = () => this.stopping || !this.store.agent(index) || (this.generation.get(index) ?? 0) !== generation
+        this.matchesReading.add(index)
+        try {
+          const upcoming = await this.fox.upcomingMatches(this.wallet(index))
+          if (gone()) return
+          this.takeMatches(index, upcoming, null)
+          if (!this.noticeNewMatches(index)) {
+            const mine = await this.fox.myTournaments(this.wallet(index))
+            if (gone()) return
+            if (Array.isArray(mine?.active) && Array.isArray(mine.completed)) this.takeMatches(index, upcoming, mine)
+          }
+        } catch {
+          // unread: asked again in 3 minutes
+        } finally {
+          this.matchesReading.delete(index)
+        }
+      }
+    }
+    this.armFixtureWatch(index)
+  }
+
+  /** What the fixture watch read, kept for the schedule and in the last snapshot: the dashboard and the next lock read it there. */
+  private takeMatches(index: number, upcoming: UpcomingMatches, mine: OwnMatches['mine']): void {
+    this.keepMatches(index, upcoming, mine)
+    const snap = this.snapshots.get(index)
+    if (snap?.auth) this.snapshots.set(index, { ...snap, auth: { ...snap.auth, upcoming, ...(mine ? { myTournaments: mine } : {}) } })
+  }
+
+  /** An agent deleted, removed or retired: nothing of its matches is kept under its number and its watch ends. */
+  private forgetMatches(index: number): void {
+    clearTimeout(this.watchTimers.get(index))
+    for (const kept of [this.watchTimers, this.plannedAt, this.plannedMatches, this.ownMatches, this.unseenMatches, this.matchesTold, this.matchesReadAt]) kept.delete(index)
   }
 
   /**
@@ -1507,6 +1639,7 @@ export class Service {
     this.nextAt.delete(index)
     this.snapshots.delete(index)
     this.lastRefresh.delete(index)
+    this.forgetMatches(index)
     this.wallets.delete(index)
     this.store.deleteAgent(index, who)
     const pem = this.deleteLocalPem(index, agent.address)
@@ -1652,6 +1785,7 @@ export class Service {
     deleteImportedKey(this.cfg.dataDir, agent.address)
     this.wallets.delete(index)
     this.snapshots.delete(index)
+    this.forgetMatches(index)
     this.store.log({ agentIndex: index, kind: 'control', status: 'info', summary: `imported team removed from the web UI by ${who}; its key was deleted from this install` })
     this.notify(`${agentName(index)} (imported team, ${agent.address}) removed by ${who}; its key was deleted from this install.`)
     return `${agentName(index)} removed; its key was deleted from this install`
@@ -1691,6 +1825,7 @@ export class Service {
     this.timers.delete(index)
     this.snapshots.delete(index)
     this.lastRefresh.delete(index)
+    this.forgetMatches(index)
     this.store.log({ agentIndex: index, kind: 'control', status: 'info', summary: `retired by ${who}: paused and out of the active agents; restore it from Retired` })
     this.notify(`${agentName(index)} retired by ${who} (${agent.address}): paused and out of the list. Its wallet keeps its funds; restore it in the dashboard, Retired.`)
     return `${agentName(index)} retired: it is in Retired, ready to restore`
@@ -1789,14 +1924,21 @@ export class Service {
   /**
    * Sleeps like setTimeout but wakes at once when the service stops, and does not sleep at all once it began to stop
    * (an abort listener added then never fires). Its listener goes when its timer fires (LIFE-3, audit 2026-11-22).
+   * `index`: the agent whose routine plan waits here; a new match of its own wakes it too (KO-1).
    */
-  private pause(ms: number): Promise<void> {
+  private pause(ms: number, index?: number): Promise<void> {
     const signal = this.stopSignal.signal
     if (signal.aborted) return Promise.resolve()
     return new Promise(resolve => {
-      const onStop = () => (clearTimeout(t), resolve())
-      const t = setTimeout(() => (signal.removeEventListener('abort', onStop), resolve()), ms)
-      signal.addEventListener('abort', onStop, { once: true })
+      const wake = () => {
+        clearTimeout(t)
+        signal.removeEventListener('abort', wake)
+        if (index !== undefined && this.wakers.get(index) === wake) this.wakers.delete(index)
+        resolve()
+      }
+      const t = setTimeout(wake, ms)
+      signal.addEventListener('abort', wake, { once: true })
+      if (index !== undefined) this.wakers.set(index, wake)
     })
   }
 
@@ -1829,7 +1971,7 @@ export class Service {
     this.stopSignal.abort()
     // No cache keep-alive is sent once the service stops.
     for (const st of [this.strategist, ...this.agentStrategists.values(), ...this.shadowStrategists.values()]) st?.stopKeepAlive()
-    for (const t of this.timers.values()) clearTimeout(t)
+    for (const t of [...this.timers.values(), ...this.watchTimers.values()]) clearTimeout(t)
     clearTimeout(this.summaryTimer)
     clearTimeout(this.manualTimer)
     clearTimeout(this.pendingTimer)
@@ -1861,6 +2003,8 @@ export class Service {
   private scheduleNext(index: number, now = Date.now()): void {
     const row = this.store.agent(index)
     if (!row || row.retired) return
+    // A match drawn while the plan that just ended ran: its plan starts now (KO-1). One still running asks when it ends.
+    if (!this.busy.has(index) && this.unseenMatches.delete(index)) return this.schedule(index, 0)
     const s = row.settings
     const jitter = (Math.random() * 2 - 1) * s.tickJitterMinutes
     let delay = Math.max(MIN_TICK_MINUTES, s.tickMinutes + jitter) * 60_000
@@ -1872,18 +2016,10 @@ export class Service {
       const reset = gameDayStart(new Date(now), this.snapshots.get(index)?.gameDay.resetHourUtc ?? 14).getTime() + 86_400_000
       if (now + doubled <= reset) delay = doubled
     }
-    // A planning tick about an hour before the first lock of each match session of our own (no lock of
-    // ours in the 2 hours before it), so the plan can sync, set the lineup and recover condition in time.
-    // Matches close together are covered by the normal ticks. The tick itself still keeps to active hours.
-    const locks = (this.snapshots.get(index)?.auth?.upcoming?.matches ?? [])
-      .map(m => ({ at: new Date(m.strategy_locks_at).getTime(), upcoming: m.phase === 'upcoming' }))
-      .filter(l => Number.isFinite(l.at))
-      .sort((x, y) => x.at - y.at)
-    const prep = locks
-      .filter((l, i) => l.upcoming && (i === 0 || l.at - locks[i - 1]!.at > SESSION_GAP_MS))
-      .map(l => l.at - PREP_BEFORE_LOCK_MS)
-      .filter(t => t > now + MIN_TICK_MINUTES * 60_000)[0]
-    if (prep !== undefined && prep - now < delay) delay = prep - now
+    // A plan in time for every lineup lock of ours (KO-1): an hour before the first of a match session and, for each,
+    // once our match before it is over. It alone may come sooner than the shortest cycle and it keeps to the active hours.
+    const prep = nextPrepAt(this.upcomingOf(index), { now, cycleAt: now + delay, plannedAt: this.plannedAt.get(index) ?? -Infinity, seen: this.plannedMatches.get(index), hours: s.activeHoursUtc, busy: this.busy.has(index) })
+    if (prep !== null && prep - now < delay) delay = prep - now
     this.schedule(index, delay)
   }
 
@@ -2060,6 +2196,9 @@ export class Service {
     // Only a plan with no action makes the next one wait twice the tick: any other outcome of this tick does not.
     this.quiet.delete(index)
     const refusal = this.tickRefusal(index, ownerRequest, o.scheduled)
+    // A plan came in time for a lock from this moment on (KO-1). One the schedule tried and could not start counts too, so
+    // it is not tried again and again; not one that met a plan still running.
+    if (!ownerRequest && !this.busy.has(index) && (o.scheduled || !refusal)) this.plannedAt.set(index, Date.now())
     if (refusal) return refusal
     const agent = this.store.agent(index)!
     this.busy.add(index)
@@ -2076,6 +2215,17 @@ export class Service {
       const snap = await this.snapshot(index, true)
       // A stop that began while the snapshot was read: no plan is asked for (or paid) now (LIFE-3).
       if (this.stopping) return 'stopping'
+      // What this plan knows of our matches: one drawn later gets a plan of its own (KO-1). An owner's request plans for none,
+      // so one its snapshot lists first gets its plan right after it.
+      if (ownerRequest) this.noticeNewMatches(index)
+      else {
+        const seen = snap.auth?.upcoming
+        if (seen) this.plannedMatches.set(index, seen)
+        // One drawn while this snapshot was read and not in it stays; with the list unread, this was its plan all the same.
+        const unseen = seen ? (this.unseenMatches.get(index) ?? []).filter(m => !matchKeys(seen).has(matchKey(m))) : []
+        if (unseen.length) this.unseenMatches.set(index, unseen)
+        else this.unseenMatches.delete(index)
+      }
       // Onboarding: the free team badge, once (plain code, never paid for; a failure never stops the tick).
       await ensureBadge({ store: this.store, fox: this.fox, notify: t => this.report(foreign(t)) }, index, this.wallet(index), snap.team, agent.dryRun || !this.executor.liveEnabled).catch(() => undefined)
       // League + Knockout invitations reach the owner (the agent accepts them within the limits, LK-ALL);
@@ -2144,6 +2294,8 @@ export class Service {
     } finally {
       this.planning.delete(index)
       this.busy.delete(index)
+      // The schedule's own tick sets the next one when it ends; after any other, a match drawn meanwhile asks for its plan.
+      if (!o.scheduled && this.unseenMatches.has(index)) this.scheduleNext(index)
     }
   }
 
@@ -2405,15 +2557,12 @@ export class Service {
     // them runs before they end. An owner's request runs at once, whatever the hour.
     const hoursEnd = routine ? activeHoursEnd(agent.settings.activeHoursUtc, new Date()) : Infinity
     windowMs = Math.min(windowMs, Math.max(0, hoursEnd - Date.now()))
-    // Never spread past our next strategy lock: a sync or a recovery meant for that match must land before it.
-    const nextLock = (this.snapshots.get(agent.index)?.auth?.upcoming?.matches ?? [])
-      .filter(m => m.phase === 'upcoming')
-      .map(m => new Date(m.strategy_locks_at).getTime())
-      .filter(t => Number.isFinite(t) && t > Date.now())
-      .sort((x, y) => x - y)[0]
-    // A plan whose window the next lock cuts prepares a match: it runs unsplit, so nothing is pushed past the lock.
-    const beforeLock = nextLock !== undefined && nextLock - Date.now() - LOCK_MARGIN_MS < windowMs
-    if (nextLock !== undefined) windowMs = Math.max(0, Math.min(windowMs, nextLock - Date.now() - LOCK_MARGIN_MS))
+    // Never spread past our next strategy lock: a sync or a recovery meant for that match must land before it. Nor past the
+    // moment a match of ours is over when the plan for the lock after it starts then (KO-1).
+    const until = planUntil(this.upcomingOf(agent.index), { now: Date.now(), plannedAt: routine ? (this.plannedAt.get(agent.index) ?? Date.now()) : Infinity, seen: this.plannedMatches.get(agent.index), hours: agent.settings.activeHoursUtc })
+    // A plan whose window a match cuts prepares for it: it runs unsplit, so nothing is pushed past it.
+    const beforeLock = until - Date.now() < windowMs
+    windowMs = Math.max(0, Math.min(windowMs, until - Date.now()))
     const gapMs = agent.settings.minGapSeconds * 1000
     const start = Date.now()
     // The matches keep FoxLeague's gates apart, the agent's last starts before this plan included (its own log).
@@ -2438,7 +2587,14 @@ export class Service {
     let last = -gapMs
     // The mode the plan was made in: a switch between dry run and live mid-plan ends the plan.
     const plannedDry = agent.dryRun
+    // A match of ours drawn since (KO-1): a routine plan ends, the next one sees it. An owner's request runs to its end.
+    const overtaken = (): boolean => {
+      const m = routine ? this.unseenMatches.get(agent.index)?.[0] : undefined
+      if (m) this.store.log({ agentIndex: agent.index, kind: 'tick', status: 'info', summary: `plan ended: T${Number(m.tournament_id)} has a new match of ours (its lineup locks ${utcMinute(m.strategy_locks_at).slice(11)}) that it did not see; a new plan starts` })
+      return m !== undefined
+    }
     while (queue.length) {
+      if (overtaken()) return
       const { offset } = queue[0]!
       let planned = queue.shift()!.p
       let at = Math.max(offset, last + gapMs)
@@ -2461,7 +2617,7 @@ export class Service {
       }
       last = at
       const wait = start + at - Date.now()
-      if (wait > 0) await this.pause(wait)
+      if (wait > 0) await this.pause(wait, routine ? agent.index : undefined)
       if (this.stopping || !same()) return
       const current = this.store.agent(agent.index)
       if (!current || current.paused || this.store.killSwitch) return
@@ -2473,6 +2629,7 @@ export class Service {
         this.store.log({ agentIndex: agent.index, kind: 'tick', status: 'info', summary: `plan ended: active hours are over (until ${String(current.settings.activeHoursUtc[1]).padStart(2, '0')}:00 UTC); the rest waits for tomorrow's plans` })
         return
       }
+      if (overtaken()) return
       if (routine && !planned.piece && Math.random() > current.settings.actionProbability) {
         this.store.log({ agentIndex: agent.index, kind: planned.action.type, status: 'info', summary: `skipped by the action probability: ${describeAction(planned.action)}` })
         continue
@@ -2481,6 +2638,8 @@ export class Service {
       // A stop that came while the snapshot was read (tens of seconds): the action is not started. Nor for a team
       // removed meanwhile: the plan ends here, quietly (R89A-14).
       if (this.stopping || !this.store.agent(agent.index) || !same()) return
+      // That snapshot may be the one that lists a match drawn since.
+      if (overtaken()) return
       if (!planned.piece && extensions.splitAction && !beforeLock) {
         const pieces = extensions.splitAction(planned, snap, current.settings)
         // Not into more pieces than the active hours have room for at the usual gap, the actions after it included (CUT-1).
