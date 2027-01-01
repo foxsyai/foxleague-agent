@@ -11,7 +11,7 @@ import type { MatchFormations, Tournament } from './foxleague/types.ts'
 import type { MarketSale } from './snapshot/market.ts'
 import { renderDigest, renderTeams } from './snapshot/digest.ts'
 import { Store, type AgentRow } from './store/db.ts'
-import { MIN_TICK_MINUTES, STRATEGY_PRESETS, insideActiveHours, validateSettingsPatch } from './store/settings.ts'
+import { MIN_TICK_MINUTES, STRATEGY_PRESETS, activeHoursEnd, insideActiveHours, validateSettingsPatch } from './store/settings.ts'
 import { extensions, loadExtensions } from './extensions.ts'
 import { randomBytes, randomInt } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -188,10 +188,14 @@ export interface ScheduledAction {
  * without deadlines, whose gate then held the deadline action past its deadline (or push out one that was kept). With
  * the same matches kept, every gate starts from the same match at the same moment or earlier, so no action runs later
  * than it would without deadlines.
+ *
+ * `ends` (CUT-1): nothing runs from that moment on (the end of the active hours), so every action leaves the ones after
+ * it room to run before it, and one the actions before it push to it or past it is dropped with the reason, like a match
+ * its gates push out. The window itself is the caller's to end there.
  */
 export function scheduleActions(
   planned: PlannedAction[],
-  o: { windowMs: number; gapMs: number; random: () => number; lastMatchMs?: number | null; lastRankedMs?: number | null; deadlines?: Deadline[]; holds?: ({ ms: number; why: string } | null)[] },
+  o: { windowMs: number; gapMs: number; random: () => number; lastMatchMs?: number | null; lastRankedMs?: number | null; deadlines?: Deadline[]; holds?: ({ ms: number; why: string } | null)[]; ends?: { ms: number; what: string } },
 ): { kept: ScheduledAction[]; dropped: { p: PlannedAction; reason: string; room?: string }[] } {
   // Leaving the agent's own unanswered 1v1 runs first, before anything else of the plan (audit 2026-11-16, BEH-9): it
   // depends on nothing the plan does, and until it runs any team can take the 1v1 the plan decided not to play. So does
@@ -206,7 +210,7 @@ export function scheduleActions(
   // past its deadline (the plan's order holds), is dropped first, as one more drop, and takes no room.
   const holds = order.map(i => o.holds?.[i] ?? null)
   const floors = holds.map(h => (h && h.ms > 0 ? h.ms : -Infinity))
-  const byDeadline = deadlines ? latestMoments(actions, { ...o, windowMs: Infinity }, deadlines, null) : null
+  const byDeadline = deadlines ? latestMoments(actions, { ...o, windowMs: Infinity, ends: undefined }, deadlines, null) : null
   const held = new Map<number, { reason: string; room?: string }>()
   floors.forEach((f, i) => {
     if (f > o.windowMs) held.set(i, { reason: holds[i]!.why })
@@ -235,11 +239,12 @@ export function scheduleActions(
  * The latest moment of each action, from the last one back: a match no later than the window's end less the gates of
  * the matches after it (16 minutes after any match, the ranked spacing after a ranked one), an action with a deadline
  * (`deadlines`) no later than the deadline less the margin (at once for 'unread' and 'now'), and every action early
- * enough to leave the next one room to run (ACTION_RUN_MS). The actions in `skip` (dropped) take no room.
+ * enough to leave the next one room to run (ACTION_RUN_MS), the last one before `ends` too. The actions in `skip`
+ * (dropped) take no room.
  */
-function latestMoments(actions: PlannedAction[], o: { windowMs: number; gapMs: number }, deadlines: Deadline[] | undefined, skip: Set<number> | null): number[] {
+function latestMoments(actions: PlannedAction[], o: { windowMs: number; gapMs: number; ends?: { ms: number } }, deadlines: Deadline[] | undefined, skip: Set<number> | null): number[] {
   const latest = new Array<number>(actions.length).fill(Infinity)
-  let next = Infinity
+  let next = o.ends ? o.ends.ms - Math.max(o.gapMs, ACTION_RUN_MS) : Infinity
   let nextMatch = Infinity
   let nextRanked = Infinity
   for (let i = actions.length - 1; i >= 0; i--) {
@@ -261,26 +266,30 @@ function latestMoments(actions: PlannedAction[], o: { windowMs: number; gapMs: n
 /**
  * One forward pass of scheduleActions: each action at its draw, or at its latest moment when that is sooner, after the
  * one before it by the gap and never before its floor (the new game day, RESET-1), a match after its gates. The actions
- * in `skip` are left out. With `decide` a match that a gate pushes past the window is dropped; without it nothing else
- * is dropped.
+ * in `skip` are left out. With `decide` a match that a gate pushes past the window is dropped, and so is an action that
+ * the ones before it push to `ends` or past it (CUT-1); without it nothing else is dropped.
  */
 function placeActions(
   actions: PlannedAction[],
   raw: number[],
   latest: number[],
   floors: number[],
-  o: { windowMs: number; gapMs: number; lastMatchMs?: number | null; lastRankedMs?: number | null },
+  o: { windowMs: number; gapMs: number; lastMatchMs?: number | null; lastRankedMs?: number | null; ends?: { ms: number; what: string } },
   skip: Set<number>,
   decide: boolean,
-): { kept: { i: number; offset: number }[]; dropped: { i: number; reason: string }[] } {
+): { kept: { i: number; offset: number }[]; dropped: { i: number; reason: string; room?: string }[] } {
   const kept: { i: number; offset: number }[] = []
-  const drops: { i: number; reason: string }[] = []
+  const drops: { i: number; reason: string; room?: string }[] = []
   let last = -o.gapMs
   let lastMatch = o.lastMatchMs ?? null
   let lastRanked = o.lastRankedMs ?? null
   actions.forEach((p, i) => {
     if (skip.has(i)) return
     let at = Math.max(Math.min(raw[i]!, latest[i]!), last + o.gapMs, floors[i]!)
+    if (decide && o.ends && at >= o.ends.ms) {
+      drops.push({ i, reason: 'the time the actions before it take', room: o.ends.what })
+      return
+    }
     if (p.action.type === 'play_match') {
       const afterMatch = lastMatch === null ? -Infinity : lastMatch + PLAN_MATCH_GAP_MS
       const afterRanked = p.action.match_type === 'ranked' && lastRanked !== null ? lastRanked + PLAN_RANKED_GAP_MS : -Infinity
@@ -2392,6 +2401,10 @@ export class Service {
     const same = () => (this.generation.get(agent.index) ?? 0) === generation
     // The share the starts a snapshot or a refusal suggests leave room for (slots.ts, planLeadMs and nextPlanLeadMs).
     let windowMs = routine ? agent.settings.tickMinutes * 60_000 * PLAN_WINDOW_SHARE : 0
+    // Nor past the end of the active hours (CUT-1): nothing of a routine plan runs after them, so what it decided inside
+    // them runs before they end. An owner's request runs at once, whatever the hour.
+    const hoursEnd = routine ? activeHoursEnd(agent.settings.activeHoursUtc, new Date()) : Infinity
+    windowMs = Math.min(windowMs, Math.max(0, hoursEnd - Date.now()))
     // Never spread past our next strategy lock: a sync or a recovery meant for that match must land before it.
     const nextLock = (this.snapshots.get(agent.index)?.auth?.upcoming?.matches ?? [])
       .filter(m => m.phase === 'upcoming')
@@ -2413,7 +2426,7 @@ export class Service {
     // What by the plan's snapshot can only run on the new game day waits for the reset (RESET-1). An owner's request
     // runs at once, as before: the executor tells them why it cannot.
     const holds = routine ? newDayHolds(actions, planSnap, agent.settings).map(h => (h ? { ms: h.at - start, why: h.why } : null)) : undefined
-    const { kept, dropped } = scheduleActions(actions, { windowMs, gapMs, random: Math.random, lastMatchMs: before.match ? before.match.getTime() - start : null, lastRankedMs: before.ranked ? before.ranked.getTime() - start : null, deadlines, holds })
+    const { kept, dropped } = scheduleActions(actions, { windowMs, gapMs, random: Math.random, lastMatchMs: before.match ? before.match.getTime() - start : null, lastRankedMs: before.ranked ? before.ranked.getTime() - start : null, deadlines, holds, ...(Number.isFinite(hoursEnd) ? { ends: { ms: hoursEnd - start, what: `the active hours end (${new Date(hoursEnd).toISOString().slice(11, 16)} UTC)` } } : {}) })
     for (const d of dropped) {
       const summary = `dropped from this plan: ${describeAction(d.p.action)}: ${d.reason} leaves no room before ${d.room ?? "the plan's window ends"}; the next plan can play it`
       this.store.log({ agentIndex: agent.index, kind: d.p.action.type, status: 'info', summary })
@@ -2470,7 +2483,8 @@ export class Service {
       if (this.stopping || !this.store.agent(agent.index) || !same()) return
       if (!planned.piece && extensions.splitAction && !beforeLock) {
         const pieces = extensions.splitAction(planned, snap, current.settings)
-        if (pieces && pieces.length > 1) {
+        // Not into more pieces than the active hours have room for at the usual gap, the actions after it included (CUT-1).
+        if (pieces && pieces.length > 1 && Date.now() + (pieces.length + queue.length) * gapMs < hoursEnd) {
           queue.unshift(...pieces.slice(1).map(p => ({ p, offset: 0 })))
           planned = pieces[0]!
         }
