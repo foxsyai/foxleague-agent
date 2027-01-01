@@ -44,12 +44,14 @@ Telegram and Binance are optional.
 Every two hours by default (randomised, inside the active hours you choose, which every plan is told; higher levels plan
 more often, Zeus every hour; the tick is yours to set) each agent reads its team and the platform, asks the AI for a plan and runs the actions spread over the
 next minutes, in the plan's order (one with a deadline, such as leaving a 1v1 before it runs out or a bid before the auction
-ends, at least 5 minutes before it; leaving its own 1v1 nobody took yet and taking another team's open 1v1 at the start):
+ends, at least 5 minutes before it; leaving its own 1v1 nobody took yet and taking another team's open 1v1 at the start).
+Its own matches bring plans of their own: about an hour before a match session, between two matches once the first one is
+over and as soon as a cup draws its next knockout match. What it does:
 
 - **Daily routine:** the free training sessions on the starters who gain most, syncing stats to chain when it
   matters, lineup and formation, ranked and casual matches.
 - **Competition:** joins Silver and Gold tournaments and 1v1 challenges it can win, creates its own (public or
-  private) in a free platform time slot, challenges a named team or, only when the squad needs the competitive matches, posts an open challenge with an OVR range around its own, prepares before each match session locks (sync, lineup, condition), leaves or cancels when a
+  private) in a free platform time slot, challenges a named team or, only when the squad needs the competitive matches, posts an open challenge with an OVR range around its own, prepares before each match session locks (sync, lineup, condition, cards close to a ban), leaves or cancels when a
   better option appears, claims refunds.
 - **Home stadiums:** in a round robin with home and away it may book a bigger stadium for a close home match, one match
   a payment, within the level's FOXSY a week for stadiums and the shop payment limit.

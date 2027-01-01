@@ -3384,6 +3384,45 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## Plans in time for every match: the cup night of T7802 (2027-01-01)
+
+Found on the maintainer's own server in the night of 31 Dec 2026 to 1 Jan 2027: agent 7 played the cup T7802 (8 teams,
+groups and knockout) to its final and three plans around its matches went wrong. The tests are in `test/fix-0101/`, one file
+per finding; 6 of the 7 cases of CUT-1, 19 of the 25 of KO-1 and 14 of the 15 of BAN-1 failed on v1.1.12 (243f216)
+and the others are guards that passed before too. No limit, cap, price or game rule changed and the prompt is the same text.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| CUT-1 | medium (lost actions; no money) | A routine plan spread its actions over 80 percent of the tick without looking at the end of the active hours. The plan of 21:50 UTC (hours 06 to 22) put the Condition Recovery for the match that locked at 22:50 at 22:34 and logged "plan ended: active hours are over" there. 29 plans since 1 Dec lost about 37 actions this way | `runPlan` ends the window of a routine plan where the active hours end (`activeHoursEnd`, `src/store/settings.ts`; hours across midnight end the next morning, an all-day agent has no end). `scheduleActions` leaves each action room before that moment and drops what no longer fits with its usual line. The check at each step stays as the last guard. An owner's request runs as before |
+| KO-1 | medium (ELO and prizes; no money) | The plan an hour before a lock came only for the first lock of a match session and FoxLeague draws a knockout match when the round before it ends. The semi-final (lock 00:20 UTC) was drawn about 00:01 and the final (lock 01:20) about 01:01, so the cycle of 60 minutes (120 after a plan with no action) had to hit 19 minutes | (a) One plan for every lock of ours: once our match before it is over (16 minutes after its kickoff or as soon as a plan has seen it finished) and at the latest 13 minutes before the lock. A plan that runs while our match is played ends its actions before that. (b) The fixture watch: after our last known match in a tournament of more than 2 teams has aired, our coming matches are read every 3 minutes, for at most 90 and with no model call. A new one is logged by id and times and starts a plan at once; a routine plan still running ends at its next step and an owner's request runs to its end first. All inside the active hours (`src/match-plans.ts`, `src/service.ts`) |
+| BAN-1 | low (the plan's view; ELO at stake) | Four starters at 2 of the 3 yellow cards of a ban played the group match of 18:45 UTC against the weakest team. All four were booked and the 24 hours kept them out of every later match of the cup. The snapshot had the yellow cards, the hours and the matches on lines of their own and nothing put them together. A card whose yellow cards FoxLeague's answer left out read as 0 | `banRiskLines` (`src/snapshot/ban-risk.ts`): each card of the saved 18 that one more yellow card would ban is named once with the tournament match it would be booked in, until when that ban lasts, how many of our known tournament matches it costs and "any match drawn later in the same tournament". Matches unread, a tournament's size, the hours or a card's yellow cards unread are said to be unknown, never 0. Ids and times only, no title |
+
+What was checked and needs no change:
+- Nothing here signs, pays or changes a check: a plan started by the watch passes the same budget, rules and executor as
+  any other. The watch reads two routes the snapshot reads already.
+- A failed read starts no plan, ends no watch and changes nothing of what is known. A tournament that is in none of our
+  lists is unknown, not over: the watch goes on until its 90 minutes end.
+- The cost is bounded by our own matches: at most one plan before each lock and one for each match drawn. A plan that
+  fails or is refused is not asked again for the same lock or match.
+- Titles and team names reach neither the new log lines nor the ban line.
+- An error of the watch's timer cannot reach the kill switch: the read is caught and asked again 3 minutes later.
+
+Stays open:
+- A cup whose first matches are listed between two plans has no watch: its first lineup gets the plan an hour before the
+  lock only when a plan has read the list by then. A tick of 120 minutes, doubled after a plan with nothing to do, can
+  come too late for it.
+- A group whose other matches end more than 90 minutes after our last one: the watch has given up and the cycle finds
+  the knockout match.
+- With kickoffs an hour apart the next lineup locks 30 minutes after a kickoff: the plan starts 16 minutes after it, the
+  model answers in one to two minutes and the actions have about 2 minutes before the last 10. With kickoffs 30 minutes apart
+  our match before is not over in time and the plan comes at the last useful moment without its result.
+- A plan of the cycle that starts a few minutes before our match is over has only those minutes for its actions.
+- The ban line is data for the model: no rule holds a card back. The yellow cards are those of the last finished match; a
+  card booked in a match on air shows when it ends.
+- The watch and the plans rest on FoxLeague listing a knockout match when the round before it ends and on its labels
+  ("Final", "Semifinal", "Quarterfinal", "3rd Place") for the early end of the watch. With other labels the watch only
+  lasts longer, up to its 90 minutes.
+
 ## An action sent from a phone with curly quotes, v1.1.12 (2026-12-31)
 
 Found by the owner on 31 Dec 2026: `/do 7 {"type":"join_tournament","tournament_id":7802}` sent from an iPhone was answered

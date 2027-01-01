@@ -178,6 +178,8 @@ card's record carries `yellow_cards`, `fouls_suffered`, `ban_yellow_cards`, `ban
 FoxLeague's #923 (21 Dec 2026), `suspended_until` (own roster, any team's roster, `/players/nonce/{n}` and marketplace
 listings); the last four move only once the switch is live. The agent reads the hours and each card's time live: the
 snapshot's "Cards and injuries" line gives the hours with their moment, the squad and auction lines each card's time.
+For each card of the saved 18 that one more yellow card would ban, a line of its own gives the match it would be booked
+in, until when that ban lasts and which of the team's known tournament matches it costs (BAN-1, `src/snapshot/ban-risk.ts`).
 
 | Rule | Value | Sources |
 |---|---|---|

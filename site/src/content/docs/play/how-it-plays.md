@@ -139,6 +139,11 @@ the normal tick).
   own unaccepted challenge when a better one appears.
 - **Match preparation**: about an hour before each match session locks (inside its active hours), it syncs if the gains matter, sets the
   formation and lineup for that opponent (from the formations it played last and how strong its eleven is next to ours) and recovers condition only for key starters in a match that matters.
+  Between two matches it plans again once the first one is over. In a cup it then asks FoxLeague every 3 minutes (without the AI)
+  for the next knockout match and plans for it as soon as it is drawn.
+- **Cards close to a ban**: for each player of the 18 who stands one yellow card from a ban the plan reads which match
+  that card could come in, until when the ban would last and how many of the team's known tournament matches it would
+  cost. So it can rest a key player against the weakest team of a cup and keep them for the matches after it.
 - **Refunds**: seats and stakes that come back (a tournament that did not fill, an expired challenge) are claimed
   when needed and stop counting against your budget.
 
