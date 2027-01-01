@@ -2,17 +2,18 @@
 // be up to 30 days ahead, and its squad and schedule checks ran only at the create. Each planning snapshot runs them
 // again on every open tournament the agent created itself and holds a seat in: the condition the squad has at its start
 // with the agent's other tournaments counted (joined since the create too: scheduleRefusal, the create's own test) and
-// how many of the 18 can play at its start (injured until after it, a ban to serve or a ban's time past its start). One that no longer fits is said
-// plainly, with until when the plan may leave it (FoxLeague: open and before its registration deadline, and not at
+// how many cards of the wallet can play at its start, the whole of it since SQUAD-REPL-6 (not one injured until after it,
+// with a ban to serve or a ban's time past its start, in a transfer cooldown past it or in an auction). One that no
+// longer fits is said plainly, with until when the plan may leave it (FoxLeague: open and before its registration deadline, and not at
 // exactly its minimum once the leave lock is live, release/mainnet-1.0 729164194 tournaments.rs
 // `leave_breaks_the_minimum`) and what comes back (the entry; an organizer's deposit follows the tournament,
 // organizer_fees.rs `refund_of`). Such a leave runs first in its plan (deadlines.ts). A check that cannot be made says so:
 // unknown is not a fit (AGENTS.md rule 4). Information only: the executor checks every leave as before.
 
 import type { Tournament } from '../foxleague/types.ts'
-import { leaveLockLive, organizerFeesLive } from '../foxleague/levels.ts'
-import { outInjured, scheduleRefusal } from '../executor/rules.ts'
-import type { AgentSnapshot } from './snapshot.ts'
+import { leaveLockLive, organizerFeesLive, squadReplacementLive } from '../foxleague/levels.ts'
+import { outInjured, rosterUnread, scheduleRefusal, squadShort } from '../executor/rules.ts'
+import type { AgentSnapshot, PlayerView } from './snapshot.ts'
 // FoxLeague's own words only in the shape of a word or a time (ATK-5); functions only, so the import cycle with the digest is safe.
 import { when, word } from './digest.ts'
 
@@ -24,23 +25,33 @@ const at16 = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T
 /** The checks of the create, run again on the agent's own tournament `t` (its own matches left out of "the others"). */
 export function ownTournamentFit(s: AgentSnapshot, t: Tournament, now: Date): OwnFit {
   if (!s.config || !s.team || !s.auth?.myTournaments) return { unknown: 'your team, your tournaments or the game settings could not be read' }
+  // No card in the snapshot is no answer then, never a squad that cannot play (SQUAD-REPL-7).
+  if (rosterUnread(s)) return { unknown: 'your roster could not be read' }
   const start = Date.parse(t.starts_at)
   if (!Number.isFinite(start)) return { unknown: 'its start could not be read' }
   const worn = scheduleRefusal(s, t, now)
   if (worn && /could not be read/.test(worn)) return { unknown: worn }
   if (worn) return { fits: false, why: worn }
-  // FoxLeague forfeits a match with fewer than 11 of the saved 18 available (an injured or a suspended card is out: a ban
-  // to serve or a ban's time still ahead at the kickoff, FoxLeague #923).
+  // FoxLeague fields any 11 cards of the whole wallet that can play, whatever their lines (#957 and #980, rules.ts
+  // elevenAtLock), and forfeits a match with fewer. A card is out when it is injured, has a ban to serve or a ban's time
+  // still ahead at the kickoff (FoxLeague #923), is in a transfer cooldown then or in an auction. The saved 18 first, so its
+  // cards are the ones named. The condition at the start is the schedule test's above.
   const at = new Date(start)
-  const squad = [...s.team.lineup, ...s.team.substitutes].map(n => ({ n, p: s.players.find(p => p.nonce === n) }))
-  const timeAhead = (p: { suspendedUntil: string | null }) => p.suspendedUntil !== null && Date.parse(p.suspendedUntil) > start
-  const out = squad.filter(({ p }) => !p || outInjured(p, at) || p.suspended || timeAhead(p))
-  const available = squad.length - out.length
-  if (available >= 11) return { fits: true }
-  const unread = out.filter(({ p }) => p?.disciplineUnread)
-  if (unread.length) return { unknown: `the injuries of ${unread.map(({ n }) => `#${n}`).join(', ')} could not be read` }
-  const named = out.slice(0, 8).map(({ n, p }) => (!p ? `#${n} not in the wallet` : p.injuredUntil && Date.parse(p.injuredUntil) > start ? `#${n} injured until ${p.injuredUntil.slice(0, 16)}` : timeAhead(p) ? `#${n} suspended until ${p.suspendedUntil!.slice(0, 16)}` : `#${n} suspended`))
-  return { fits: false, why: `only ${available} of your 18 can play at its start (${named.join(', ')}${out.length > named.length ? ' and more' : ''}): FoxLeague forfeits a match with fewer than 11 (the full K lost)` }
+  const saved = [...s.team.lineup, ...s.team.substitutes]
+  const wallet = [...saved.map(n => ({ n, p: s.players.find(p => p.nonce === n) })), ...s.players.filter(p => !saved.includes(p.nonce)).map(p => ({ n: p.nonce, p }))]
+  const timeAhead = (p: PlayerView) => p.suspendedUntil !== null && Date.parse(p.suspendedUntil) > start
+  const coolingDown = (p: PlayerView) => p.transferLockedUntil !== null && !(Date.parse(p.transferLockedUntil) <= start)
+  const out = wallet.filter(({ p }) => !p || p.listed !== false || outInjured(p, at) || p.suspended || timeAhead(p) || coolingDown(p))
+  const available = wallet.length - out.length
+  if (available < 11) {
+    const unread = out.filter(({ p }) => p && (p.disciplineUnread || (p.listed !== true && p.listed !== false) || p.transferLockedUntil === 'unknown'))
+    if (unread.length) return { unknown: `whether ${unread.map(({ n }) => `#${n}`).join(', ')} can play (injury, auction or transfer cooldown) could not be read` }
+    const named = out.slice(0, 8).map(({ n, p }) => `#${n} ${!p ? 'not in the wallet' : p.injuredUntil && Date.parse(p.injuredUntil) > start ? `injured until ${p.injuredUntil.slice(0, 16)}` : timeAhead(p) ? `suspended until ${p.suspendedUntil!.slice(0, 16)}` : p.suspended ? 'suspended' : p.listed ? 'in an auction' : `in a transfer cooldown until ${p.transferLockedUntil!.slice(0, 16)}`}`)
+    return { fits: false, why: `only ${available} of your ${s.players.length} can play at its start (${named.join(', ')}${out.length > named.length ? ' and more' : ''}; every card of your wallet counted): FoxLeague forfeits a match with fewer than 11 (the full K lost)` }
+  }
+  // A place of the 18 FoxLeague could not fill now: an auction may end before the start, sold or not, so it is unknown then.
+  const short = squadReplacementLive(s.config, at) ? squadShort(s) : null
+  return short ? { unknown: `${short}: as it is now FoxLeague would forfeit its matches` } : { fits: true }
 }
 
 /** The plan's lines: one for each open tournament the agent created itself and holds a seat in. */

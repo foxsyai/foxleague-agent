@@ -13,7 +13,7 @@ import { seatsText, stadiumPrice, stadiumTerms } from '../foxleague/stadiums.ts'
 import { RARITY_LEVEL, type Auction } from '../chain/players.ts'
 import type { AgentSettings } from '../store/settings.ts'
 import { wholeToAtomic } from '../util/encoding.ts'
-import { fusionMode, leaveLockLive, levelsLive, organizerFeesLive, paidBronzeEarns, shopDiscountLive, shopDiscountOff } from '../foxleague/levels.ts'
+import { fusionMode, leaveLockLive, levelsLive, organizerFeesLive, paidBronzeEarns, shopDiscountLive, shopDiscountOff, squadReplacementLive } from '../foxleague/levels.ts'
 import { fusionMintTx, fusionPreviewCheck, fusionSignedCheck } from './tx.ts'
 import { WORN_BEFORE, createJudge, firstJudgedStart, startCalendarVerdict } from '../snapshot/calendar.ts'
 import { STATS } from '../foxleague/types.ts'
@@ -1118,10 +1118,38 @@ function waitingFitRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, af
   const mine = s.auth?.myTournaments
   const waiting = ownWaiting1v1s(s)
   if (mine ? !waiting.length : !(ctx.openChallengeRecent || ctx.targetedChallengeRecent)) return null
-  const left = elevenAtLock({ ...s, players: s.players.map(after).filter((p): p is PlayerView => p !== null) }, ctx.now).fit
+  const { fit: left, short } = elevenAtLock({ ...s, players: s.players.map(after).filter((p): p is PlayerView => p !== null) }, ctx.now)
   if (left >= 11 || left >= elevenAtLock(s, ctx.now).fit) return null
   const which = waiting.length ? `your 1v1 T${waiting[0]!.id} waits` : 'a 1v1 of yours may wait'
+  if (short) return `${which} for its opponent: after this ${what} FoxLeague would forfeit it: ${short}; leave it first or wait until it is played or expires`
   return `${which} for its opponent: after this ${what} only ${left} match-fit players would be left for its eleven shirts and it would be forfeited; leave it first or wait until it is played or expires`
+}
+
+/** The snapshot after a listing (the card in its auction) or a fusion (the three gone, their new card not counted). */
+export function afterLeaving(s: AgentSnapshot, a: Extract<Action, { type: 'list_card' | 'fuse' }>): AgentSnapshot {
+  return { ...s, players: a.type === 'fuse' ? s.players.filter(p => !a.player_nonces.includes(p.nonce)) : s.players.map(p => (p.nonce === a.nonce ? { ...p, listed: true } : p)) }
+}
+
+/**
+ * Whether the eleven our 1v1s are judged by (elevenFor1v1) is another one `after` a listing, a fusion or a training session:
+ * it took or tired a starter or a card that plays for one, which is often a spare outside the 18 (R169A-2, R169A-3).
+ * `after` keeps the card objects the action leaves alone, so a tired card of the eleven is told by its own object. The
+ * team unread: unknown, so it may (R54A-5).
+ */
+export function elevenChanges(s: AgentSnapshot, after: AgentSnapshot, at: Date): boolean {
+  const now = elevenFor1v1(s, at).lineup
+  const then = elevenFor1v1(after, at).lineup
+  return !now || !then || String(now) !== String(then) || then.some(n => card(s, n) !== card(after, n))
+}
+
+/**
+ * A listing, a fusion or a training session that changes our eleven while a 1v1 of ours waits (SQUAD-REPL-4): the eleven
+ * FoxLeague would play after it is held to the bar of the 1v1's create, as a new eleven is. Whether it changes is asked
+ * of the elevens before and after, never of the card's own place (R169A-2, R169A-3).
+ */
+function waitingElevenRefusal(s: AgentSnapshot, ctx: RulesContext, what: string, after: AgentSnapshot): string | null {
+  if (!elevenChanges(s, after, ctx.now)) return null
+  return waitingOpenRefusal(s, ctx, what, elevenFor1v1(after, ctx.now).lineup, p => (card(after, p.nonce) ?? p).condition, elevenFor1v1(s, ctx.now).lineup)
 }
 
 /**
@@ -1287,8 +1315,9 @@ function noBoosterFixture(s: AgentSnapshot, now: Date): string | null {
 }
 
 /**
- * Why the agent would not list this card (the squad checks of list_card), or null: outside the lineup and bench, at
- * least 18 cards left after it and not among the CORE_CARDS strongest. A Legendary's match waiver is bought only then.
+ * Why a Legendary's match waiver buys nothing the agent would list, or null: the squad checks of list_card, kept stricter
+ * for a payment of up to 27,000 FOXSY. The card is outside the lineup and bench (list_card itself may take one of the 18
+ * since SQUAD-REPL-2), at least 18 cards stay after it and it is not among the CORE_CARDS strongest.
  */
 function listingBlocked(s: AgentSnapshot, c: PlayerView): string | null {
   if (inSquad(s, c.nonce)) return `#${c.nonce} is in the lineup or on the bench`
@@ -1307,6 +1336,61 @@ const TEAM_UNREADABLE = 'the team could not be read (lineup and bench unknown): 
 
 function inSquad(s: AgentSnapshot, nonce: number): boolean {
   return Boolean(s.team && (s.team.lineup.includes(nonce) || s.team.substitutes.includes(nonce)))
+}
+
+/** The cards of the wallet outside auctions FoxLeague asks for before it fills a place of the 18 (eighteen_outside_the_auctions). */
+const SQUAD_CARDS = 18
+
+/**
+ * The places of the saved 18 whose card cannot take them, and what FoxLeague has for them. Open: the card is in an auction,
+ * its listing could not be read or it is not in the roster (sold, sent, fused or in an auction: FoxLeague's own-session
+ * roster leaves that one out, INT-1). `outside`: the cards of the wallet outside auctions, tired, injured and
+ * transfer-locked ones too. `may`: the ones among them that may come in, outside the 18 and in no transfer cooldown.
+ */
+function openPlaces(s: AgentSnapshot): { open: number[]; outside: number; may: number } {
+  const outside = s.players.filter(p => p.listed === false)
+  return {
+    open: [...new Set([...(s.team?.lineup ?? []), ...(s.team?.substitutes ?? [])])].filter(n => card(s, n)?.listed !== false),
+    outside: outside.length,
+    may: outside.filter(p => !inSquad(s, p.nonce) && !p.transferLockedUntil).length,
+  }
+}
+
+const awayText = (open: number[]): string =>
+  `${open.slice(0, 4).map(n => `#${n}`).join(', ')}${open.length > 4 ? ` and ${open.length - 4} more` : ''} of your 18 ${open.length === 1 ? 'is' : 'are'} in an auction or gone`
+
+/**
+ * Why FoxLeague would forfeit a match that locks with the saved 18 as it is, or null: the 18 is whole or FoxLeague fills
+ * every place of it (its manual, "Auto-subs and forfeit"). For the time its switch is live (squadReplacementLive), which
+ * the caller asks first: before it any open place is a forfeit.
+ */
+export function squadShort(s: AgentSnapshot): string | null {
+  const { open, outside, may } = openPlaces(s)
+  if (!open.length || (outside >= SQUAD_CARDS && may >= open.length)) return null
+  const which = awayText(open)
+  return outside < SQUAD_CARDS
+    ? `${which} and only ${outside} of your cards are outside an auction (it fills a place of the 18 only from ${SQUAD_CARDS})`
+    : `${which} and only ${may} of your cards outside the 18 may take ${open.length === 1 ? 'its place' : `the ${open.length} places`} (none that is in a transfer cooldown)`
+}
+
+/**
+ * While FoxLeague fills an open place of the 18 a listing or a fusion may take one of its cards (SQUAD-REPL-2, the owner's
+ * decision of 1 Jan 2027). Why not, or null: FoxLeague could not fill every place open `after` it (afterLeaving), whatever
+ * card it takes: with a place open already a spare may be the one FoxLeague needs (R169A-1). The new card of a fusion is
+ * not counted, since nothing says that it is in the count of a lock that follows at once. Before the switch no card of
+ * the 18 leaves (the callers refuse it) and spare cards keep their rule.
+ */
+function openPlacesRefusal(nonces: number[], after: AgentSnapshot, at: Date): string | null {
+  if (!squadReplacementLive(after.config, at)) return null
+  const { open, outside, may } = openPlaces(after)
+  if (!open.length) return null
+  const one = open.length === 1
+  const why =
+    outside < SQUAD_CARDS ? `only ${outside} of your cards would be outside an auction (FoxLeague fills ${one ? 'its place' : 'a place of the 18'} only from ${SQUAD_CARDS})`
+    : may < open.length ? `only ${may} of your cards outside the 18 may take ${one ? 'its place' : `the ${open.length} places open then`} (none that is in a transfer cooldown)`
+    : null
+  const own = nonces.find(n => inSquad(after, n))
+  return why && `${own !== undefined ? `#${own} is in the lineup or on the bench` : awayText(open)} and ${why}: set a squad without ${own !== undefined || one ? 'it' : 'them'} first`
 }
 
 function canFuseReason(c: CanFuse): string {
@@ -1376,6 +1460,12 @@ const SHIRT_WEIGHTS = [
   [15, 20, 0, 0, 25, 25, 15],
   [25, 30, 0, 15, 20, 10, 0],
 ]
+/** The line of slot `i` of a formation (GK, then its defenders, midfielders and forwards); undefined for one the agent does not know. */
+function slotLine(formation: string | undefined, i: number): number | undefined {
+  const slots = formation !== undefined && Object.hasOwn(FORMATION_SLOTS, formation) ? FORMATION_SLOTS[formation]! : null
+  if (!slots) return undefined
+  return i === 0 ? 0 : i <= slots.DEF ? 1 : i <= slots.DEF + slots.MID ? 2 : 3
+}
 const syncedSum = (p: Pick<PlayerView, 'synced'>): number => STATS.reduce((sum, k) => sum + (p.synced[k] ?? 0), 0)
 
 /** How well a card fits a shirt of `line`, in thousandths of a point: FoxLeague's Best XI order (out_cards.rs fit_score). */
@@ -1397,10 +1487,19 @@ export function shirtScore(p: Pick<PlayerView, 'position' | 'synced'>, line: num
  * tired one's too. So 11 fit cards of any line are always enough. With no card for it the starter keeps the shirt and
  * counts as unfit. The saved eleven fits its formation and has no injured starter where a stake depends on it
  * (squadLegal), so a starter's position is its shirt's line (audit 2026-11-11, INTEG-1).
+ *
+ * While FoxLeague's `squad_replacement` is live (SQUAD-REPL-3) a starter whose place is open (openPlaces) gives its shirt
+ * as an injured one does; FoxLeague fills the place of a card that is gone for good before the lock, from the same cards.
+ * A place nobody may fill is a forfeit, even when 11 could play: `short` says why and no shirt counts (`fit` 0). Before
+ * the switch, or when it cannot be read, a listed starter counts as it is and a missing one as a shirt nobody wears: no
+ * match starts with either (squadLegal).
  */
-export function elevenAtLock(s: AgentSnapshot, at: Date): { eleven: number[]; fit: number } {
+export function elevenAtLock(s: AgentSnapshot, at: Date): { eleven: number[]; fit: number; short: string | null } {
   const lineup = s.team?.lineup ?? []
   const bench = s.team?.substitutes ?? []
+  const replaced = squadReplacementLive(s.config, at)
+  const short = replaced ? squadShort(s) : null
+  if (short) return { eleven: [...lineup], fit: 0, short }
   const min = s.config?.min_field_condition ?? Number.NaN
   const fit = (p: PlayerView): boolean => p.condition >= min && !p.transferLockedUntil && !outInjured(p, at)
   // The bench in its saved order, then the wallet by card number: FoxLeague's order, which decides a tie.
@@ -1410,12 +1509,14 @@ export function elevenAtLock(s: AgentSnapshot, at: Date): { eleven: number[]; fi
   ].filter((c): c is { p: PlayerView; wallet: number } => Boolean(c.p && fit(c.p) && c.p.listed === false && Number.isFinite(c.p.syncedTotal)))
   type Cover = (typeof pool)[number]
   const eleven = [...lineup]
-  const starters = lineup.map((n, i) => ({ i, p: card(s, n) })).filter((x): x is { i: number; p: PlayerView } => x.p !== undefined)
-  const unfit = starters.filter(x => !fit(x.p))
+  /** The card's place is open: in an auction, its listing unread or gone from the roster. */
+  const away = (p: PlayerView | undefined): boolean => replaced && p?.listed !== false
+  const starters = lineup.map((n, i) => ({ i, p: card(s, n) })).filter(x => x.p !== undefined || replaced)
+  const unfit = starters.filter(x => !x.p || away(x.p) || !fit(x.p))
   let filled = starters.length - unfit.length
   /** The best card of the shirt's line, else of the nearest one; a keeper for the goal and only for it (best_for_shirt). */
-  const byLine = (shirt: number): Cover | undefined =>
-    pool
+  const byLine = (shirt: number | undefined): Cover | undefined =>
+    shirt === undefined ? undefined : pool
       .filter(c => (LINE[c.p.position] === 0) === (shirt === 0))
       .map(c => ({ c, distance: Math.abs(LINE[c.p.position] - shirt), score: shirtScore(c.p, shirt) }))
       .sort((a, b) => a.distance - b.distance || b.score - a.score || a.c.wallet - b.c.wallet || a.c.p.nonce - b.c.p.nonce)[0]?.c
@@ -1426,11 +1527,12 @@ export function elevenAtLock(s: AgentSnapshot, at: Date): { eleven: number[]; fi
     eleven[i] = c.p.nonce
     filled++
   }
-  const injured = (p: PlayerView): boolean => outInjured(p, at)
+  const out = (p: PlayerView | undefined): boolean => !p || away(p) || outInjured(p, at)
   const open: number[] = []
-  for (const { i, p } of [...unfit.filter(x => !injured(x.p)), ...unfit.filter(x => injured(x.p))]) {
-    const shirt = LINE[p.position]
-    const best = byLine(shirt) ?? (shirt === 0 || injured(p) ? anyCard() : undefined)
+  for (const { i, p } of [...unfit.filter(x => !out(x.p)), ...unfit.filter(x => out(x.p))]) {
+    // A card that is gone shows no position: its shirt is the slot of the saved formation (an unknown one: any card).
+    const shirt = p ? LINE[p.position] : slotLine(s.team?.formation, i)
+    const best = byLine(shirt) ?? (shirt === 0 || out(p) ? anyCard() : undefined)
     if (best) give(i, best)
     else open.push(i)
   }
@@ -1439,20 +1541,35 @@ export function elevenAtLock(s: AgentSnapshot, at: Date): { eleven: number[]; fi
     const best = anyCard()
     if (best) give(i, best)
   }
-  return { eleven, fit: filled }
+  return { eleven, fit: filled, short: null }
+}
+
+/**
+ * The saved eleven with the card FoxLeague brings on in the shirt of each starter in an auction or gone (elevenAtLock),
+ * while it fills such a place; a shirt nobody takes is left out. Before the switch the eleven as saved.
+ */
+function standInEleven(s: AgentSnapshot, at: Date): number[] | undefined {
+  if (!squadReplacementLive(s.config, at)) return s.team?.lineup
+  const { eleven } = elevenAtLock(s, at)
+  const inHand = (n: number): boolean => card(s, n)?.listed === false
+  return s.team?.lineup.map((n, i) => (inHand(n) ? n : eleven[i]!)).filter(inHand)
 }
 
 /**
  * Our eleven as a 1v1 is judged by: the weaker of the saved one and the one FoxLeague would play (elevenAtLock), so a
  * tired starter counts as the card that takes its shirt and never as more than itself (WALLET-3). `note` says so. A
- * keeper in the field counts with its own stats, as FoxLeague plays it: a strong one raises nothing (KEEPER-1).
+ * keeper in the field counts with its own stats, as FoxLeague plays it: a strong one raises nothing (KEEPER-1). While
+ * FoxLeague fills an open place a starter in an auction or gone counts as the card that takes its shirt in both
+ * (standInEleven); a side FoxLeague would forfeit has no strength (SQUAD-REPL-3).
  */
 export function elevenFor1v1(s: AgentSnapshot, at: Date): { lineup: number[] | undefined; strength: number; note: string } {
-  const saved = lineupStrength(s)
-  const { eleven } = elevenAtLock(s, at)
+  const { eleven, short } = elevenAtLock(s, at)
+  const own = standInEleven(s, at)
+  if (short) return { lineup: own, strength: 0, note: `FoxLeague would forfeit: ${short}` }
+  const saved = lineupStrength(s, undefined, own)
   const played = lineupStrength(s, undefined, eleven)
-  if (!(played < saved)) return { lineup: s.team?.lineup, strength: saved, note: '' }
-  const out = (s.team?.lineup ?? []).filter(n => !eleven.includes(n)).length
+  if (!(played < saved)) return { lineup: own, strength: saved, note: '' }
+  const out = (own ?? []).filter(n => !eleven.includes(n)).length
   return { lineup: eleven, strength: played, note: `${out} starter${out === 1 ? ' who is' : 's who are'} not match-fit would give the shirt to a weaker card: save a fit eleven first` }
 }
 
@@ -1626,12 +1743,10 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       const dayDone = trainingDayRefusal(t, ctx.settings.paidTrainingPerDay)
       if (dayDone) return refuse(dayDone)
       if (paid && (!Number.isFinite(t.premium_cap) || !Number.isFinite(t.slots_banked))) return refuse("training quota unknown (FoxLeague's paid sessions a day or the paid slots banked could not be read)")
-      // The team unread: the card may be a starter (R54A-5).
-      if (!s.team || s.team.lineup.includes(p.nonce)) {
-        const waits = waitingOpenRefusal(s, ctx, 'training', s.team?.lineup, q => (q.nonce === p.nonce ? q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) : q.condition))
-        if (waits) return refuse(waits)
-      }
-      const short = waitingFitRefusal(s, ctx, 'training', q => (q.nonce === p.nonce ? { ...q, condition: q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) } : q))
+      const trained = (q: PlayerView): PlayerView => (q.nonce === p.nonce ? { ...q, condition: q.condition - appearanceCost(q, TRAINING_CONDITION_LOSS) } : q)
+      const waits = waitingElevenRefusal(s, ctx, 'training', { ...s, players: s.players.map(trained) })
+      if (waits) return refuse(waits)
+      const short = waitingFitRefusal(s, ctx, 'training', trained)
       if (short) return refuse(short)
       return allow(0, { usesPaidSlot: paid })
     }
@@ -2277,6 +2392,7 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       // FoxLeague's match gate of the rarity (2026-10-12): Common 5, Uncommon 15, Rare 45, Epic 135, part really played.
       // From the switch FoxLeague signs the competitive matches the card shows, synced or not.
       const g = matchGate(cfg, rarity)
+      const after = afterLeaving(s, a)
       for (const c of inputs) {
         const held = listedRefusal(c)
         if (held) return refuse(held)
@@ -2291,15 +2407,17 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
         // 48): the card stays Suspended until its own `suspended_until` and FoxLeague's Fusion tab, pre-check and prepare
         // refuse it, the ban served or not (BAN48-1).
         if (c.suspendedUntil) return refuse(`#${c.nonce} is suspended until ${c.suspendedUntil}: a card inside the hours of its ban cannot be fused before then`)
-        if (inSquad(s, c.nonce)) return refuse(`#${c.nonce} is in the lineup or on the bench: set a squad without it first`)
+        if (inSquad(s, c.nonce) && !squadReplacementLive(cfg, ctx.now)) return refuse(`#${c.nonce} is in the lineup or on the bench: set a squad without it first`)
         if (c.dirty && !mint) return refuse(`#${c.nonce} has unsynced stats: sync first (the contract reads the on-chain match count)`)
         if (c.competitiveMatches < g.floor) return refuse(`#${c.nonce} has played ${c.competitiveMatches} competitive matches; ${aRarity(rarity)} must really play ${g.floor} of its ${g.gate}`)
         if (c.competitiveMatches + c.fusionMatchCredit < g.gate) return refuse(`#${c.nonce} has ${c.competitiveMatches + c.fusionMatchCredit} of the ${g.gate} competitive matches ${aRarity(rarity)} needs for fusion`)
       }
-      const short = waitingFitRefusal(s, ctx, 'fusion', p => (a.player_nonces.includes(p.nonce) ? null : p))
+      const short = waitingFitRefusal(s, ctx, 'fusion', p => (a.player_nonces.includes(p.nonce) ? null : p)) ?? waitingElevenRefusal(s, ctx, 'fusion', after)
       if (short) return refuse(short)
       const left = s.players.filter(p => p.listed === false).length - 2
       if (left < 18) return refuse(`fusion would leave ${left} cards; a match needs 18`)
+      const stays = openPlacesRefusal(a.player_nonces, after, ctx.now)
+      if (stays) return refuse(stays)
       if (mint) {
         const v = mintFusion(a, s, ctx, inputs)
         return v.ok ? needFoxsy(Number(v.facts.fee), v) : v
@@ -2369,9 +2487,12 @@ export function checkAction(a: Action, s: AgentSnapshot, ctx: RulesContext): Ver
       if (c.listed === true) return refuse(`#${a.nonce} is already listed`)
       const held = listedRefusal(c)
       if (held) return refuse(held)
-      if (inSquad(s, a.nonce)) return refuse(`#${a.nonce} is in the lineup or on the bench: set a squad without it first`)
+      const after = afterLeaving(s, a)
+      if (inSquad(s, a.nonce) && !squadReplacementLive(cfg, ctx.now)) return refuse(`#${a.nonce} is in the lineup or on the bench: set a squad without it first`)
       if (s.players.filter(p => p.listed === false).length - 1 < 18) return refuse('listing would leave fewer than 18 cards; a match needs 18')
-      const short = waitingFitRefusal(s, ctx, 'listing', p => (p.nonce === a.nonce ? null : p))
+      const stays = openPlacesRefusal([a.nonce], after, ctx.now)
+      if (stays) return refuse(stays)
+      const short = waitingFitRefusal(s, ctx, 'listing', p => (p.nonce === a.nonce ? { ...p, listed: true } : p)) ?? waitingElevenRefusal(s, ctx, 'listing', after)
       if (short) return refuse(short)
       if (c.dirty) return refuse(`#${a.nonce} has unsynced stats: sync first (the contract reads the on-chain match count)`)
       const gate = matchGate(cfg, c.rarity)

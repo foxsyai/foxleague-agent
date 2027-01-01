@@ -24,7 +24,7 @@ import { shardOf, type AgentWallet } from '../wallet/wallet.ts'
 import { createStartMs, describeAction, type Action, type PlannedAction } from './actions.ts'
 import { budgetView, capRefusal, costUsd, gameDayKey, withoutRegistrationFees, type Prices } from './budget.ts'
 import { CREATE_STILL_PENDING, JOIN_SEATED, ORGANIZER_HASH_ANSWER, REFUND_CLOSED, SHOP_FINAL, confirmShop, refundedWhole, settleBought, settleShopAnswer } from './pending.ts'
-import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, checkAction, elevenFor1v1, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
+import { FUSION_UNASKED, MAX_UNANSWERED_PER_OPPONENT_WEEK, XP_BOOSTER_RENEW_HOURS, afterLeaving, checkAction, elevenChanges, elevenFor1v1, ownWaiting1v1s, type RulesContext, type Verdict } from './rules.ts'
 import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, readOpenTakers, targetedRecord, weeklyFreeAt } from './rivals.ts'
 import { lastMatchStarts } from './match-starts.ts'
 import { holdRefusal } from './hold.ts'
@@ -559,9 +559,10 @@ export class Executor {
     // While an open challenge may still wait (its longest deadline is 4 hours), a change that tires or weakens the eleven
     // is checked against its range; when our tournaments cannot be read, the log says whether one may wait (R54A-3).
     // A targeted one is checked against its rival, read now (SEC-14). A listing and a fusion take cards of the wallet its
-    // lock counts (R162A-1); they leave the eleven as it is, so the rival is not read for them.
-    const changesEleven = a.type === 'play_match' || a.type === 'train' || a.type === 'set_lineup' || a.type === 'set_formation'
-    if (changesEleven || a.type === 'list_card' || a.type === 'fuse') {
+    // lock counts (R162A-1); the rival is read for the ones that change the eleven, by the test the rules make (R169A-2).
+    const leaves = a.type === 'list_card' || a.type === 'fuse'
+    const changesEleven = a.type === 'play_match' || a.type === 'train' || a.type === 'set_lineup' || a.type === 'set_formation' || (leaves && elevenChanges(snap, afterLeaving(snap, a), now))
+    if (changesEleven || leaves) {
       const targets = store
         .activityOf(agent.index, ['create_challenge'], since(4 * 3_600_000))
         // On the safe side: a create that failed or errored may still have left a challenge on FoxLeague (an untouched one did not).

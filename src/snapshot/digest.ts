@@ -1,13 +1,13 @@
 // Compact text rendering of a snapshot: for the CLI, Telegram and the strategist's prompt.
 
-import { banTimeLive, cardBansLive, eloPairCapLive, fusionMode, leaveLockLive, levelsLive, organizerFeesLive, referralLive, shopDiscountLive } from '../foxleague/levels.ts'
+import { banTimeLive, cardBansLive, eloPairCapLive, fusionMode, leaveLockLive, levelsLive, organizerFeesLive, referralLive, shopDiscountLive, squadReplacementLive } from '../foxleague/levels.ts'
 import { SMALLEST_ESTIMATE_MIN, ceilMinute, floorMinute, freeGaps, planLeadMs } from '../executor/slots.ts'
 import { CREATE_START_MAX_MS, OFFERED_START_MIN_MS, PUBLIC_DEADLINE_MIN_MS } from '../executor/actions.ts'
 import { OFFERED_STARTS_WHY, calendarLines, createsClosed, judgeGaps, ownTeamJudged, type GapRun } from './calendar.ts'
 import { ownTournamentLines } from './own-tournaments.ts'
 import { banRiskLines, readBanTime } from './ban-risk.ts'
 import { MAX_TICK_MINUTES } from '../store/settings.ts'
-import { auctionMinRaisePercent, cardOvrShown, casualCostRefusal, conditionAtStart, elevenFor1v1, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, outOfEdition, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
+import { auctionMinRaisePercent, cardOvrShown, casualCostRefusal, conditionAtStart, elevenFor1v1, elevenOvrToday, isTargeted, ownWaiting1v1s, paidSessionsToday, judgeField, lineupPositionsOk, lineupStrength, outInjured, outOfEdition, rosterUnread, scheduleRefusal, scheduleSpanMinutes, shopPrice, shopRateBp, squadShort, LK_KNOCKOUT_MATCHES, LK_KNOCKOUT_PLACES, LK_LEAGUE_MATCHES, MAX_1V1_PER_OPPONENT_WEEK, MAX_1V1_STRENGTH_RATIO, MIN_1V1_CHANCE, XP_BOOSTER_RENEW_HOURS, FIELD_LIMIT, STRONGER_ELO, STRONGER_SQUAD, TOP_REMOVAL_BEFORE_DEADLINE_MS, ovrTop, ownTopRoom, topDepositRefusal, topRemovalRefusal, topSeatsRefusal } from '../executor/rules.ts'
 import { percent as chanceText, winChance } from './winchance.ts'
 import { atomicToFloat, formatAtomic } from '../util/encoding.ts'
 import { asSeen, cut } from '../util/text.ts'
@@ -629,15 +629,22 @@ export function renderDigest(s: AgentSnapshot, o: { tickMinutes?: number } = {})
     const hurt = s.players.filter(p => p.role === 'starter' && outInjured(p, at))
     if (hurt.length) out.push(`INJURED IN YOUR ELEVEN: ${hurt.map(p => (p.injuredUntil ? `#${known(p.nonce)} until ${p.injuredUntil.slice(0, 16)}` : `#${known(p.nonce)} (its injury could not be read)`)).join(', ')}: no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an eleven without ${hurt.length === 1 ? 'it' : 'them'}`)
     // A card in an auction is held by the contract and does not play: FoxLeague forfeits a tournament or 1v1 match whose
-    // lineup locks with it in the saved 18 (mainnet 2026-11-16, MNT-4). The agent lists none of its 18; the owner may.
+    // lineup locks with it in the saved 18 (mainnet 2026-11-16, MNT-4). Since its `squad_replacement` is live it puts another
+    // card there while 18 are outside auctions and the agent may list one of its 18 too, as its owner (SQUAD-REPL-5).
+    const fills = squadReplacementLive(s.config, at)
+    const shortNow = fills ? squadShort(s) : null
+    const outside = s.players.filter(p => p.listed === false).length
+    const forfeitsNow = `FoxLeague forfeits (3-0, the full K lost) each tournament or 1v1 match of yours that locks now: ${shortNow}`
+    const repair = (one: boolean) => `; no match, 1v1, entry, invitation or challenge runs while ${one ? 'it is' : 'they are'} in your saved 18: set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${one ? 'it' : 'them'} first`
     const auctioned = s.players.filter(p => p.listed && p.role !== 'reserve')
-    if (auctioned.length) out.push(`LISTED IN YOUR 18: ${auctioned.map(p => `#${known(p.nonce)}`).join(', ')}: a card in an auction does not play, and FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${auctioned.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${auctioned.length === 1 ? 'it' : 'them'}`)
+    if (auctioned.length) out.push(`LISTED IN YOUR 18: ${auctioned.map(p => `#${known(p.nonce)}`).join(', ')}: a card in an auction does not play${fills ? `; ${shortNow ? forfeitsNow : `FoxLeague puts your best available card in ${auctioned.length === 1 ? 'its' : 'their'} place at each tournament or 1v1 lock while 18 of your cards are outside auctions (${outside} now) and forfeits the match (3-0, the full K lost) below that`}${repair(auctioned.length === 1)}` : `, and FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${auctioned.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${auctioned.length === 1 ? 'it' : 'them'}`}`)
     // FoxLeague's own-session roster leaves out every card the marketplace contract holds (roster_chain_view.rs), so a
     // card of the saved 18 in an auction comes as no card at all, like one sold or sent away (INT-1, audit 2026-11-22).
     // Said only when the roster was read: an unread roster is unknown, never "missing" (AGENTS.md rule 4).
     const rosterRead = !rosterUnread(s)
     const gone = rosterRead && s.team && !s.team.hidden ? [...new Set([...s.team.lineup, ...s.team.substitutes])].filter(n => !s.players.some(p => p.nonce === n)) : []
-    if (gone.length) out.push(`CARDS OF YOUR 18 NOT IN YOUR ROSTER: ${gone.map(n => `#${known(n)}`).join(', ')}: sold, sent away or in an auction (the contract holds a card in an auction, so FoxLeague leaves it out of your roster); FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${gone.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${gone.length === 1 ? 'it' : 'them'}`)
+    if (gone.length && fills) out.push(`CARDS OF YOUR 18 NOT IN YOUR ROSTER: ${gone.map(n => `#${known(n)}`).join(', ')}: sold, sent away, fused or in an auction (the contract holds a card in an auction, so FoxLeague leaves it out of your roster); ${shortNow ? forfeitsNow : `FoxLeague puts your best available card in ${gone.length === 1 ? 'its' : 'their'} place while 18 of your cards are outside auctions (${outside} now): at each tournament or 1v1 lock for a card in an auction, for good within seconds for one that is gone while your team has a place in a tournament or 1v1; below that it forfeits the match (3-0, the full K lost)`}${repair(gone.length === 1)}`)
+    else if (gone.length) out.push(`CARDS OF YOUR 18 NOT IN YOUR ROSTER: ${gone.map(n => `#${known(n)}`).join(', ')}: sold, sent away or in an auction (the contract holds a card in an auction, so FoxLeague leaves it out of your roster); FoxLeague forfeits (3-0, the full K lost) your next tournament or 1v1 match whose lineup locks with ${gone.length === 1 ? 'it' : 'them'} in your 18; no match, 1v1 or entry runs until set_lineup (or set_formation with lineup and substitutes) saves an 18 without ${gone.length === 1 ? 'it' : 'them'}`)
     // FoxLeague sells no Shop item for a card in an auction (#752) and the executor refuses one (SYNC-2).
     const inAuction = s.players.filter(p => p.listed)
     if (inAuction.length) out.push(`In an auction (LISTED): ${inAuction.map(p => `#${known(p.nonce)}`).join(', ')}: FoxLeague sells no Condition Recovery, Reduce Cooldown, Medicine or Fusion Match Waiver for a card in an auction and trains none until the auction ends; leave ${inAuction.length === 1 ? 'it' : 'them'} out of every purchase`)

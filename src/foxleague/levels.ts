@@ -1,5 +1,5 @@
 // FoxLeague's switches of the competition levels, the organizer fees, the leave lock, the yellow card bans with
-// the injuries and the fusion that mints its result, as /api/config serves them.
+// the injuries, the fusion that mints its result and the replacement of a missing card, as /api/config serves them.
 // No block (an older backend) is the rules of before: FoxLeague itself refuses what it no longer takes, before anything
 // is paid. A config read just before a switch says `live: false`, so the moment it names counts too.
 
@@ -98,6 +98,19 @@ export function eloPairCapLive(cfg: FoxConfig | null | undefined, now: Date): bo
 export function referralLive(cfg: FoxConfig | null | undefined, now: Date): boolean {
   const c = cfg?.referral
   return Boolean(c) && (c!.live === true || passed(c!.live_from, now))
+}
+
+/**
+ * FoxLeague puts another card in the place of one of the saved 18 that is in an auction at a lock or left for good, while 18
+ * cards of the wallet are outside auctions (its `squad_replacement`, #980 and #993, mainnet since 2027-01-01T14:00:00Z).
+ * It lets the agent do more, so only FoxLeague's own word, read now, counts (SQUAD-REPL-2): `live: true` with a moment
+ * that has passed or none. No block, `live: false` after its moment too, a moment still ahead or anything unreadable is
+ * no: the agent then keeps every card of its 18 out of an auction and a fusion, as before the switch.
+ */
+export function squadReplacementLive(cfg: FoxConfig | null | undefined, at: Date): boolean {
+  const c = cfg?.squad_replacement as { live?: unknown; live_from?: unknown } | null | undefined
+  if (!c || typeof c !== 'object' || c.live !== true) return false
+  return c.live_from === null || c.live_from === undefined || (typeof c.live_from === 'string' && passed(c.live_from, at))
 }
 
 /** How near FoxLeague's fusion switch the old fusion stops: one sent then could reach the chain after it. */
