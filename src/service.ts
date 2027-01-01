@@ -34,7 +34,7 @@ import { oneVOnesThisWeek, ownCreationDeposits, ownCreations, targetedRecord, we
 import { MATCH_COOLDOWN_MS, MATCH_RUNS_MS, MAX_1V1_PER_OPPONENT_WEEK, MAX_UNANSWERED_PER_OPPONENT_WEEK, RANKED_COOLDOWN_MS } from './executor/rules.ts'
 import { casualStartsSince, gameDayStart, lastMatchStarts } from './executor/match-starts.ts'
 import { newDayHolds } from './executor/new-day.ts'
-import { matchKey, matchKeys, newMatches, nextFixtureRead, nextPrepAt, planUntil, type OwnMatches } from './match-plans.ts'
+import { WATCH_EVERY_MS, allRows, matchKey, matchKeys, newMatches, nextFixtureRead, nextPrepAt, planUntil, type OwnMatches } from './match-plans.ts'
 import { MODELS, Strategist, agentChoice, describeModelError, inheritedEffort, isKnownModel, isModelAccountError, isModelPermissionError, keyRefusal, modelKeyGap, modelToSave, providerOf, renderPlanRequest, runEffort, strategistChoice, type Effort, type KeepWarm, type Plan } from './strategist/strategist.ts'
 import { SHADOW_KIND, SHADOW_TIMEOUT_MS, recordPlan, shadowChoices, shadowLine, shadowNote, shadowRuns, type RecordedPlan, type ShadowChoices, type ShadowOutcome, type ShadowPlanRow } from './strategist/shadow.ts'
 import { ChatBusyError, Proposals, type Proposal } from './strategist/proposals.ts'
@@ -1483,50 +1483,62 @@ export class Service {
   private armFixtureWatch(index: number): void {
     clearTimeout(this.watchTimers.get(index))
     this.watchTimers.delete(index)
-    const own = this.ownMatches.get(index)
-    if (!this.started || this.stopping || !own || this.matchesReading.has(index)) return
-    const agent = this.store.agent(index)
-    if (!agent || agent.retired) return
-    const now = Date.now()
-    const at = nextFixtureRead(own, now, this.matchesReadAt.get(index) ?? 0)
-    if (at === null) return
-    this.watchTimers.set(index, setTimeout(() => void this.watchFixtures(index), Math.min(at - now, WATCH_SLEEP_MS)))
+    const wakeIn = (ms: number) => this.watchTimers.set(index, setTimeout(() => void this.watchFixtures(index), ms))
+    try {
+      const own = this.ownMatches.get(index)
+      if (!this.started || this.stopping || !own || this.matchesReading.has(index)) return
+      const agent = this.store.agent(index)
+      if (!agent || agent.retired) return
+      const now = Date.now()
+      const at = nextFixtureRead(own, now, this.matchesReadAt.get(index) ?? 0)
+      if (at !== null) wakeIn(Math.min(at - now, WATCH_SLEEP_MS))
+    } catch (err) {
+      console.error(`${agentName(index)}: fixture watch not set (tried again in 3 minutes):`, err instanceof Error ? err.message : err)
+      if (!this.stopping) wakeIn(WATCH_EVERY_MS)
+    }
+  }
+
+  /**
+   * The timer of the fixture watch. It never rejects and never throws: an error of it must not reach panic() and turn the
+   * kill switch on (R0101-1). A step that fails is logged and the watch goes on with the next one.
+   */
+  private async watchFixtures(index: number): Promise<void> {
+    this.watchTimers.delete(index)
+    try {
+      await this.readFixtures(index)
+    } catch (err) {
+      console.error(`${agentName(index)}: a step of the fixture watch failed (the next one asks again):`, err instanceof Error ? err.message : err)
+    }
+    this.armFixtureWatch(index)
   }
 
   /**
    * One step of the fixture watch: our coming matches, and when they hold nothing new our tournaments, to end the watch
    * of one that is over. Nothing is read while the agent would not plan. A failed read starts no plan, ends no watch and
-   * changes nothing of what is known. It never throws: an error of this timer must not turn the kill switch on.
+   * changes nothing of what is known. A list with a row that is none counts as one: the one plan a new match gets would
+   * fail on the same row in its own snapshot.
    */
-  private async watchFixtures(index: number): Promise<void> {
-    this.watchTimers.delete(index)
+  private async readFixtures(index: number): Promise<void> {
     const agent = this.store.agent(index)
     const own = this.ownMatches.get(index)
     if (this.stopping || !agent || agent.retired || !own || this.matchesReading.has(index)) return
     const at = nextFixtureRead(own, Date.now(), this.matchesReadAt.get(index) ?? 0)
-    if (at !== null && at <= Date.now()) {
-      this.matchesReadAt.set(index, Date.now())
-      if (this.plansNow(agent)) {
-        const generation = this.generation.get(index) ?? 0
-        const gone = () => this.stopping || !this.store.agent(index) || (this.generation.get(index) ?? 0) !== generation
-        this.matchesReading.add(index)
-        try {
-          const upcoming = await this.fox.upcomingMatches(this.wallet(index))
-          if (gone()) return
-          this.takeMatches(index, upcoming, null)
-          if (!this.noticeNewMatches(index)) {
-            const mine = await this.fox.myTournaments(this.wallet(index))
-            if (gone()) return
-            if (Array.isArray(mine?.active) && Array.isArray(mine.completed)) this.takeMatches(index, upcoming, mine)
-          }
-        } catch {
-          // unread: asked again in 3 minutes
-        } finally {
-          this.matchesReading.delete(index)
-        }
-      }
+    if (at === null || at > Date.now()) return
+    this.matchesReadAt.set(index, Date.now())
+    if (!this.plansNow(agent)) return
+    const generation = this.generation.get(index) ?? 0
+    const gone = () => this.stopping || !this.store.agent(index) || (this.generation.get(index) ?? 0) !== generation
+    this.matchesReading.add(index)
+    try {
+      const upcoming = await this.fox.upcomingMatches(this.wallet(index)).catch(() => null)
+      if (!upcoming || !allRows(upcoming.matches) || gone()) return
+      this.takeMatches(index, upcoming, null)
+      if (this.noticeNewMatches(index)) return
+      const mine = await this.fox.myTournaments(this.wallet(index)).catch(() => null)
+      if (mine && allRows(mine.active) && allRows(mine.completed) && !gone()) this.takeMatches(index, upcoming, mine)
+    } finally {
+      this.matchesReading.delete(index)
     }
-    this.armFixtureWatch(index)
   }
 
   /** What the fixture watch read, kept for the schedule and in the last snapshot: the dashboard and the next lock read it there. */

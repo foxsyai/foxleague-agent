@@ -30,7 +30,7 @@ const BUSY_RETRY_MS = 30_000
  */
 const MATCH_AIRED_MS = 12 * MINUTE
 /** The watch: one read of our coming matches this often, for at most this long after our last known match aired. */
-const WATCH_EVERY_MS = 3 * MINUTE
+export const WATCH_EVERY_MS = 3 * MINUTE
 const WATCH_FOR_MS = 90 * MINUTE
 
 /** The lists of ours FoxLeague last answered, each as last read well: a failed read changes nothing of them. */
@@ -44,6 +44,12 @@ export interface OwnMatches {
 
 const time = (v: unknown): number => (typeof v === 'string' ? Date.parse(v) : NaN)
 
+const isRow = (v: unknown): boolean => v !== null && typeof v === 'object'
+/** A list whose rows are all rows: the API client checks the list, not each row of it. One that is not was not read (R0101-1). */
+export const allRows = (v: unknown): boolean => Array.isArray(v) && v.every(isRow)
+/** Our matches, a row that is none passed over: these functions run from timers and a malformed answer must not throw there (R0101-1). */
+const rowsOf = (upcoming: UpcomingMatches | null | undefined): UpcomingMatch[] => (upcoming?.matches ?? []).filter(isRow)
+
 interface Lock {
   key: string
   lock: number
@@ -54,7 +60,7 @@ interface Lock {
 /** Our matches by lock, the finished ones too. A kickoff that is no time is the lock plus the lead; a row with no readable lock is left out. */
 function locksOf(upcoming: UpcomingMatches | null | undefined): Lock[] {
   const lead = (typeof upcoming?.lead_minutes === 'number' && Number.isFinite(upcoming.lead_minutes) ? upcoming.lead_minutes : 30) * MINUTE
-  return (upcoming?.matches ?? [])
+  return rowsOf(upcoming)
     .map(m => {
       const lock = time(m.strategy_locks_at)
       const kickoff = time(m.scheduled_at)
@@ -64,10 +70,15 @@ function locksOf(upcoming: UpcomingMatches | null | undefined): Lock[] {
     .sort((x, y) => x.lock - y.lock)
 }
 
-/** The first moment from `t` on that lies inside the active hours (the start of an hour: their edges are whole hours). */
+/**
+ * The first moment from `t` on that lies inside the active hours (the start of an hour: their edges are whole hours). They
+ * begin within a day; a `t` that is no date (a time out of range) is given back, never searched for ever (R0101-1).
+ */
 function insideHoursFrom(hours: [number, number], t: number): number {
   if (insideActiveHours(hours, new Date(t))) return t
-  for (let h = Math.floor(t / 3600_000) + 1; ; h++) if (insideActiveHours(hours, new Date(h * 3600_000))) return h * 3600_000
+  const next = Math.floor(t / 3600_000) + 1
+  for (let h = next; h < next + 24; h++) if (insideActiveHours(hours, new Date(h * 3600_000))) return h * 3600_000
+  return t
 }
 
 interface Prep {
@@ -108,7 +119,7 @@ export interface LastPlan {
 /** Whether the last plan came in time for this lock: it started once our matches before it are over at the latest, or its snapshot showed them finished sooner. */
 function plannedFor(p: Prep, o: LastPlan): boolean {
   if (o.plannedAt >= p.from) return true
-  const over = new Set((o.seen?.matches ?? []).filter(m => m.phase === 'finished').map(matchKey))
+  const over = new Set(rowsOf(o.seen).filter(m => m.phase === 'finished').map(matchKey))
   return p.before.every(k => over.has(k))
 }
 
@@ -162,10 +173,10 @@ export function matchKey(m: UpcomingMatch): string {
   return typeof m.tournament_match_id === 'string' && m.tournament_match_id ? m.tournament_match_id : `${m.tournament_id}@${m.scheduled_at}`
 }
 
-export const matchKeys = (upcoming: UpcomingMatches): Set<string> => new Set(upcoming.matches.map(matchKey))
+export const matchKeys = (upcoming: UpcomingMatches): Set<string> => new Set(rowsOf(upcoming).map(matchKey))
 
 /** The tournament of a row as our own list last showed it; undefined when it is not there (unknown, not "none"). */
-const tournamentOf = (own: OwnMatches, id: number) => [...(own.mine?.active ?? []), ...(own.mine?.completed ?? [])].find(t => t.id === id)
+const tournamentOf = (own: OwnMatches, id: number) => [...(own.mine?.active ?? []), ...(own.mine?.completed ?? [])].find(t => isRow(t) && t.id === id)
 
 /** The rounds whose loser is out of the tournament; a semi-final's loser can have the third place match. */
 const LOSER_OUT = new Set(['Play-off', 'Round of 16', 'Quarterfinal'])
@@ -195,7 +206,7 @@ function noMatchLeft(own: OwnMatches, id: number, last: UpcomingMatch): boolean 
  */
 export function nextFixtureRead(own: OwnMatches, now: number, readAt: number): number | null {
   const last = new Map<number, UpcomingMatch>()
-  for (const m of own.upcoming.matches) {
+  for (const m of rowsOf(own.upcoming)) {
     const at = time(m.scheduled_at)
     const kept = last.get(m.tournament_id)
     if (Number.isFinite(at) && (!kept || at > time(kept.scheduled_at))) last.set(m.tournament_id, m)
@@ -217,6 +228,7 @@ export function nextFixtureRead(own: OwnMatches, now: number, readAt: number): n
  */
 export function newMatches(own: OwnMatches, seen: UpcomingMatches, now: number): UpcomingMatch[] {
   const known = matchKeys(seen)
-  const begun = new Set(own.upcoming.matches.filter(m => time(m.scheduled_at) <= now).map(m => m.tournament_id))
-  return own.upcoming.matches.filter(m => m.phase === 'upcoming' && !m.locked && time(m.strategy_locks_at) > now && begun.has(m.tournament_id) && !known.has(matchKey(m)) && tournamentOf(own, m.tournament_id)?.max_teams !== 2)
+  const rows = rowsOf(own.upcoming)
+  const begun = new Set(rows.filter(m => time(m.scheduled_at) <= now).map(m => m.tournament_id))
+  return rows.filter(m => m.phase === 'upcoming' && !m.locked && time(m.strategy_locks_at) > now && begun.has(m.tournament_id) && !known.has(matchKey(m)) && tournamentOf(own, m.tournament_id)?.max_teams !== 2)
 }
