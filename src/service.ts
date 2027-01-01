@@ -79,6 +79,8 @@ const SERVICE_PID_FILE = 'service.pid'
 const SERVICE_STOPPING_FILE = 'service.stopping'
 /** The longest the fixture watch's timer sleeps at once: a match can be weeks away, more than one timer can count. */
 const WATCH_SLEEP_MS = 3600_000
+/** A plan's timer that fires before its moment waits out up to this much; more is a clock set back and the plan runs (R168A-1). */
+const TIMER_EARLY_MS = 60_000
 /** How often payments sent but not confirmed with FoxLeague are confirmed again (src/executor/pending.ts). */
 const PENDING_RETRY_MS = 60_000
 
@@ -1929,8 +1931,16 @@ export class Service {
   private schedule(index: number, delayMs: number): void {
     clearTimeout(this.timers.get(index))
     if (this.stopping) return
-    this.nextAt.set(index, Date.now() + delayMs)
-    this.timers.set(index, setTimeout(() => void this.tick(index, undefined, { scheduled: true }).catch(err => this.panic(err)).finally(() => this.scheduleNext(index)), delayMs))
+    const due = Date.now() + delayMs
+    this.nextAt.set(index, due)
+    // A timer can fire a little before its moment by the wall clock. The plan would then start before our match is over,
+    // or the active hours begin, and count as too early for the lock it was made for (R168A-1): it waits out the rest.
+    const wait = (ms: number) => this.timers.set(index, setTimeout(() => {
+      const early = due - Date.now()
+      if (early >= 1 && early <= TIMER_EARLY_MS) return void wait(early)
+      void this.tick(index, undefined, { scheduled: true }).catch(err => this.panic(err)).finally(() => this.scheduleNext(index))
+    }, ms))
+    wait(delayMs)
   }
 
   /**
