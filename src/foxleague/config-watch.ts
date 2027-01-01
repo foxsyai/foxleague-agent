@@ -44,17 +44,14 @@ export const MOVING = new Set(['relays_remaining_today', 'common_pack_epoch_rema
  * `live` or `live_from` that is not here gets the generic snapshot line (P-W6). Whoever adds a rule for a new switch
  * adds its key here, so the plan reads one line about it, not two.
  */
-export const RULED_SWITCHES = new Set(['rarity_match_gate', 'competition_levels', 'organizer_fees', 'card_bans', 'fusion_mint', 'elo_pair_cap', 'metastaking_discount', 'referral'])
+export const RULED_SWITCHES = new Set(['rarity_match_gate', 'competition_levels', 'organizer_fees', 'card_bans', 'fusion_mint', 'elo_pair_cap', 'metastaking_discount', 'referral', 'squad_replacement'])
 
 /**
  * The blocks with a switch that ask nothing of the agents, decided on purpose: no snapshot line, nothing told to the
  * owner. `android_play` (FoxLeague #823, 2026-11-24): the moment FoxLeague's website shows the Google Play badge of its
- * Android app, never inside the game (R119A-1). `squad_replacement` (#980 and #993, from 2027-01-01T14:00Z): the game
- * replaces a card of the saved 18 that is in an auction or gone at the lock. The agent keeps its stricter rule (it
- * lists, sends and fuses no card of its 18 and starts no match with one listed or gone), so it needs no line; the
- * manual the plan reads tells the rule (SQUAD-REPL-1).
+ * Android app, never inside the game (R119A-1).
  */
-export const NOT_RULE_SWITCHES = new Set(['android_play', 'squad_replacement'])
+export const NOT_RULE_SWITCHES = new Set(['android_play'])
 
 export interface ConfigPrint {
   /** The key paths with the shape of a key, sorted. */

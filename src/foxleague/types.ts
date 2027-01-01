@@ -156,6 +156,11 @@ export interface FoxConfig {
    * carries an invitation (FoxLeague.register sends the team name and the wallet only).
    */
   referral?: { live: boolean; live_from: string | null }
+  /**
+   * A card of the saved 18 that is in an auction at a lock or left the wallet is replaced by the game (FoxLeague #980 and
+   * #993), while 18 cards of the wallet are outside auctions (squadReplacementLive).
+   */
+  squad_replacement?: { live: boolean; live_from: string | null }
   auction_enabled: boolean
   /** The percent a bid must stand over the top bid (the players contract's setting, 1 to 50; 5 when unset). */
   auction_min_increment_percent?: number

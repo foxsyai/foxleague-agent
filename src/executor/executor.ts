@@ -559,8 +559,10 @@ export class Executor {
     // While an open challenge may still wait (its longest deadline is 4 hours), a change that tires or weakens the eleven
     // is checked against its range; when our tournaments cannot be read, the log says whether one may wait (R54A-3).
     // A targeted one is checked against its rival, read now (SEC-14). A listing and a fusion take cards of the wallet its
-    // lock counts (R162A-1); they leave the eleven as it is, so the rival is not read for them.
-    const changesEleven = a.type === 'play_match' || a.type === 'train' || a.type === 'set_lineup' || a.type === 'set_formation'
+    // lock counts (R162A-1); spare cards leave the eleven as it is, so the rival is read for a card of the 18 alone (SQUAD-REPL-4).
+    const leaving = a.type === 'list_card' ? [a.nonce] : a.type === 'fuse' ? a.player_nonces : []
+    const ofOur18 = leaving.some(n => snap.team?.lineup.includes(n) || snap.team?.substitutes.includes(n))
+    const changesEleven = a.type === 'play_match' || a.type === 'train' || a.type === 'set_lineup' || a.type === 'set_formation' || ofOur18
     if (changesEleven || a.type === 'list_card' || a.type === 'fuse') {
       const targets = store
         .activityOf(agent.index, ['create_challenge'], since(4 * 3_600_000))
