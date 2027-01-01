@@ -8,6 +8,8 @@ import type { AgentSnapshot, PlayerView } from './snapshot.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
+/** The longest ban taken as read, in hours: a year. More is no ban FoxLeague means, and its end could be past the last date there is (R168B-1). */
+const MAX_BAN_HOURS = 366 * 24
 
 /** Hours of a ban and the kickoff from which a match makes one that long (as served, a readable time). */
 export interface BanHours {
@@ -23,7 +25,7 @@ export function readBanTime(b: NonNullable<FoxConfig['card_bans']>): 'none' | 'u
   const hours: unknown = b.ban_min_hours
   const from: unknown = b.ban_min_hours_live_from
   if ((from === undefined && hours === undefined) || from === null || hours === 0) return 'none'
-  const isHours = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0
+  const isHours = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= MAX_BAN_HOURS
   const isTime = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v))
   const nextHours: unknown = b.ban_min_hours_next
   const nextFrom: unknown = b.ban_min_hours_next_live_from
@@ -80,7 +82,8 @@ function nextFor(p: PlayerView, rows: Coming[]): number | 'none' | 'unknown' {
 
 /** A number FoxLeague serves, or "unknown": a text in its place is never printed (SEC-33). */
 const num = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? String(v) : 'unknown')
-const minute = (ms: number) => new Date(ms).toISOString().slice(0, 16)
+/** A time to the minute; one past the last date there is never fails the digest (R168B-1). */
+const minute = (ms: number) => (Number.isNaN(new Date(ms).getTime()) ? 'a time that could not be read' : new Date(ms).toISOString().slice(0, 16))
 const named = (m: Coming) => `T${num(m.id)} at ${minute(m.kickoff)}${m.cup ? '' : ' (its size could not be read: a 1v1 does not count)'}`
 /** The most matches named on one line; the number before them counts them all. */
 const MATCHES_NAMED = 6
