@@ -61,6 +61,9 @@ async function service(o: { shadow?: string; effort?: string; real?: Answer; sha
   const { Service } = await import('../src/service.ts')
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-shadow-'))))
   svc.ensureAgents()
+  // Active all day: a plan runs its actions before the active hours end (CUT-1), so with the default 06:00 to 22:00 UTC
+  // the second action of the plan was dropped when a test ran in the last 30 seconds before 22:00 (CLOCK-2).
+  svc.store.updateSettings(0, { activeHoursUtc: [0, 24] })
   if (o.shadow !== undefined) svc.store.setKv('shadow_model', o.shadow)
   if (o.effort !== undefined) svc.store.setKv('shadow_effort', o.effort)
   const inner = svc as unknown as Inner
