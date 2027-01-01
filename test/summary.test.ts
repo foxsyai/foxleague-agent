@@ -44,8 +44,11 @@ function testConfig(dir: string): Config {
   } as Config
 }
 
-test('quiet Telegram: routine messages wait for the summary unless /updates all; the summary counts what each agent did', async () => {
+test('quiet Telegram: routine messages wait for the summary unless /updates all; the summary counts what each agent did', async t => {
   const { Service } = await import('../src/service.ts')
+  // The clock stands at a midday and moves only where the test says so: "today so far" ends at the moment it is asked
+  // and leaves out a row written in that same millisecond, so this test failed now and then (CLOCK-3).
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-09T12:00:00.000Z') })
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-'))))
   svc.ensureAgents()
   const told: string[] = []
@@ -63,6 +66,7 @@ test('quiet Telegram: routine messages wait for the summary unless /updates all;
   for (const [kind, status] of [['train', 'dry_run'], ['train', 'dry_run'], ['sync', 'refused'], ['plan', 'info'], ['tick', 'error']] as const) svc.store.log({ agentIndex: 0, kind, status, summary: 'x' })
   svc.store.recordSpend({ agentIndex: 0, at: new Date(), gameDay: '2026-10-09', category: 'play', action: '', foxsyAtomic: 0n, egldAtomic: 0n, usd: 2.5, txHash: null, dryRun: true })
   svc.snapshots.set(0, snapshot())
+  t.mock.timers.tick(1)
   const text = await svc.command('summary', ['today'], 'today')
   assert.match(text, /^Daily summary, today so far \(dry run\)/)
   assert.match(text, /agent 1 · Agent: 2 done, 1 refused, \$2\.50 spent, ELO 1200, worth \$\d+\.\d\d, 1 plan error/)
