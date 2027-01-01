@@ -925,7 +925,9 @@ test('match preparation: the next tick comes about an hour before a strategy loc
   const { Service } = await import('../src/service.ts')
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-'))))
   svc.ensureAgents()
-  svc.store.updateSettings(0, { tickMinutes: 30, tickJitterMinutes: 0 })
+  // Active all day: this is about the lock. A preparation plan keeps to the active hours (KO-1), so with the default 06:00
+  // to 22:00 UTC the answer changed with the hour this test ran at (CLOCK-1).
+  svc.store.updateSettings(0, { tickMinutes: 30, tickJitterMinutes: 0, activeHoursUtc: [0, 24] })
   const delays: number[] = []
   ;(svc as unknown as { schedule: unknown }).schedule = (_i: number, ms: number) => void delays.push(ms)
   const next = (svc as unknown as { scheduleNext: (i: number, now?: number) => void }).scheduleNext.bind(svc)
@@ -948,7 +950,8 @@ test('FR3 FR5 one preparation tick per match session, and a plan never spreads p
   const { Service } = await import('../src/service.ts')
   const svc = new Service(testConfig(mkdtempSync(join(tmpdir(), 'foxagent-'))))
   svc.ensureAgents()
-  svc.store.updateSettings(0, { tickMinutes: 30, tickJitterMinutes: 0, minGapSeconds: 30 })
+  // Active all day: the session and the lock decide here, not the end of the active hours (CLOCK-1).
+  svc.store.updateSettings(0, { tickMinutes: 30, tickJitterMinutes: 0, minGapSeconds: 30, activeHoursUtc: [0, 24] })
   const delays: number[] = []
   ;(svc as unknown as { schedule: unknown }).schedule = (_i: number, ms: number) => void delays.push(ms)
   const next = (svc as unknown as { scheduleNext: (i: number, now?: number) => void }).scheduleNext.bind(svc)
