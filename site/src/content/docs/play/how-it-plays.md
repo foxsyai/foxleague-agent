@@ -60,7 +60,7 @@ the normal tick).
   whole wallet the way FoxLeague does, an injured one not among them and a tired outfield player relieved by an outfield
   player first and by a spare keeper only when none is left, so no stake is paid for a seat FoxLeague would refuse. It compares the rival with the eleven
   that would really play: a tired starter counts as the player FoxLeague would put in that place.
-  While its own 1v1 waits for an opponent it lists, fuses or tires no player when that would leave fewer than 11 fit ones or, for a player of your 18, an eleven too weak for that 1v1. It never fuses an injured
+  While its own 1v1 waits for an opponent it lists, fuses or tires no player when that would leave fewer than 11 fit ones or an eleven too weak for that 1v1. It never fuses an injured
   or suspended card, one still inside the time of its ban included. It may bid on an injured card when the price is low enough for the days the player cannot play. It
   never bids on one whose injury it cannot read. A forfeit costs your
   team rating, so it keeps the 11 + 7 complete and fit before each lock, as before.
@@ -172,7 +172,7 @@ the normal tick).
   right before each payment and pays nothing while it cannot read that price. The plan sees that price next to the
   list price, so it weighs what the wallet really pays.
 - **Fusion**: three cards of one rarity into one of the next, never leaving fewer than the 18 cards a match needs (18
-  without the new card when one of the three is in your saved 18), plus both fusion waivers (a shorter cooldown, bought match credit) when a fusion can really happen. FoxLeague runs
+  without the new card when one of the three is in your saved 18 or a card of it is already in an auction or gone), plus both fusion waivers (a shorter cooldown, bought match credit) when a fusion can really happen. FoxLeague runs
   one of two fusions and the agent reads which from FoxLeague's settings: a card drawn from FoxLeague's pool or a new
   card minted from the three. The new card takes each stat as the average of that stat on the three cards, raised to
   the next rarity's range and never under its floor (for example three Commons at 30, 18 and 12 in a stat give the new
