@@ -106,7 +106,9 @@ the dashboard or by chatting with it on Telegram.
   (it shows the version too), `/plan`, `/do`, `/summary`, `/pause`, `/mode`, `/kill`, `/topup`, `/upgrade`, `/help`.
   A `/do N` request in plain words is planned by the AI and keeps every rule of the agent. A join you send as an
   action (`/do N {"type":"join_tournament","tournament_id":1234}`) also takes a seat in a tournament the agent would
-  stay out of because 3 or more seated teams are clearly stronger; your limits and every other check still hold.
+  stay out of because 3 or more seated teams are clearly stronger; your limits, every other check of a join, the
+  agent's pause and the kill switch still hold. The optional pause of the actions whose rules FoxLeague changed (below)
+  does not stop an action you send this way.
 - **Updates:** about every 10 minutes the agent asks GitHub for the newest release and tells you, in the dashboard
   and on Telegram, when one is out; the round arrow next to the version in the dashboard (**Check for updates**)
   asks at once. **Update now** in the dashboard or `/upgrade` on Telegram installs it; nothing installs by itself.

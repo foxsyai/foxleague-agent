@@ -3393,11 +3393,17 @@ the same: whether a strong field is worth the entry is theirs to judge. The test
 `test/fix-0101/OWNER-JOIN-1.test.ts`: 7 of its 9 cases failed on 822ec9d and 2 are guards that passed before too. One
 refusal is loosened on purpose, for the owner's own action only. No cap, price or spending limit changed.
 
+R170A-1 and R170A-2 come from the agent review of PR #170, LK-WORDS from that change's own notes. The tests of R170A-1 are
+in `test/fix-0101/R170A-1.test.ts`: 6 of its 8 cases failed on 5a45db2 and 2 are guards. The other two are words only.
+
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
-| OWNER-JOIN-1 | design (the owner, 2027-01-01; it spends) | A join the owner sent themselves (`byOwner`) was held to the agent's rule for its own joins: no entry into a field with 3 or more clearly stronger seated teams or with 3 or more unread ones | For `byOwner` the field check alone steps aside, whatever it read and when it could not read (`fieldRefusal`, `src/executor/rules.ts`). Everything before and after it holds as for any join: the schedule, the invitation of a private tournament, the squad at the start, an OVR range, Gold off, the largest entry, the FOXSY in the wallet, the caps, a pause, the kill switch, a seat already paid, FoxLeague's gates, the fresh read before the payment and the booking before the signature. A 1v1 and a Champions FoxLeague have their own rules and answer the owner as they answer the agent |
+| OWNER-JOIN-1 | design (the owner, 2027-01-01; it spends) | A join the owner sent themselves (`byOwner`) was held to the agent's rule for its own joins: no entry into a field with 3 or more clearly stronger seated teams or with 3 or more unread ones | For `byOwner` the field check alone steps aside, whatever it read and when it could not read (`fieldRefusal`, `src/executor/rules.ts`). Every other rule of a join holds for it: the schedule, the invitation of a private tournament, the squad at the start, an OVR range, Gold off, the largest entry, the FOXSY in the wallet, the caps, the agent's pause, the kill switch, a seat already paid, FoxLeague's gates, the fresh read before the payment and the booking before the signature. The owner's pause of the actions whose rules FoxLeague changed does not hold it, as it held no action of the owner's before (R170A-2). A 1v1 and a Champions FoxLeague have their own rules and answer the owner as they answer the agent |
 | OWNER-JOIN-2 | low (what the owner is told) | A live join left out the notes of its rules, which a dry run shows, so the owner would not have heard that the check was skipped nor what it read | The answer and the log's line of a join end with them: "the field check was skipped for the owner's own join: 3 seated teams are clearly stronger (...)". Nothing is added when the check would have let the join through |
 | OWNER-JOIN-3 | low (what the owner is told) | Nothing said which form of `/do` carries the owner's word: one in plain words is planned by the model and is the agent's own action | `/help`, the README and the site name the JSON form for such a join and say that a request in words keeps the check |
+| R170A-1 | low (what the owner is told; no money effect) | The note of OWNER-JOIN-2 was missing where the join throws after its rules let it through: a free seat FoxLeague refuses, a stop or a halted chain right before the signature, a broadcast with no answer. The executor's outer catch answers those and did not have the note | The catch ends the answer and the log's line of a join with what its rules noted. The status, the cost, the hash, the booking and the pending payment are as before and where the join answers itself the note stays once |
+| R170A-2 | low (words) | The texts of OWNER-JOIN-1 said that everything else holds as for any join. The owner's pause of the actions whose rules FoxLeague changed (P-W7) holds the agents' own actions only (`held`, `src/executor/executor.ts`), before PR #170 too, so the owner's join passes it | This section, the README, `docs/ECONOMY-AND-RULES.md` and the site (the levels page by a link) say that this pause does not stop it and that the agent's pause and the kill switch do. The behaviour is the same |
+| LK-WORDS | low (words) | `docs/ECONOMY-AND-RULES.md` and the site's page on the levels still said that 24 clearly stronger invited teams keep the agent out of a Champions FoxLeague. Since LK-ALL (2 December 2026) neither the invited teams nor the schedule refuse an invitation (`join_tournament`, `src/executor/rules.ts`) | Both say that every invitation is taken within the owner's limits |
 
 What was checked and needs no change:
 - Only the service sets `byOwner`: for the JSON form of Telegram `/do` (from the owner's own chat only, never a forwarded
@@ -3411,6 +3417,12 @@ Stays open:
 - A `/do` in words is refused as before, with the reason. That refusal does not name the JSON form; `/help` does.
 - When 3 or more seated teams are unread the note says that alone, not how many of the others are clearly stronger.
 - The schedule check still refuses the owner's join. The owner's decision was about the field only.
+- The owner's pause of the actions whose rules FoxLeague changed does not stop an action the owner sends as JSON. A `/do` in
+  words is the agent's own action and is held, while the dashboard, the site's Update page and `docs/ECONOMY-AND-RULES.md`
+  say of it only that the owner's own requests are never paused.
+- A join refused after its rules let it through (a cap, a chain already halted, no EGLD for the gas) gives its reason
+  without the note of OWNER-JOIN-2: no seat was asked for. Neither does the later message that confirms a seat whose
+  payment had no answer repeat it: the answer before it has the note.
 - The agent's own plan may leave an open tournament the owner joined for it before its registration closes, as it may any
   seat but one of a Champions FoxLeague. It was so before too. The note of OWNER-JOIN-2 tells the plan whose join it was
   only while it is among the last 20 entries of the activity the plan reads.

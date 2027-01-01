@@ -22,7 +22,7 @@ afterwards or write your own. [Every setting explained](/use/settings/) covers t
 - It weighs a **win chance** for each team on its challenge list (up to 10, first the teams that take 1v1s they had not arranged).
 - A 1v1 against a known team only from 55 percent; an open challenge only to teams no stronger by OVR.
 - A tournament only with a real chance of the top three (fewer than three clearly stronger seated teams, our eleven
-  taken at the start), unless you send the join yourself as an action ([`/do` on Telegram](/use/talk-to-your-manager/#on-telegram)); every Champions FoxLeague invitation within the limits, since its prize goes to the top 24 at
+  taken at the start), unless you send the join yourself as an action ([`/do` on Telegram](/use/talk-to-your-manager/#on-telegram) says what still holds for it and what does not); every Champions FoxLeague invitation within the limits, since its prize goes to the top 24 at
   every size it is played with (36 seats; 24, 28 or 32 teams when it is not full at the deadline). A team is clearly stronger when its starting eleven is more than 10 percent
   stronger than ours (whatever its rating) or more than 5 percent stronger with a rating more than 50 above ours: a
   low rating never makes a stronger eleven look even.
@@ -107,8 +107,8 @@ strength (ours at today's condition and theirs at full condition) and turns them
 starting elevens alone give. An eleven that is weaker than the rival's never reads as a favourite because the
 rival's ELO is low (a new team starts low; a team can lose on purpose), while a rival's higher ELO still lowers
 the chance. The code holds it to
-its rules whatever the AI decides: no 1v1 against a named team under 55 percent (an open challenge is topped at its own best XI OVR instead, so no stronger team can take it), no Champions FoxLeague where 24 of the invited teams are clearly stronger and no tournament where three seated teams are clearly
-stronger. Each 1v1 records the chance it was taken at, so
+its rules whatever the AI decides: no 1v1 against a named team under 55 percent (an open challenge is topped at its own best XI OVR instead, so no stronger team can take it) and no tournament where three seated teams are clearly stronger. A Champions FoxLeague is judged
+by neither its invited teams nor its schedule: every invitation is taken within your limits. Each 1v1 records the chance it was taken at, so
 the estimate can be checked against real results.
 
 **No level ever** sends a card straight from one wallet to another or buys a paid badge. Buying at auction is not
