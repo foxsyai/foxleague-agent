@@ -1418,6 +1418,15 @@ contract holds nothing (SEC-16). A shop refund has a proof of its own (12.1).
   each row to one answer row without adding or dropping any (`upcoming_matches_rows_sql`, `upcoming_matches`).
   Offsets cannot show a row removed and another added both before a page's edge; the checks above catch every
   other way a list read in pages moves.
+- What the agent plans by this list (KO-1, `src/match-plans.ts`): one plan per strategy lock of ours (an hour before the
+  first of a session, else once our match before it is over) and, after our last known match in a tournament, one read
+  of the list every 3 minutes for at most 90 until the next match is in it. Measured on T7802 (groups and knockout, 8
+  teams, 31 Dec 2026 to 1 Jan 2027): a match's broadcast ended 11 minutes to 11 minutes 35 seconds after its kickoff; the
+  groups ended at 00:01:30 UTC and the semi-final locked at 00:20, the semi-final ended at 01:01:35 and the final locked at
+  01:20. With the next round listed when the one before it ends, each came about 19 minutes before its lock. The watch
+  takes two requests a step (this list and
+  `GET /api/tournaments/my`), about 7 a minute for 10 agents that all wait at once, far under FoxLeague's 60 a minute
+  for an address.
 - Strategy lock and forfeits: section 8.3. Casual and ranked are blocked from 1 h before any of your
   unrevealed tournament or 1v1 matches (section 9.1 gate 5).
 - **Reveal rule.** Results, scores, ELO changes, later knockout pairings and opponents' per-match lineups

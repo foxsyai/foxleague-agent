@@ -170,6 +170,18 @@ export function insideActiveHours(hours: [number, number], at: Date): boolean {
 }
 
 /**
+ * When the active hours `at` falls inside end, in ms since the epoch: a plan made inside them runs its actions before
+ * then (CUT-1). Infinity when they never end (0 to 24) and when `at` is outside them: nothing of them is left to keep to.
+ */
+export function activeHoursEnd(hours: [number, number], at: Date): number {
+  const [from, to] = hours
+  if ((from === 0 && to === 24) || !insideActiveHours(hours, at)) return Infinity
+  // Across midnight and not past it yet: the end is tomorrow's.
+  const day = from > to && at.getUTCHours() >= from ? 1 : 0
+  return Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + day, to)
+}
+
+/**
  * Every new agent: the steady level, active 16 hours around the 14:00 UTC game-day reset (06:00 to 22:00, HOURS-1), a
  * cycle every 2 hours give or take 10 minutes (8 plans a day; the daily-capped play fits in them), 30 s between
  * actions, every planned action carried out.

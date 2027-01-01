@@ -100,8 +100,10 @@ export interface PlayerView {
    * Suspended until then and fuses it not.
    */
   suspendedUntil: string | null
-  /** Yellow cards toward the next ban. */
+  /** Yellow cards toward the next ban; 0 too while they are unread (yellowsUnread). */
   banYellows: number
+  /** Once the bans are live: FoxLeague's answer left the card's yellow cards out, so how close it is to a ban is not known. */
+  yellowsUnread?: boolean
   /** Once the bans are live: FoxLeague's answer left the card's injury or ban out, so neither is known. */
   disciplineUnread?: boolean
   /** Synced total over the 7 stats, as a quick strength figure. */
@@ -275,7 +277,7 @@ export function gameDay(now: Date, resetHourUtc = 14): AgentSnapshot['gameDay'] 
  * injury and ban is unknown (disciplineUnread), never healthy; before, an older answer is the rules of before.
  * `timeLive`: a ban can carry a time (banTimeLive); from then a card whose time FoxLeague left out is unknown too.
  */
-export function disciplineOf(p: Pick<PlayerCard, 'injured_until' | 'bans_pending' | 'ban_yellow_cards' | 'suspended_until'>, now: Date, bansLive: boolean, timeLive = false): Pick<PlayerView, 'injuredUntil' | 'suspended' | 'suspendedUntil' | 'banYellows' | 'disciplineUnread'> {
+export function disciplineOf(p: Pick<PlayerCard, 'injured_until' | 'bans_pending' | 'ban_yellow_cards' | 'suspended_until'>, now: Date, bansLive: boolean, timeLive = false): Pick<PlayerView, 'injuredUntil' | 'suspended' | 'suspendedUntil' | 'banYellows' | 'yellowsUnread' | 'disciplineUnread'> {
   // null or a past time: not injured (card_injuries.rs). Anything else that is no time is unread.
   const until = p.injured_until === null || p.injured_until === undefined ? null : Date.parse(String(p.injured_until))
   const injuryRead = p.injured_until === null || (typeof p.injured_until === 'string' && Number.isFinite(until))
@@ -284,11 +286,13 @@ export function disciplineOf(p: Pick<PlayerCard, 'injured_until' | 'bans_pending
   // while no ban can carry one; anything else that is no time is unread.
   const time = p.suspended_until === null || p.suspended_until === undefined ? null : Date.parse(String(p.suspended_until))
   const timeRead = p.suspended_until === null || (p.suspended_until === undefined && !timeLive) || (typeof p.suspended_until === 'string' && Number.isFinite(time))
+  const yellowsRead = typeof p.ban_yellow_cards === 'number' && Number.isFinite(p.ban_yellow_cards)
   return {
     injuredUntil: typeof until === 'number' && Number.isFinite(until) && until > now.getTime() ? new Date(until).toISOString() : null,
     suspended: bansRead && (p.bans_pending as number) > 0,
     suspendedUntil: typeof time === 'number' && Number.isFinite(time) && time > now.getTime() ? new Date(time).toISOString() : null,
-    banYellows: typeof p.ban_yellow_cards === 'number' && Number.isFinite(p.ban_yellow_cards) ? p.ban_yellow_cards : 0,
+    banYellows: yellowsRead ? (p.ban_yellow_cards as number) : 0,
+    ...(bansLive && !yellowsRead ? { yellowsUnread: true } : {}),
     ...(bansLive && !(injuryRead && bansRead && timeRead) ? { disciplineUnread: true } : {}),
   }
 }
