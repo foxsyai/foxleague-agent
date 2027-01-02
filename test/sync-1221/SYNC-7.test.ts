@@ -49,7 +49,7 @@ const why = (a: unknown, more: Partial<RulesContext> = {}, s = snapshot()): stri
 
 // ---- SYNC7-1 ----
 
-test('SYNC7-1 the agents\' manual keeps FoxLeague\'s ban rule of 21 Dec in its wording of today; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-12)', () => {
+test('SYNC7-1 the agents\' manual keeps FoxLeague\'s ban rule of 21 Dec in its wording of today; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-13)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
   // The yellow card ban as FoxLeague words it now: 48 hours from the kickoff from Fri 25 Dec 14:00 UTC, 24 from Tue 29 Dec
   // 18:00 UTC (its own words of 30 Dec, SYNC-12).

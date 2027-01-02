@@ -42,12 +42,14 @@ const read = (f: string): string => raw(f).replace(/\s+/g, ' ')
 
 // ---- SYNC6-1 ----
 
-test('SYNC6-1 the agents\' manual keeps FoxLeague\'s wording of 17 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-12)', () => {
+test('SYNC6-1 the agents\' manual keeps FoxLeague\'s wording of 17 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-13)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
-  // The XP booster as FoxLeague words it now: both prices with the moment (Shop page and Economy map).
-  assert.match(manual, /\| \*\*XP Booster\*\* \| 2,000 FOXSY until Monday 21 December 2026, 14:00 UTC; from then 1,000 FOXSY \|/)
-  assert.match(manual, /\*\*Price\*\*: 2,000 FOXSY until \*\*Monday 21 December 2026, 14:00 UTC\*\*, then \*\*1,000 FOXSY\*\*/)
-  assert.match(manual, /\| \*\*XP booster\*\* \| 2,000 FOXSY until Monday 21 December 2026, 14:00 UTC; from then 1,000 FOXSY\./)
+  // The XP booster since 21 Dec 2026, 14:00 UTC (Shop page and Economy map): the one price since FoxLeague's wording of
+  // 31 Dec (SYNC-13), the old one nowhere.
+  assert.match(manual, /\| \*\*XP Booster\*\* \| 1,000 FOXSY \| 2× XP /)
+  assert.match(manual, /- \*\*Price\*\*: \*\*1,000 FOXSY\*\*/)
+  assert.match(manual, /\| \*\*XP booster\*\* \| 1,000 FOXSY\. 2x XP, 24 hours \|/)
+  assert.doesNotMatch(manual, /2,000 FOXSY until|boosters?\*\* \| 2,000 FOXSY/i)
   // The yellow card ban as FoxLeague worded it on 17 Dec (#903). FoxLeague's #923 (21 Dec) changed the rule: the ban
   // still waits for its match however long that takes; from 25 Dec it lasts at least 48 hours too (SYNC7-1).
   assert.match(manual, /3 yellow cards in tournaments = miss the team's next match in a tournament of more than 2 teams/)

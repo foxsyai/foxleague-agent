@@ -510,7 +510,8 @@ export function calendarLines(s: AgentSnapshot, o: { now: number; earliest: numb
  * counted, a tournament being created too (hidden from the public lists the clash check reads). Taken: a refusal that
  * names the first free start FoxLeague lists after it, from `from` (late enough for the next plan's create) to `to`,
  * clear of the windows the clash check reads and, with `judge`, accepted by the schedule rule for that very create
- * (WEAR-3, createJudge); none while the rule cannot judge. The judge changes only the start named or the words, never
+ * (WEAR-3, createJudge); none while the rule cannot judge. A reason this agent does not know is a refusal the same way,
+ * its text never repeated (CAL-REASON-1). The judge changes only the start named or the words, never
  * which answer this is. A failed or malformed read: a note; the clash check from the public lists stays the last
  * word (FoxLeague refuses a held start before anything is paid). Free: nothing to add.
  */
@@ -526,7 +527,9 @@ export function startCalendarVerdict(
   if (answer === null || typeof answer !== 'object') return unread
   const why = (answer as { from_refusal?: unknown }).from_refusal
   if (why === null || why === 'too_soon' || why === 'too_far') return null
-  if (why !== 'taken') return unread
+  // Null is the one answer create accepts, so any other reason is a refusal, one the agent does not know too
+  // (CAL-REASON-1); an answer with no reason in it is no answer.
+  if (typeof why !== 'string' || !why) return unread
   let free: { first: number; last: number }[]
   try {
     free = freeRanges(answer)
@@ -538,7 +541,7 @@ export function startCalendarVerdict(
   const id = conflict.tournament_id
   // A title is written by a player: never repeated. A negative id is FoxLeague's placeholder for a hold.
   const held = typeof id === 'number' && id < 0
-  const by = held ? 'time slot held by a tournament being created' : typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? `time slot taken by T${id}` : 'time slot taken'
+  const by = why !== 'taken' ? 'FoxLeague refuses this start for a reason this agent does not know' : held ? 'time slot held by a tournament being created' : typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? `time slot taken by T${id}` : 'time slot taken'
   const at = (v: unknown) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null)
   const [ws, we] = [at(conflict.start), at(conflict.end)]
   const iso = (t: number) => new Date(t).toISOString().slice(0, 16)

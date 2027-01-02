@@ -259,7 +259,8 @@ test('CI-15: the game manual copy says a fusion clears no injury and no ban, and
   assert.doesNotMatch(manual, /A fused card is a new card: it starts healthy/)
   assert.doesNotMatch(manual, /The new card starts clean/)
   assert.match(manual, /Fusing clears neither: the Fusion tab refuses an injured or suspended card/)
-  assert.match(manual, /A forfeit costs ELO from Friday 13 November 2026, 14:00 UTC/)
+  // FoxLeague's wording of 31 Dec 2026 (SYNC-13): the date is gone, the price is said with the rule.
+  assert.match(manual, /\*\*A forfeit costs ELO\*\*: each team that forfeits a match of a level .{0,100}loses the most ELO one match of that level can move, its full K: 9 in Bronze, 13 in Silver, 17 in Gold/)
   assert.match(manual, /9 in Bronze, 13 in Silver, 17 in Gold/)
 })
 

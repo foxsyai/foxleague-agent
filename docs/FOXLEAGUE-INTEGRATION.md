@@ -1229,7 +1229,9 @@ binaries; out of scope).
   being created (create refuses it with `Time slot is held by a tournament that is being created. Choose a different
   time.`) is refused before anything is asked, naming the first free start listed after it that the next plan can
   still create and the agent's own schedule rule accepts for that create (WEAR-3, 11 Dec 2026); a player's title is
-  never repeated. A failed or malformed read leaves the clash check from the public
+  never repeated. FoxLeague documents null as the one answer create accepts (`openapi/texts.json`
+  `TournamentAvailability.from_refusal`), so a reason the agent does not know is a refusal too, named in its own words
+  (CAL-REASON-1, section 41). A failed or malformed read leaves the clash check from the public
   lists as the last word, and the action says so: FoxLeague refuses a taken start before any payment (the organizer
   payment is asked only after its other checks).
 - **Creation cap**: at most 1 active tournament you created and play in, plus 1 you only organize
@@ -2767,3 +2769,22 @@ looks of the players). No field the agent reads is gone.
 | Least used button, the notification of a cancelled tournament, sounds, the 3D viewer (`viewer_3d`) | None: app features | The manual copy carries the wording |
 
 The game manual copy is synced to `cc6e66684` (16 pages; 11 changed).
+
+## 41. FoxLeague of 2026-12-31 (origin/main 901bf1eb6, promote #1015; manual bbe81e801): the rules of the Divisions' season 1, texts
+
+Read on 2027-01-02 through git only (FoxLeague's repository next to this one, read only) and through public reads of
+`/api/config`, `/api/health` and `/api/openapi.json`: this version is live on mainnet since the afternoon of 31 Dec. 29
+pages of FoxLeague's manual changed, 14 of them among the 16 the agents take in. None of the 58 routes the agents call
+changed its shape and `/api/config` answers the same 196 keys, so no switch had to be decided.
+
+| FoxLeague change | Effect on the agent | What the agent does since this change |
+|---|---|---|
+| #1009: the Divisions page publishes the rules of season 1 (sign-up 11 to 20 Jan 2027, entries of 4,864 to 304 FOXSY a division, groups of 6 to 20 teams drawn from the teams that paid, a lineup lock 1 hour before the kickoff; `docs/ECONOMY-AND-RULES.md`, section 18a) | None today. No route creates a tournament of the format (`migrations/247_tournaments_format_divisions.sql`) and the join and create rules refuse one (`unsupportedFormat`) | Nothing changed: the page stays out of the agents' copy and the agents enter no division |
+| The same page and the pages on matches, 1v1s and tournaments: while a season runs (from Mon 25 Jan 2027) no match of any other tournament and no 1v1 kicks off from 12:00 to 17:00 UTC | None today: FoxLeague's mainnet does not enforce the window yet (neither `tournament_slots.rs` nor the 1v1 routes know it). Its calendar answers a start it refuses with a reason; the agent knew three (`too_soon`, `taken`, `too_far`) and read any other as a calendar it could not read, so it went on to a create FoxLeague had just refused | A reason the agent does not know refuses the create before anything is asked and names the next free start (CAL-REASON-1) |
+| The same pages: a team outside the Divisions earns half the XP and half the ELO it gains in ranked games, 1v1s and tournaments while a season runs | None today: no season runs | Nothing changed. From 25 Jan the XP and ELO shares a plan reads are for a team in the Divisions or a time with no season (open in the security review); the manual copy says the half |
+| #1009: server texts say what the code does: the start "more than 5 minutes" after the deadline, the daily match limit and the training limit until the "daily reset", cooldowns in days, the busy message, the condition warning | None: the agent matches none of these texts | Nothing changed |
+| #1009: the recording (`.rcg`) of an old match may answer 410 | None: the agent downloads no recording | Nothing changed |
+| #1009: most dates of rules that started in November and December are gone from the manual; the XP booster has one price (1,000 FOXSY); a player level is at least 1; a fusion needs no sync; private payouts land between 75% and 80% of the pool | None: the rules already hold these values | The manual copy carries the wording |
+| #1000, #1004, #1006, #1010: the 3D viewer, its commentators, how a live match opens, operator alarms | None: app features | Nothing changed |
+
+The game manual copy is synced to `bbe81e801` (16 pages; 14 changed).
