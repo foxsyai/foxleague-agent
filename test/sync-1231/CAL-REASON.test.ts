@@ -2,7 +2,7 @@
 // `from_refusal` as "Why the requested `from` is not free, judged as asked; null when create would accept it"
 // (backend/src/openapi/texts.json, main 901bf1eb6), from the one module create refuses with (tournament_slots.rs). Three
 // reasons exist today: too_soon, taken and too_far. Any other one was read as "the calendar could not be read", so the
-// create went on to a start FoxLeague had just said it refuses, and the plan was told a thing that did not happen.
+// create went on to a start FoxLeague had just said it refuses. The plan was told a thing that did not happen.
 // FoxLeague's manual announces a rule of starts that is none of the three: while a Divisions season runs (from 25 Jan
 // 2027) no match of any other tournament kicks off in a daily window.
 //   CAL-REASON-1  a reason the agent does not know refuses the create, naming the next free start; nothing is signed.

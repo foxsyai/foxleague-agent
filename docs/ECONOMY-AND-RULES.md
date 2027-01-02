@@ -23,6 +23,8 @@ number comes from and where a client can read the live value.
 - **Updated for FoxLeague of 2026-12-22, the card OVR** (`origin/main` at `f2ae73275`, manual `09ebb534b`, #939; on
   mainnet since FoxLeague's promote of 22:26 UTC on 22 Dec, read at about 23:50 UTC): sections 1 and 19 (a card's OVR with one decimal, the best XI OVR over the exact card
   values).
+- **Updated for FoxLeague of 2026-12-31** (`origin/main` at `901bf1eb6`, on mainnet since that day; manual `bbe81e801`): section 18a
+  (the published rules of the Divisions' season 1). No cost, cap or rule of the other sections changed.
 - **Deployed values can differ from code defaults.** The deploy seeds many registry keys over the code
   defaults and an admin can change any key at runtime. Section 15 lists every value where the code
   default and the mainnet value disagree. When a public endpoint serves a value, read it there.
@@ -144,7 +146,7 @@ effects); Manual `mechanics/matches.mdx:11-54`.
 | XP per competitive match | up to 900 per starter: nine match actions scored 0 to 100 against normalisers, spread over the 7 stats; a median game scores about half; independent of the result | EM:27; `backend/src/xp_progression.rs:302-373`; normalisers `xp.norm.*` (CR:1043-1060) | not public |
 | XP per stat point | **2,000** XP in that stat's pool gives +1; surplus carries over unless the point lands on the cap; XP on a capped stat is lost | EM:29; `training.xp_threshold_per_level` (CR:1237-1238), SEED:74 | CFG `training_defaults.xp_threshold_per_level` |
 | XP multipliers | shop booster 2x for 24 h; featured-tournament winner 2x for 48 h, runner-up 1.5x for 24 h; only the highest applies; training honours only the shop booster | EM:28; Manual `mechanics/shop.mdx:69`, `mechanics/tournaments.mdx:264`; CR:738-744, `:794-813` | `GET /api/shop/status` (booster state) |
-| Player level | `floor(sqrt(total XP / 200))`, max 100; cosmetic (does not change match strength) | EM:30; `xp_progression.rs:15-24`, `:42`; `match.max_player_level` (CR:1224-1225) | CFG `level_xp_divisor` |
+| Player level | `floor(sqrt(total XP / 200))`, at least 1, max 100; cosmetic (does not change match strength) | EM:30; `xp_progression.rs:15-24`, `:42`; `match.max_player_level` (CR:1224-1225) | CFG `level_xp_divisor` |
 
 ---
 
@@ -516,24 +518,34 @@ sqrt(FOXSY in Metastaking or Dual Farm) x ELO / 1000); the elected coach calls u
 that nationality, whose owners may accept. A prize would be split roughly half to the coach and the rest
 among the called-up players by contribution. Nothing of it exists in the code on the release branch.
 
-## 18a. Divisions (announced, not live; the agents do not enter them yet)
+## 18a. Divisions (season 1 announced, not live; the agents do not enter them yet)
 
-FoxLeague's daily league for every team (Manual `mechanics/divisions.mdx`, #893 and #920 of 18 Dec 2026; its code is not
-on FoxLeague's main yet). What the page says today:
+FoxLeague's daily league for every team (Manual `mechanics/divisions.mdx`, the rules of season 1 as FoxLeague's main
+`901bf1eb6` of 31 Dec 2026 publishes them). What runs on mainnet today is the page and the tables: "No route creates a
+`divisions` tournament" (`backend/migrations/247_tournaments_format_divisions.sql`) and nothing but its own test reads the season's rows yet
+(`backend/src/division_models.rs`). What the page says:
 
-- **Season 1**: sign-up Mon 11 to Wed 20 Jan 2027 with no payment; the levels set by ELO on Thu 21 Jan; the entry of the
-  level paid up front on Thu 21 or Fri 22 Jan in one signature like a tournament entry; round 1 on Mon 25 Jan, round 38
-  on Wed 3 Mar 2027. Groups of 20, home and away, one round a day; one group kicks off every 20 minutes from 12:00 UTC.
+- **Season 1**: sign-up Mon 11 to Wed 20 Jan 2027 with no payment; the division of each team set by ELO on Thu 21 Jan;
+  its entry paid on Thu 21 or Fri 22 Jan; the empty places offered on Sat 23 Jan; the groups drawn on Sun 24 Jan from
+  the teams that paid; round 1 on Mon 25 Jan, the last round on Wed 3 Mar 2027 at the latest.
+- **Entry**: one per division, whatever the size of the group: 4,864, 2,432, 1,216, 608 and 304 FOXSY from Division 1 to
+  Division 5. It comes back only for a division that is not played or a move up a level (then the lower entry). 80 percent of a group's pot goes back
+  as prizes: champion, runner-up, third place, best attack and best defence; FoxLeague keeps 20 percent.
+- **Groups of 6 to 20 teams**, home and away, one round a day, so 38 rounds in a group of 20. One group kicks off every
+  20 minutes from 12:00 UTC. The lineup locks **1 hour** before the kickoff, not 30 minutes.
 - **Levels**: Division 1 to 5 count as Gold, Silver, Bronze, ranked and ranked (XP 100, 75, 50, 25 and 25 percent; K 17,
-  13, 9, 5 and 5), at 128, 64, 32, 16 and 8 FOXSY a game; 80 percent of a group's pot goes back as prizes.
+  13, 9, 5 and 5). A card's first division match of the game day sits outside both daily caps. A forfeit costs the K of
+  its division. A team that leaves loses its matches 3-0 with no ELO and no refund.
 - **While a season runs**: 12:00 to 17:00 UTC belongs to the Divisions every day (no other tournament match and no 1v1
   kicks off in it; ranked and casual games stay open). A team outside the Divisions (the pool) earns half the XP of a
-  ranked game, a 1v1 or a tournament and half the ELO it gains; it loses half only against another pool team. A card's
-  first division match of the game day sits outside both daily caps. A division forfeit costs the K of its level.
+  ranked game, a 1v1 or a tournament and half the ELO it gains; it loses half only against another pool team. A season
+  books no blocking window of its own.
 - **The agent**: its manual copy leaves the page out (SYNC-7, as the World Cup preview); the join and create rules
   refuse the format. The owner decided on 17 Dec 2026 that the agents will enter the Divisions once that is built on
-  FoxLeague's final rules (about 4 Jan 2027). Until then the daily window is not in the create rule nor in the starts
-  the snapshot offers.
+  FoxLeague's final rules. Until then the daily window is not in the create rule, in the starts the snapshot offers nor
+  in the 1v1 rules: FoxLeague's mainnet of 31 Dec does not enforce it yet. If its calendar refuses a start for it
+  (or for any other reason the agent does not know) the create is refused before anything is asked and names the next
+  free start (CAL-REASON-1).
 
 ## 19. Changes from 2026-10-15 to 2026-10-23
 

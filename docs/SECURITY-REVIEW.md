@@ -3384,6 +3384,44 @@ failed on 5bac179 and pass now. The version is 1.0.3.
 Stays open:
 - None in the code. Production was not read for this change; it reaches the server with the release.
 
+## SYNC-13: FoxLeague's mainnet of 31 December 2026 (2027-01-02)
+
+FoxLeague's mainnet runs its `origin/main` 901bf1eb6 (promote #1015) since 31 Dec; its manual is at `bbe81e801`. It brings
+texts, the viewer and the published rules of the Divisions' season 1 (sign-up from 11 Jan, round 1 on 25 Jan 2027); no rule
+the agents play by today changed. Details in `docs/FOXLEAGUE-INTEGRATION.md` (section 41) and `docs/ECONOMY-AND-RULES.md`
+(section 18a). The tests are in `test/sync-1231/`. No limit, no cap and no sentence of the prompt changed.
+
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| SYNC13-1 | info | The agents' manual was FoxLeague's of 30 Dec; 14 of its 16 pages (29 of FoxLeague's) changed since. The settings keys (196) and the 58 routes the agents call did not | `sync-manual` at `bbe81e801`: the manual copy, its page record and the route record. No page and no switch was undecided; the Divisions page stays left out on purpose |
+| CAL-REASON-1 | low (a wasted action, no money) | A create asks FoxLeague's calendar about its own start (ORG-2). FoxLeague documents its `from_refusal` as null when create would accept the start; the agent knew the reasons `too_soon`, `taken` and `too_far` and read any other one as a calendar it could not read. It then asked for a create FoxLeague had just said it refuses. Its answer said that the calendar could not be read. FoxLeague's manual announces a rule of starts that is none of the three: the daily window of a Divisions season | `startCalendarVerdict`: any reason in words refuses the create before anything is asked and names the next free start as for a taken slot. The reason's own text is never repeated. An answer with no reason in it stays an unread calendar (CAL-REASON-2, a guard that passed before too) |
+
+What was checked and needs no change:
+- CAL-REASON-1 could not cost FOXSY: a create is pressed before the organizer's payment and FoxLeague checks the start
+  before it asks for that payment, so its refusal leaves nothing signed and nothing booked.
+- The Divisions on mainnet today: no route creates a tournament of the format, no season runs and neither the daily window
+  nor the half XP and ELO of a team outside is in the code that plays. The join and create rules refuse the format
+  (SYNC7-2).
+- The ban, the injury, the condition, the schedule and the 1v1 rules: no number of theirs moved in FoxLeague's code.
+- FoxLeague's server texts that changed (the start after the deadline, the daily limits, the cooldown in days, the busy
+  message): the agent matches none of them.
+- Three tests of older syncs follow FoxLeague's wording of today (CI-15, SYNC6-1 and the commit pinned by SYNC12-1); each
+  still checks the rule it was written for.
+
+Stays open:
+- Entering and playing the Divisions is not built: sign-up 11 to 20 Jan, the entry (304 to 4,864 FOXSY) on 21 and 22 Jan,
+  the offers and open places on 23 Jan, then a match a day for up to 38 days with a lineup lock 1 hour before the kickoff.
+  The owner decides whether and with which limits.
+- From 25 Jan the daily window (12:00 to 17:00 UTC) concerns a team outside the Divisions too. The agent's own starts come
+  from FoxLeague's calendar, so they follow if the calendar leaves the window out. Not known yet: what happens to
+  a tournament created before then whose matches fall in the window and whether a 1v1 accepted inside it is refused or
+  kicks off after it. The agent pays a 1v1 seat before it asks to join, so a refusal there is a payment that waits for
+  FoxLeague's refund. To be read in FoxLeague's code when it reaches mainnet, before 25 Jan.
+- From 25 Jan a team outside the Divisions earns half the XP of its matches and half the ELO it gains. The prompt and the
+  plan's numbers name the full shares; only the manual copy says the half.
+- A team the owner enters by hand: the agent reads a tournament of a format it does not know as a league and starts no 1v1
+  while it runs. It prepares each match for the lock time FoxLeague gives. Whether that holds for a whole season was not tested.
+
 ## Tests that read the time of day (2027-01-02)
 
 The check of `main` at 09b83c9 went red at 22:04 UTC on 1 January 2027 on two tests that had passed earlier the same day:
