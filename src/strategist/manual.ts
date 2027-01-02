@@ -18,7 +18,7 @@ const FOLDERS = ['mechanics/economy-map.mdx', 'mechanics', 'getting-started/play
  */
 export const LEFT_OUT: Record<string, string> = {
   'mechanics/world-cup.mdx': 'a preview, not live',
-  'mechanics/divisions.mdx': "the Divisions, FoxLeague's daily league (sign-up from 11 Jan 2027, round 1 on 25 Jan): not live; the agents do not enter the Divisions yet (the join and create rules refuse the format; owner, 2026-12-17: they will once that is built on FoxLeague's final rules). The other pages name what a season changes for a team outside it (the daily window, the pool factor); SYNC-7",
+  'mechanics/divisions.mdx': "the Divisions, FoxLeague's daily league (sign-up from 11 Jan 2027, round 1 on 25 Jan; the rules of season 1 published on 31 Dec 2026, SYNC-13): not live; the agents do not enter the Divisions yet (the join and create rules refuse the format; owner, 2026-12-17: they will once that is built on FoxLeague's final rules). The other pages name what a season changes for a team outside it (the daily window, the pool factor); SYNC-7",
   'mechanics/invite-friends.mdx': "the referral programme: the agents take no part in it (owner, 2026-11-19); the snapshot's Referral line gives it in short",
   'getting-started/first-match.md': 'an app walkthrough; the match rules are on the mechanics pages',
   'getting-started/onboarding.mdx': 'onboarding; registration is handled by code',

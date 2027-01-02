@@ -3,7 +3,7 @@
 // what FoxLeague posts in its Telegram group, no rule: the posts of leg 2 of a tie show leg 1's result and its result
 // names the team that goes through.
 //   SYNC10-1  the agents' manual keeps FoxLeague's wording of that evening; every page is decided (the commit it is
-//             synced to is pinned by the newest sync test, SYNC-12).
+//             synced to is pinned by the newest sync test, SYNC-13).
 //   SYNC10-2  guard: FoxLeague's new answer to a second join of a wallet that is still running ("Your join is still
 //             being confirmed", with the code tx_pending) is one the agent asks again with the same payment, by the code
 //             and not by its words.

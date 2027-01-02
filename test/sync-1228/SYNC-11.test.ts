@@ -1,7 +1,7 @@
 // SYNC-11: FoxLeague's manual of 27 Dec 2026 (main 134df8525), live on mainnet since that evening. Its rule for a player
 // who cannot play changed (#957): the place goes to the best available card of the WHOLE wallet, not of the bench alone.
 //   SYNC11-1   the agents' manual keeps FoxLeague's wording of that day; every page is decided (the commit it is synced to
-//              is pinned by the newest sync test, SYNC-12).
+//              is pinned by the newest sync test, SYNC-13).
 //   WALLET-1   the 1v1 match-fit count asks the cards outside the 18 too, as FoxLeague's gate does since #957.
 //   WALLET-2   guard: a card FoxLeague would not bring on (tired, injured, listed, in its transfer cooldown) is not
 //              counted, nor one that could not be read; a keeper for an outfield shirt is, since FoxLeague's version of
@@ -45,7 +45,7 @@ const sevenTired = (extra: PlayerView[]) => {
   return s
 }
 
-test('SYNC11-1 the agents\' manual keeps FoxLeague\'s wording of 27 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-12)', () => {
+test('SYNC11-1 the agents\' manual keeps FoxLeague\'s wording of 27 Dec; every page is decided (the commit it is synced to is pinned by the newest sync test, SYNC-13)', () => {
   const manual = readFileSync(MANUAL_FILE, 'utf8')
   assert.match(manual, /\*\*Your whole wallet counts\.\*\*/)
   assert.match(manual, /## Home stadiums/)
