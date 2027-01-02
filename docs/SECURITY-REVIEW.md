@@ -3410,7 +3410,7 @@ Stays open:
 - `AGENTS.md` still calls "quiet Telegram ..." flaky. It steers the agent review, so a change to it needs a merge by hand:
   the line can go with the next one.
 - Two other tests failed once or twice in these runs on a busy machine and passed when run again at the same moment. They
-  are races of their own, not the clock, and were left as they are. INSTALL-8 ("an owner who never typed yes ...",
+  are races of their own that have nothing to do with the clock; they were left as they are. INSTALL-8 ("an owner who never typed yes ...",
   `test/audit-1111/install-8.test.ts`): `wordsShown()` counts a log just created and still empty as one showing, so the
   first run can be ended before its line is written. SEC-43 ("a normal restart ...", `test/audit-1220/SEC-43.test.ts`):
   a request failed ("fetch failed"). Read, not proven: it can go out on a connection of the server the test just closed on
